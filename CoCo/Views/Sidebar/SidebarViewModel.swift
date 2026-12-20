@@ -1,0 +1,348 @@
+import Foundation
+import Observation
+
+/// SidebarViewModel owns the sidebar project groups, expanded sections, and selected thread.
+@Observable
+@MainActor
+final class SidebarViewModel {
+
+    var projects          : [SidebarProject]
+    var selectedThreadID  : UUID?
+    var expandedProjectIDs: Set<UUID>
+    var searchQuery       : String = ""
+    var draftProjectID    : UUID?
+    var searchFocusRequest: Int = 0
+    /// Hook invoked after mutations that should be written to durable storage (`COCO-011`).
+    var onStateChanged    : (() -> Void)?
+
+    init(
+        projects          : [SidebarProject] = [],
+        selectedThreadID  : UUID? = nil,
+        expandedProjectIDs: Set<UUID>? = nil
+    ) {
+        self.projects           = projects
+        self.selectedThreadID   = selectedThreadID ?? projects.first?.threads.first?.id
+        self.expandedProjectIDs = expandedProjectIDs ?? Set(projects.map(\.id))
+        self.draftProjectID     = projects.first?.id
+    }
+
+    var isSearching: Bool {
+        !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var filteredProjects: [SidebarProject] {
+        let needle = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return projects }
+
+        return projects.compactMap { project in
+            if project.name.localizedCaseInsensitiveContains(needle) {
+                return project
+            }
+            let matching = project.threads.filter { thread in
+                thread.title.localizedCaseInsensitiveContains(needle)
+            }
+            guard !matching.isEmpty else { return nil }
+
+            return SidebarProject(
+                id       : project.id,
+                name     : project.name,
+                folderURL: project.folderURL,
+                threads  : matching
+            )
+        }
+    }
+
+    var draftProject: SidebarProject? {
+        projects.first { $0.id == draftProjectID } ?? projects.first
+    }
+
+    var selectedContext: (project: SidebarProject, thread: SidebarThread)? {
+        guard let selectedThreadID else { return nil }
+
+        for project in projects {
+            if let thread = project.threads.first(where: { $0.id == selectedThreadID }) {
+                return (project, thread)
+            }
+        }
+        return nil
+    }
+
+    var windowTitle: String {
+        if let context = selectedContext {
+            return "\(context.project.name) / \(context.thread.title)"
+        }
+        if let draftProject {
+            return "\(draftProject.name) / New chat"
+        }
+        return "New chat"
+    }
+
+    func isExpanded(_ projectID: UUID) -> Bool {
+        expandedProjectIDs.contains(projectID)
+    }
+
+    func toggleProject(_ projectID: UUID) {
+        if expandedProjectIDs.contains(projectID) {
+            expandedProjectIDs.remove(projectID)
+        } else {
+            expandedProjectIDs.insert(projectID)
+        }
+        onStateChanged?()
+    }
+
+    func selectThread(_ threadID: UUID) {
+        selectedThreadID = threadID
+        if let owner = projects.first(where: { $0.threads.contains(where: { $0.id == threadID }) }) {
+            draftProjectID = owner.id
+        }
+        onStateChanged?()
+    }
+
+    /// Starts drafting a fresh thread whose target project can be picked in the composer.
+    func beginNewThread() {
+        selectedThreadID = nil
+        if draftProjectID == nil {
+            draftProjectID = projects.first?.id
+        }
+        onStateChanged?()
+    }
+
+    /// Adds a project backed by `folderURL`, or returns the existing one matching that folder.
+    @discardableResult
+    func addProject(from folderURL: URL) -> SidebarProject {
+        let normalized = folderURL.standardizedFileURL
+        if let existing = projects.first(where: {
+            $0.folderURL?.standardizedFileURL.path == normalized.path
+        }) {
+            expandedProjectIDs.insert(existing.id)
+            return existing
+        }
+        let name = normalized.lastPathComponent.isEmpty ? "Project" : normalized.lastPathComponent
+        return addProject(
+            name     : name,
+            folderURL: normalized
+        )
+    }
+
+    /// Adds a named project (deduplicating matching folder URLs or case-insensitive names).
+    @discardableResult
+    func addProject(
+        name     : String,
+        folderURL: URL? = nil
+    ) -> SidebarProject {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedName = trimmed.isEmpty ? "Project" : trimmed
+        if let existing = projects.first(where: {
+            $0.name.caseInsensitiveCompare(resolvedName) == .orderedSame
+                && $0.folderURL?.standardizedFileURL.path == folderURL?.standardizedFileURL.path
+        }) {
+            expandedProjectIDs.insert(existing.id)
+            return existing
+        }
+        let project = SidebarProject(
+            name     : resolvedName,
+            folderURL: folderURL
+        )
+        projects.append(project)
+        expandedProjectIDs.insert(project.id)
+        onStateChanged?()
+        return project
+    }
+
+    /// Adopts a project created elsewhere (Settings), keeping its ID so overrides still match.
+    func adopt(_ project: SidebarProject) {
+        guard !projects.contains(where: {
+            $0.folderURL?.standardizedFileURL.path == project.folderURL?.standardizedFileURL.path
+        }) else { return }
+        projects.append(project)
+        expandedProjectIDs.insert(project.id)
+        onStateChanged?()
+    }
+
+    /// Inserts a newly started thread at the top of the selected project and marks it selected.
+    @discardableResult
+    func createThread(
+        id       : UUID = UUID(),
+        in projectID: UUID?,
+        title    : String,
+        now      : Date = Date()
+    ) -> SidebarThread {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let displayTitle = if trimmed.isEmpty {
+            "New chat"
+        } else if trimmed.count > 44 {
+            String(trimmed.prefix(43)) + "…"
+        } else {
+            trimmed
+        }
+
+        let thread = SidebarThread(
+            id           : id,
+            title        : displayTitle,
+            lastMessageAt: now,
+            status       : .working
+        )
+
+        let targetID = projectID ?? draftProjectID ?? projects.first?.id
+        if let targetID, let index = projects.firstIndex(where: { $0.id == targetID }) {
+            projects[index].threads.insert(thread, at: 0)
+            expandedProjectIDs.insert(targetID)
+            draftProjectID = targetID
+        } else {
+            let fallback = addProject(name: "General")
+            if let index = projects.firstIndex(where: { $0.id == fallback.id }) {
+                projects[index].threads.insert(thread, at: 0)
+                draftProjectID = fallback.id
+            }
+        }
+        selectedThreadID = thread.id
+        onStateChanged?()
+        return thread
+    }
+
+    func updateStatus(
+        _ status: SidebarThreadStatus,
+        for threadID: UUID
+    ) {
+        updateThread(threadID) { thread in
+            thread.status = status
+        }
+        onStateChanged?()
+    }
+
+    func recordMessage(
+        in threadID: UUID,
+        at date: Date = Date()
+    ) {
+        updateThread(threadID) { thread in
+            thread.lastMessageAt = date
+        }
+        onStateChanged?()
+    }
+
+    /// Restores projects, threads, expansion state, and last valid selection from durable storage.
+    func restore(from snapshot: PersistedConversationSnapshot) {
+        let restored       = snapshot.restoreSidebarProjects()
+        projects           = restored.projects
+        expandedProjectIDs = restored.expandedProjectIDs
+
+        if let selected = snapshot.selectedThreadID,
+           projects.contains(where: { $0.threads.contains(where: { $0.id == selected }) }) {
+            selectedThreadID = selected
+        } else {
+            selectedThreadID = projects.first?.threads.first?.id
+        }
+
+        if let draftID = snapshot.draftProjectID,
+           projects.contains(where: { $0.id == draftID }) {
+            draftProjectID = draftID
+        } else if let owner = selectedContext?.project {
+            draftProjectID = owner.id
+        } else {
+            draftProjectID = projects.first?.id
+        }
+    }
+
+    /// Exports normalized sidebar state ready to commit inside a `PersistedConversationSnapshot`.
+    func exportSnapshotParts() -> (
+        projects        : [PersistedConversationSnapshot.ProjectRecord],
+        threads         : [PersistedConversationSnapshot.ThreadRecord],
+        selectedThreadID: UUID?,
+        draftProjectID  : UUID?
+    ) {
+        let flattened = PersistedConversationSnapshot.fromSidebarProjects(
+            projects,
+            expandedProjectIDs: expandedProjectIDs
+        )
+        return (flattened.projects, flattened.threads, selectedThreadID, draftProjectID)
+    }
+
+    /// Replaces the approved folder URL for an existing project and persists the updated state.
+    func updateFolderURL(
+        _ folderURL  : URL,
+        for projectID: UUID
+    ) {
+        guard let index = projects.firstIndex(where: { $0.id == projectID }) else { return }
+        let normalized = folderURL.standardizedFileURL
+        projects[index].folderURL = normalized
+        onStateChanged?()
+    }
+
+    /// Evaluates whether a project's approved folder still exists on disk without falling back to `~`.
+    func workspaceStatus(
+        for projectID: UUID,
+        fileManager  : FileManager = .default
+    ) -> WorkspaceStatus? {
+        guard let project = projects.first(where: { $0.id == projectID }) else { return nil }
+        return WorkspaceStatus.evaluate(project.folderURL, fileManager: fileManager)
+    }
+
+    /// Evaluates the owning project's folder status for a given thread ID.
+    func workspaceStatus(
+        forThread threadID: UUID,
+        fileManager       : FileManager = .default
+    ) -> WorkspaceStatus? {
+        guard let owner = projects.first(where: { $0.threads.contains(where: { $0.id == threadID }) }) else {
+            return nil
+        }
+        return WorkspaceStatus.evaluate(owner.folderURL, fileManager: fileManager)
+    }
+
+    /// Creates initial sample projects showcasing every thread status until persistence is wired.
+    static func makeSampleProjects(
+        primaryThreadID: UUID,
+        now            : Date = Date()
+    ) -> [SidebarProject] {
+        [
+            SidebarProject(
+                name   : "CoCo App",
+                threads: [
+                    SidebarThread(
+                        id           : primaryThreadID,
+                        title        : "Transcript & Composer wiring",
+                        lastMessageAt: now.addingTimeInterval(-180),
+                        status       : .working
+                    ),
+                    SidebarThread(
+                        title        : "Glass droplet animation",
+                        lastMessageAt: now.addingTimeInterval(-1_400),
+                        status       : .finished
+                    ),
+                    SidebarThread(
+                        title        : "Model picker layout",
+                        lastMessageAt: now.addingTimeInterval(-7_200),
+                        status       : .waiting
+                    ),
+                ]
+            ),
+            SidebarProject(
+                name   : "Backend Sync",
+                threads: [
+                    SidebarThread(
+                        title        : "Token refresh retry",
+                        lastMessageAt: now.addingTimeInterval(-86_400),
+                        status       : .error
+                    ),
+                    SidebarThread(
+                        title        : "Archive schema notes",
+                        lastMessageAt: now.addingTimeInterval(-172_800),
+                        status       : .idle
+                    ),
+                ]
+            ),
+        ]
+    }
+
+    private func updateThread(
+        _ threadID: UUID,
+        mutate    : (inout SidebarThread) -> Void
+    ) {
+        for projectIndex in projects.indices {
+            guard let threadIndex = projects[projectIndex].threads.firstIndex(where: { $0.id == threadID }) else {
+                continue
+            }
+            mutate(&projects[projectIndex].threads[threadIndex])
+            return
+        }
+    }
+}
