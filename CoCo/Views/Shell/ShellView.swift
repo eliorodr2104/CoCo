@@ -1,0 +1,754 @@
+//
+//  ShellView.swift
+//  CoCo
+//
+//  Created by Eliomar on 20/12/2026.
+//
+
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct ShellView: View {
+
+    @State
+    private var sidebar: SidebarViewModel
+
+    #if os(macOS)
+    @State
+    private var conversation: ConversationViewModel
+
+    @State
+    private var onboarding: OnboardingViewModel
+
+    @State
+    private var services: AppServices
+
+    @State
+    private var conversationSource: InMemoryConversationSource
+
+    @State
+    private var gitInspector: GitChangesViewModel = GitChangesViewModel(service: GitWorkspaceService())
+
+    @State
+    private var isGitInspectorPresented: Bool = false
+
+    @State
+    private var isFolderImporterVisible: Bool = false
+
+    @State
+    private var relocatingProjectID: UUID? = nil
+
+    @State
+    private var dismissedMissingProjectIDs: Set<UUID> = []
+
+    @State
+    private var departure = OnboardingDepartureTransition()
+
+    /// Onboarding is over and saved, and stays on screen until the workspace can take its place.
+    @State
+    private var isLeavingOnboarding: Bool = false
+
+    @State
+    private var hasCompletedInitialRestore: Bool = false
+
+    init(services: AppServices? = nil) {
+        let resolvedServices = services ?? AppServices()
+        let isPreview        = resolvedServices.conversationStore.storageURL == nil
+        let conversationID   = UUID()
+        let source           = InMemoryConversationSource()
+        let workspace        = SystemWorkspaceOpening()
+        let sidebar          = SidebarViewModel(
+            projects: isPreview
+                ? SidebarViewModel.makeSampleProjects(primaryThreadID: conversationID)
+                : []
+        )
+        let conversation = ConversationViewModel(
+            conversationID  : conversationID,
+            assistantName   : "CoCo",
+            source          : source,
+            workspace       : workspace,
+            acpRegistry     : resolvedServices.acpRegistry,
+            permissionBridge: resolvedServices.permissionBridge,
+            permissionPolicy: resolvedServices.permissionPolicy
+        )
+        conversation.transcript.usesExternalScrollPill = true
+        conversation.workingDirectoryProvider = { [weak sidebar] id in
+            guard let sidebar else { return nil }
+
+            if let owner = sidebar.projects.first(where: { $0.threads.contains(where: { $0.id == id }) }) {
+                return owner.folderURL
+            }
+            return sidebar.draftProject?.folderURL
+        }
+        conversation.projectIDProvider = { [weak sidebar] id in
+            guard let sidebar else { return nil }
+
+            if let owner = sidebar.projects.first(where: { $0.threads.contains(where: { $0.id == id }) }) {
+                return owner.id
+            }
+            return sidebar.draftProject?.id
+        }
+        conversation.onFirstMessage = { [weak sidebar] id, text in
+            guard let sidebar else { return }
+
+            sidebar.createThread(
+                id   : id,
+                in   : sidebar.draftProjectID,
+                title: text
+            )
+        }
+        conversation.onTurnStarted = { [weak sidebar] id in
+            sidebar?.updateStatus(
+                .working,
+                for: id
+            )
+        }
+        conversation.onTurnFinished = { [weak sidebar] id in
+            sidebar?.updateStatus(
+                .finished,
+                for: id
+            )
+        }
+        conversation.onTurnFailed = { [weak sidebar] id in
+            sidebar?.updateStatus(
+                .error,
+                for: id
+            )
+        }
+        conversation.onPermissionChange = { [weak sidebar, weak conversation] id, request in
+            if request != nil {
+                sidebar?.updateStatus(
+                    .waiting,
+                    for: id
+                )
+            } else if conversation?.composer.isAnswering == true {
+                sidebar?.updateStatus(
+                    .working,
+                    for: id
+                )
+            }
+        }
+        _conversation       = State(initialValue: conversation)
+        _conversationSource = State(initialValue: source)
+        _onboarding         = State(initialValue: OnboardingViewModel(services: resolvedServices))
+        _services           = State(initialValue: resolvedServices)
+        _sidebar            = State(initialValue: sidebar)
+    }
+    #else
+    init() {
+        _sidebar = State(initialValue: SidebarViewModel())
+    }
+    #endif
+
+    var body: some View {
+        #if os(macOS)
+        Group {
+            if showsOnboarding {
+                OnboardingView(viewModel: onboarding) { workspaceURL in
+                    guard !isLeavingOnboarding else { return }
+
+                    if let workspaceURL {
+                        let project = sidebar.addProject(from: workspaceURL)
+                        sidebar.draftProjectID = project.id
+                    }
+                    isLeavingOnboarding = true
+                    departure.run {
+                        services.isOnboardingPresented = false
+                        isLeavingOnboarding = false
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .transition(.opacity)
+                .task {
+                    // Past the light's own arrival, which it must not cost a frame.
+                    try? await Task.sleep(for: .seconds(2))
+                    await departure.prepare()
+                }
+            } else {
+                mainSplitView
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: showsOnboarding)
+        .departureMark(departure.marks.window)
+        .environment(\.departureMarks, departure.marks)
+        .environment(\.cocoTheme, services.activeTheme)
+        .environment(
+            \.editorTypography,
+            EditorTypography(
+                family     : services.activeEditorFontFamily,
+                size       : services.activeEditorFontSize,
+                lineSpacing: services.activeEditorLineSpacingPts
+            )
+        )
+        .tint(Color(services.activeTheme.accentColorName))
+        .onChange(of: services.isOnboardingPresented) { _, isPresented in
+            if isPresented {
+                onboarding.phase = .switcher
+            }
+        }
+        .onChange(of: onboarding.appearanceChoice) { _, newValue in
+            services.appearanceChoice = newValue
+            services.applyAppearance()
+        }
+        .onChange(of: onboarding.selectedTheme) {
+            syncPreferencesToServices()
+        }
+        .onChange(of: onboarding.editorFontFamily) {
+            syncPreferencesToServices()
+        }
+        .onChange(of: onboarding.editorFontSize) {
+            syncPreferencesToServices()
+        }
+        .onChange(of: onboarding.editorLineSpacing) {
+            syncPreferencesToServices()
+        }
+        .onChange(of: onboarding.defaultPermissionMode) {
+            syncPreferencesToServices()
+        }
+        .task {
+            await restoreConversations()
+        }
+        .onAppear {
+            services.knownProjects = sidebar.projects
+            services.applyAppearance()
+        }
+        #else
+        mainSplitView
+        #endif
+    }
+
+    private var mainSplitView: some View {
+        NavigationSplitView {
+            #if os(macOS)
+            SidebarView(
+                viewModel: sidebar,
+                onNewChat: startNewThread
+            )
+            .toolbar(removing: .sidebarToggle)
+            .navigationSplitViewColumnWidth(
+                min  : 200,
+                ideal: 240,
+                max  : 360
+            )
+            #else
+            SidebarView(viewModel: sidebar)
+                .navigationSplitViewColumnWidth(
+                    min  : 200,
+                    ideal: 240,
+                    max  : 360
+                )
+            #endif
+        } detail: {
+            #if os(macOS)
+            conversationPane
+                .navigationTitle(sidebar.windowTitle)
+                .toolbar(removing: .title)
+                .toolbar {
+                    ToolbarItem(placement: .navigation) {
+                        titleBreadcrumb
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            isGitInspectorPresented.toggle()
+                        } label: {
+                            Image(systemName: "arrow.triangle.branch")
+                        }
+                        .help("Toggle Git changes inspector.")
+                        .accessibilityLabel("Toggle Git changes inspector")
+                    }
+                }
+                .inspector(isPresented: $isGitInspectorPresented) {
+                    GitChangesView(viewModel: gitInspector)
+                        .inspectorColumnWidth(
+                            min  : 280,
+                            ideal: 340,
+                            max  : 520
+                        )
+                }
+                .onChange(of: isGitInspectorPresented) { _, isPresented in
+                    if isPresented {
+                        refreshGitInspector()
+                    } else {
+                        gitInspector.cancel()
+                    }
+                }
+                .onChange(of: activeProjectFolderURL) {
+                    if isGitInspectorPresented {
+                        refreshGitInspector()
+                    }
+                }
+                .navigationSplitViewColumnWidth(
+                    min  : 320,
+                    ideal: 640
+                )
+            #else
+            Text("CoCo")
+                .navigationTitle(sidebar.windowTitle)
+            #endif
+        }
+        .navigationTitle(sidebar.windowTitle)
+        #if os(macOS)
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        .environment(\.stopShortcut, services.shortcut(for: .stopTurn).keyboardShortcut)
+        .background { shortcutButtons }
+        .onChange(of: services.projectsAwaitingSidebar, initial: true) {
+            adoptPendingProjects()
+        }
+        .onChange(of: sidebar.draftProjectID) {
+            applyPreferredProvider()
+        }
+        .onChange(of: services.projectOverrides) {
+            applyPreferredProvider()
+        }
+        #endif
+    }
+
+    #if os(macOS)
+    private var showsOnboarding: Bool {
+        services.isOnboardingPresented || !onboarding.isCompleted || isLeavingOnboarding
+    }
+
+    /// Nothing to show, rather than nothing yet: a restored chat is empty until its rows are ready.
+    private var isChatEmpty: Bool {
+        conversation.transcript.isEmpty && hasCompletedInitialRestore
+            && (sidebar.selectedThreadID == nil
+                || sidebar.selectedThreadID == conversation.transcript.shownConversationID)
+    }
+
+    private var activeProjectFolderURL: URL? {
+        sidebar.selectedContext?.project.folderURL ?? sidebar.draftProject?.folderURL
+    }
+
+    private func refreshGitInspector() {
+        gitInspector.load(directoryURL: activeProjectFolderURL)
+    }
+
+    private var titleBreadcrumb: some View {
+        HStack(spacing: 5) {
+            if let context = sidebar.selectedContext {
+                Text(context.project.name)
+                    .font(
+                        .system(
+                            size  : 12,
+                            weight: .regular
+                        )
+                    )
+                    .foregroundStyle(.secondary)
+
+                Text("/")
+                    .font(
+                        .system(
+                            size  : 12,
+                            weight: .regular
+                        )
+                    )
+                    .foregroundStyle(.tertiary)
+
+                Text(context.thread.title)
+                    .font(
+                        .system(
+                            size  : 12,
+                            weight: .medium
+                        )
+                    )
+                    .foregroundStyle(.primary)
+            } else {
+                Text("CoCo")
+                    .font(
+                        .system(
+                            size  : 12,
+                            weight: .medium
+                        )
+                    )
+                    .foregroundStyle(.primary)
+            }
+        }
+        .lineLimit(1)
+        .truncationMode(.tail)
+        .padding(
+            .horizontal,
+            6
+        )
+    }
+
+    private var conversationPane: some View {
+        let activeProjectID = sidebar.selectedContext?.project.id ?? sidebar.draftProjectID
+        let effectivePreferences = services.effectivePreferences(for: activeProjectID)
+        let editorTypography = EditorTypography(
+            family     : services.activeEditorFontFamily,
+            size       : services.activeEditorFontSize,
+            lineSpacing: services.activeEditorLineSpacingPts
+        )
+
+        return ZStack(alignment: .bottom) {
+            Color(services.activeTheme.groundColorName)
+                .ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                statusBanners(for: activeProjectID)
+
+                TranscriptHost(
+                    controller      : conversation.transcript,
+                    bottomInset     : conversation.composer.height,
+                    preferences     : effectivePreferences,
+                    editorTypography: editorTypography,
+                    theme           : services.activeTheme
+                )
+            }
+
+            if isChatEmpty {
+                if services.showsUsageOnNewChat {
+                    NewChatUsageDashboardView(
+                        services   : services,
+                        projectName: sidebar.draftProject?.name
+                    )
+                    .padding(
+                        .bottom,
+                        conversation.composer.height + 24
+                    )
+                } else {
+                    EmptyChatWelcomeView(projectName: sidebar.draftProject?.name)
+                        .padding(
+                            .bottom,
+                            conversation.composer.height + 24
+                        )
+                        .allowsHitTesting(false)
+                }
+            }
+
+            ConversationComposer(
+                viewModel             : conversation.composer,
+                sendsWithCommandReturn: effectivePreferences.sendsWithCommandReturn,
+                controls              : emptyComposerControls,
+                onSend                : {
+                    conversation.sendOrQueue()
+                },
+                onStop                : {
+                    conversation.stop()
+                },
+                onAttach              : { sources in
+                    conversation.attach(sources)
+                },
+                onSendQueued          : {
+                    conversation.sendQueuedNow()
+                },
+                onSendSteered         : {
+                    conversation.sendSteeredNow()
+                },
+                onRevealQuote         : { messageID in
+                    conversation.revealQuote(messageID)
+                },
+                onSteer               : {
+                    conversation.steer()
+                },
+                projects              : sidebar.projects,
+                selectedProjectID     : sidebar.draftProjectID,
+                onSelectProject       : { projectID in
+                    sidebar.draftProjectID = projectID
+                },
+                onChooseFolder        : chooseFolderForDraft,
+                flight                : conversation.flight,
+                scrollPill            : conversation.transcript.scrollPill,
+                onScrollToBottom      : {
+                    conversation.transcript.scrollToBottom(animated: true)
+                }
+            )
+        }
+        .onChange(of: sidebar.projects) { _, updated in
+            services.knownProjects = updated
+        }
+        .onChange(of: sidebar.selectedThreadID) {
+            guard hasCompletedInitialRestore,
+                  let selectedID = sidebar.selectedThreadID else { return }
+
+            conversation.openConversation(selectedID)
+        }
+        .fileImporter(
+            isPresented            : $isFolderImporterVisible,
+            allowedContentTypes    : [.folder],
+            allowsMultipleSelection: false
+        ) { result in
+            if case .success(let urls) = result, let url = urls.first {
+                if let relocatingID = relocatingProjectID {
+                    sidebar.updateFolderURL(url, for: relocatingID)
+                    dismissedMissingProjectIDs.remove(relocatingID)
+                    relocatingProjectID = nil
+                } else {
+                    let project = sidebar.addProject(from: url)
+                    sidebar.draftProjectID = project.id
+                }
+            } else {
+                relocatingProjectID = nil
+            }
+        }
+    }
+
+    private func syncPreferencesToServices() {
+        services.applyPreferences(
+            theme         : onboarding.selectedTheme,
+            fontFamily    : onboarding.editorFontFamily,
+            fontSize      : onboarding.editorFontSize,
+            lineSpacingPts: onboarding.editorLineSpacing.points,
+            allowSafeReads: onboarding.defaultPermissionMode == .allowSafeReads
+        )
+        services.appearanceChoice = onboarding.appearanceChoice
+        services.applyAppearance()
+    }
+
+    @ViewBuilder
+    private func statusBanners(for activeProjectID: UUID?) -> some View {
+        if services.didRecoverConversationsFromFile {
+            ShellStatusBanner(
+                tone       : .warning,
+                title      : "History file recovered",
+                message    : "The previous conversations file was unreadable and backed up safely in Application Support.",
+                actionTitle: "OK",
+                onAction   : {
+                    services.didRecoverConversationsFromFile = false
+                }
+            )
+        }
+
+        if let errorMessage = services.conversationPersistenceError {
+            ShellStatusBanner(
+                tone     : .error,
+                title    : "Could not save conversations",
+                message  : errorMessage,
+                onDismiss: {
+                    services.conversationPersistenceError = nil
+                }
+            )
+        }
+
+        if let activeProjectID,
+           !dismissedMissingProjectIDs.contains(activeProjectID),
+           let status = sidebar.workspaceStatus(for: activeProjectID) {
+            switch status {
+            case .available:
+                EmptyView()
+            case .missing(let url):
+                ShellStatusBanner(
+                    tone       : .warning,
+                    title      : "Project folder missing",
+                    message    : "Could not find \(url.path). Locate the folder before sending.",
+                    actionTitle: "Locate…",
+                    onAction   : {
+                        relocatingProjectID = activeProjectID
+                        isFolderImporterVisible = true
+                    },
+                    onDismiss  : {
+                        dismissedMissingProjectIDs.insert(activeProjectID)
+                    }
+                )
+            case .notDirectory(let url):
+                ShellStatusBanner(
+                    tone       : .warning,
+                    title      : "Project path is not a folder",
+                    message    : "\(url.path) is not a directory. Choose a valid folder before sending.",
+                    actionTitle: "Locate…",
+                    onAction   : {
+                        relocatingProjectID = activeProjectID
+                        isFolderImporterVisible = true
+                    },
+                    onDismiss  : {
+                        dismissedMissingProjectIDs.insert(activeProjectID)
+                    }
+                )
+            }
+        }
+    }
+
+    private var emptyComposerControls: ComposerBox.Controls {
+        guard conversation.transcript.isEmpty else {
+            return ComposerBox.Controls()
+        }
+        let composer = conversation.composer
+        return ComposerBox.Controls(
+            mode: AnyView(
+                ComposerProjectPicker(
+                    projectName: sidebar.draftProject?.name,
+                    isPresented: Binding(
+                        get: { composer.isBrowsingProjects },
+                        set: { composer.isBrowsingProjects = $0 }
+                    ),
+                    anchorFrame: Binding(
+                        get: { composer.projectButtonFrame },
+                        set: { composer.projectButtonFrame = $0 }
+                    )
+                )
+            )
+        )
+    }
+
+    private func chooseFolderForDraft() {
+        Task { @MainActor in
+            isFolderImporterVisible = true
+        }
+    }
+
+    private func startNewThread() {
+        let newID = UUID()
+        sidebar.beginNewThread()
+        conversation.openConversation(newID)
+        applyPreferredProvider()
+    }
+
+    private func restoreConversations() async {
+        guard !hasCompletedInitialRestore else { return }
+
+        let store = services.conversationStore
+        if store.storageURL == nil {
+            conversation.loadSampleConversation()
+            hasCompletedInitialRestore = true
+            return
+        }
+
+        if await store.hasPersistedFile() {
+            var (snapshot, didRecover) = await store.load()
+            services.didRecoverConversationsFromFile = didRecover
+            if !didRecover {
+                snapshot.markInterruptedWork()
+                await conversationSource.restoreState(
+                    messages: snapshot.messagesByConversation,
+                    events  : snapshot.eventsByConversation
+                )
+                sidebar.restore(from: snapshot)
+                conversation.restoreSessionBindings(snapshot.sessionBindings)
+                if let activeID = sidebar.selectedThreadID {
+                    conversation.restoreInitialConversation(
+                        activeID,
+                        drafts: snapshot.typedDrafts
+                    )
+                } else {
+                    conversation.restoreDrafts(snapshot.typedDrafts)
+                }
+            }
+        }
+
+        hasCompletedInitialRestore = true
+        wirePersistenceHooks()
+    }
+
+    private func wirePersistenceHooks() {
+        let servicesRef     = services
+        let sidebarRef      = sidebar
+        let conversationRef = conversation
+        let sourceRef       = conversationSource
+
+        let schedule: @MainActor () -> Void = { [weak servicesRef, weak sidebarRef, weak conversationRef, weak sourceRef] in
+            servicesRef?.scheduleConversationPersist { [weak sidebarRef, weak conversationRef, weak sourceRef] in
+                guard let sidebarRef, let conversationRef, let sourceRef else { return nil }
+
+                let sidebarParts = sidebarRef.exportSnapshotParts()
+                let timeline     = await sourceRef.exportState()
+                let bindings     = conversationRef.snapshotSessionBindings()
+                let drafts       = conversationRef.snapshotDrafts()
+                return PersistedConversationSnapshot(
+                    projects        : sidebarParts.projects,
+                    threads         : sidebarParts.threads,
+                    messages        : PersistedConversationSnapshot.flattenMessages(timeline.messages),
+                    events          : PersistedConversationSnapshot.flattenEvents(timeline.events),
+                    sessionBindings : bindings,
+                    selectedThreadID: sidebarParts.selectedThreadID,
+                    draftProjectID  : sidebarParts.draftProjectID,
+                    drafts          : drafts
+                )
+            }
+        }
+
+        sidebarRef.onStateChanged = schedule
+        conversationRef.onDraftsChanged = { _ in
+            schedule()
+        }
+        conversationRef.composer.onDraftChanged = schedule
+        conversationRef.onSessionBindingsChanged = { _ in
+            schedule()
+        }
+        let sendableSchedule: @Sendable () -> Void = {
+            Task { @MainActor in
+                schedule()
+            }
+        }
+        Task {
+            await sourceRef.setOnMutation(sendableSchedule)
+        }
+    }
+
+    /// Invisible buttons that give the recorded shortcuts an owner in this window.
+    private var shortcutButtons: some View {
+        Group {
+            shortcutButton(.newChat, action: startNewThread)
+            shortcutButton(.focusComposer) {
+                conversation.composer.requestFocus()
+            }
+            shortcutButton(.modelPicker) {
+                conversation.composer.isBrowsingModels.toggle()
+            }
+            shortcutButton(.projectPicker) {
+                if conversation.transcript.isEmpty {
+                    conversation.composer.isBrowsingProjects.toggle()
+                }
+            }
+            shortcutButton(.searchSidebar) {
+                sidebar.searchFocusRequest += 1
+            }
+        }
+        .opacity(0)
+        .accessibilityHidden(true)
+        .disabled(services.isOnboardingPresented)
+    }
+
+    private func shortcutButton(
+        _ action      : ShortcutAction,
+        action perform: @escaping () -> Void
+    ) -> some View {
+        Button(action.title, action: perform)
+            .keyboardShortcut(services.shortcut(for: action).keyboardShortcut)
+            .focusable(false)
+    }
+
+    private func adoptPendingProjects() {
+        guard !services.projectsAwaitingSidebar.isEmpty else { return }
+
+        for project in services.projectsAwaitingSidebar {
+            sidebar.adopt(project)
+        }
+        services.projectsAwaitingSidebar = []
+    }
+
+    /// Selects a project's preferred provider for the next session; a running chat is left alone.
+    private func applyPreferredProvider() {
+        let composer = conversation.composer
+        guard sidebar.selectedThreadID == nil,
+              let projectID = sidebar.draftProjectID,
+              let provider = services.projectOverrides[projectID]?.preferredProvider,
+              composer.modelSelection.provider != provider else { return }
+
+        let info = composer.catalogues[provider]?.first
+        guard let model = info?.id ?? provider.defaultModels.first else { return }
+
+        composer.selectModel(
+            ModelSelection(
+                provider: provider,
+                model   : model,
+                effort  : info?.startingEffort ?? .medium
+            )
+        )
+    }
+    #endif
+}
+
+#if os(macOS)
+#Preview("Shell · Dark") {
+    ShellView(services: .makePreviewServices())
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Shell · Light") {
+    ShellView(services: .makePreviewServices())
+        .preferredColorScheme(.light)
+}
+#endif
