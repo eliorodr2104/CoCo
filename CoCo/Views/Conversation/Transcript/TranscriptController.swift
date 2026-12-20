@@ -1,0 +1,247 @@
+#if os(macOS)
+import AppKit
+import Observation
+
+/// Owns one conversation's AppKit transcript: the sliding `TranscriptWindow`, prepared rows,
+/// recycled `NSCollectionView`, keyboard/bubble/text selection, scroll anchoring and live refresh coalescing.
+@MainActor
+@Observable
+final class TranscriptController: NSObject {
+
+    let workspace: any WorkspaceOpening
+
+    enum NewActivity: Sendable, Equatable {
+        case messages
+        /// The person's own message, sent while they read further up.
+        case sent
+        case statusChanges
+    }
+
+    struct ScrollPill: Sendable, Equatable {
+        let title   : String
+        let isAccent: Bool
+    }
+
+    @ObservationIgnored
+    let view: NSView
+
+    var isEmpty = true
+
+    /// Observable state for an external SwiftUI pill rendered inside the composer's glass container.
+    var scrollPill: ScrollPill?
+
+    /// When true, `indicatorPill` stays hidden so a SwiftUI host can render `scrollPill` instead.
+    @ObservationIgnored
+    var usesExternalScrollPill: Bool = false {
+        didSet {
+            showIndicator()
+        }
+    }
+
+    var newActivity: NewActivity? {
+        didSet {
+            if newActivity == nil { newMessageCount = 0 }
+            showIndicator()
+        }
+    }
+
+    var newMessageCount = 0
+
+    var bottomInset: CGFloat = 0 {
+        didSet {
+            guard bottomInset != oldValue else { return }
+            let before = scrollView.contentView.bounds.minY
+            applyInsets(previousTop: topInset)
+            glide(from: before)
+        }
+    }
+
+    var topInset: CGFloat = 0 {
+        didSet { if topInset != oldValue { applyInsets(previousTop: oldValue) } }
+    }
+
+    var problem: String?
+    var runningTurn: RunningTurn?
+    var runningStep: String? { runningTurn?.step }
+    var shownConversationID: UUID?
+
+    @ObservationIgnored
+    var onReadingPositionChange: ((UUID?, Double) -> Void)?
+
+    @ObservationIgnored
+    var onReply: ((MessageQuote) -> Void)?
+
+    @ObservationIgnored
+    var onOpenAppLink: ((String) -> Bool)?
+
+    @ObservationIgnored
+    var onOpenFile: ((URL) -> Void)?
+
+    @ObservationIgnored
+    var attachmentsFolder: ((UUID) -> URL)?
+
+    @ObservationIgnored
+    var thumbnails: AttachmentThumbnails?
+
+    @ObservationIgnored
+    var onOpenAttachment: ((AttachmentShelf.Tile) -> Void)?
+
+    @ObservationIgnored
+    var onInteractionAction: ((AgentInteractionAction) -> Void)?
+
+    @ObservationIgnored
+    var onRunTerminalCommand: ((TerminalCommandSuggestion) -> Void)?
+
+    var style: TranscriptStyle {
+        didSet { if style != oldValue { enqueue { await self.relayout() } } }
+    }
+
+    /// The scroller shows itself as it comes on screen, and the collection view brings back one that was
+    /// taken away, so it is made invisible while a picture is taken of the transcript.
+    @ObservationIgnored var hidesScroller = false {
+        didSet { if hidesScroller != oldValue { scrollView.verticalScroller?.alphaValue = hidesScroller ? 0 : 1 } }
+    }
+    /// Opened at its end before it was on screen, as behind onboarding: it goes there again once it has a size.
+    @ObservationIgnored var opensAtEnd = false
+
+    @ObservationIgnored var reloadCount = 0
+    @ObservationIgnored var lastUpdate: TranscriptUpdate?
+    @ObservationIgnored var viewUpdateCount = 0
+
+    @ObservationIgnored var presentsMenu: (NSMenu, CGPoint, NSView) -> Void = { menu, point, view in
+        menu.popUp(positioning: nil, at: point, in: view)
+    }
+
+    @ObservationIgnored let source: any ConversationWindowSource
+    @ObservationIgnored let pipeline: any MessageContentPipeline
+    @ObservationIgnored let pasteboard: NSPasteboard
+    @ObservationIgnored let scrollView = NSScrollView()
+    @ObservationIgnored let collectionView = TranscriptCollectionView()
+    @ObservationIgnored let layout = TranscriptLayout()
+    @ObservationIgnored let indicator = NSButton()
+    /// The Liquid Glass capsule the indicator sits on, so it reads over any row.
+    @ObservationIgnored let indicatorPill: NSView
+    /// The pill's width, its label's with room either side, so the whole capsule takes the click.
+    @ObservationIgnored var indicatorWidth: NSLayoutConstraint?
+    @ObservationIgnored var indicatorBottom: NSLayoutConstraint?
+    @ObservationIgnored var shownViewportHeight: CGFloat = 0
+    /// Whether the reader is far enough above the end for the indicator to offer the way back.
+    @ObservationIgnored var isAwayFromEnd = false
+    /// Suppresses re-showing the scroll pill while an animated scroll-to-bottom is running.
+    @ObservationIgnored var isScrollingToBottom = false
+
+    @ObservationIgnored var conversationID: UUID?
+    @ObservationIgnored var openGeneration = 0
+    @ObservationIgnored var hasShownConversation = false
+    @ObservationIgnored var closingGeneration: Int?
+    @ObservationIgnored var window: TranscriptWindow?
+    @ObservationIgnored var rows: [PreparedRow] = []
+    @ObservationIgnored var expanded: Set<TranscriptItem.ID> = []
+    @ObservationIgnored var cache = LayoutMeasurementCache()
+    @ObservationIgnored var interactionSizeCache: [InteractionSizeKey: CGSize] = [:]
+    @ObservationIgnored var interactionHeightOverrides: [UUID: CGFloat] = [:]
+    @ObservationIgnored var preparedWidth: CGFloat = 0
+    @ObservationIgnored var assistantName = "CoCo"
+    @ObservationIgnored var avatar: NSImage?
+    @ObservationIgnored var textSelection: TranscriptSelection?
+    @ObservationIgnored var bubbleSelection: Set<UUID> = []
+    @ObservationIgnored var bubbleAnchor: UUID?
+    @ObservationIgnored var bubbleBase: Set<UUID> = []
+    @ObservationIgnored var focusedAction: (id: TranscriptItem.ID, action: RowAction)?
+    @ObservationIgnored var chain: Task<Void, Never>?
+    @ObservationIgnored var flush: Task<Void, Never>?
+    @ObservationIgnored var cadence = FlushCadence()
+    @ObservationIgnored var isApplying = false
+    @ObservationIgnored var isPaging = false
+    @ObservationIgnored var restingReport: Task<Void, Never>?
+    @ObservationIgnored var unsentCheck: Task<Void, Never>?
+    @ObservationIgnored var observers: [any NSObjectProtocol] = []
+    @ObservationIgnored var resizeRelayout: Task<Void, Never>?
+    @ObservationIgnored var lastResizeRelayout = ContinuousClock.now
+    @ObservationIgnored var showsFocusRing = false
+    @ObservationIgnored var showsReplyButtons = true {
+        didSet { if showsReplyButtons != oldValue { reconfigureVisible(Set(rows.map(\.item.id))) } }
+    }
+    @ObservationIgnored var heldMessages: Set<UUID> = []
+    /// Whether the next message of the person's that arrives is held for its flight (`holdNextSent()`).
+    @ObservationIgnored var holdsNextSent = false
+    /// Receives each held message's bubble frame, in SwiftUI's global space, and a
+    /// picture of that bubble, whenever its row is laid out or moves.
+    @ObservationIgnored var onHeldBubble: ((UUID, CGRect, NSImage) -> Void)?
+    @ObservationIgnored var arrivalsSettle: CFTimeInterval = 0
+
+    init(
+        source: any ConversationWindowSource,
+        workspace: any WorkspaceOpening,
+        pipeline: any MessageContentPipeline = MarkdownContent(),
+        style: TranscriptStyle = TranscriptStyle(),
+        pasteboard: NSPasteboard = .general
+    ) {
+        self.source = source
+        self.workspace = workspace
+        self.pipeline = pipeline
+        self.style = style
+        self.pasteboard = pasteboard
+        self.indicatorPill = Self.makeIndicatorPill()
+        self.view = NSView()
+        super.init()
+        assemble()
+    }
+
+    private static func makeIndicatorPill() -> NSView {
+        if #available(macOS 26.0, *), !MotionPreferences.reducesTransparency {
+            let glass          = NSGlassEffectView()
+            glass.style        = .regular
+            glass.cornerRadius = Self.indicatorHeight / 2
+            if #available(macOS 27.0, *) {
+                glass.effectIsInteractive = true
+            }
+            return glass
+        }
+        let fallback                  = NSVisualEffectView()
+        fallback.material             = .menu
+        fallback.blendingMode         = .withinWindow
+        fallback.state                = .active
+        fallback.wantsLayer           = true
+        fallback.layer?.cornerRadius  = Self.indicatorHeight / 2
+        fallback.layer?.cornerCurve   = .continuous
+        fallback.layer?.masksToBounds = true
+        fallback.layer?.borderWidth   = 0.5
+        fallback.layer?.borderColor   = NSColor.separatorColor.withAlphaComponent(0.5).cgColor
+        return fallback
+    }
+
+    isolated deinit {
+        observers.forEach(NotificationCenter.default.removeObserver)
+    }
+}
+
+nonisolated final class MenuAction {
+    let run: @MainActor () -> Void
+    init(run: @escaping @MainActor () -> Void) { self.run = run }
+}
+
+nonisolated struct InteractionSizeKey: Sendable, Hashable {
+    let interaction: AgentInteraction
+    let style      : TranscriptStyle
+    let width      : Int
+}
+
+extension TranscriptController: NSCollectionViewDataSource, NSCollectionViewDelegate {
+
+    func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int {
+        rows.count
+    }
+
+    func collectionView(
+        _ collectionView: NSCollectionView,
+        itemForRepresentedObjectAt indexPath: IndexPath
+    ) -> NSCollectionViewItem {
+        let item = collectionView.makeItem(withIdentifier: TranscriptCell.identifier, for: indexPath)
+        if let cell = item as? TranscriptCell, rows.indices.contains(indexPath.item) {
+            configure(cell, at: indexPath.item)
+        }
+        return item
+    }
+}
+#endif

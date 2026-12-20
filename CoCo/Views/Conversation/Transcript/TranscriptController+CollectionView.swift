@@ -1,0 +1,286 @@
+#if os(macOS)
+import AppKit
+import Observation
+
+extension TranscriptController {
+
+    // MARK: Collection view
+
+    func assemble() {
+        collectionView.collectionViewLayout = layout
+        collectionView.dataSource           = self
+        collectionView.delegate             = self
+        collectionView.isSelectable         = true
+        collectionView.allowsMultipleSelection = false
+        collectionView.backgroundColors     = [.clear]
+        collectionView.register(TranscriptCell.self, forItemWithIdentifier: TranscriptCell.identifier)
+        collectionView.setAccessibilityLabel("Conversation")
+        collectionView.onMove     = { [weak self] step in self?.moveFocus(by: step) }
+        collectionView.onMoveAction = { [weak self] step in self?.moveActionFocus(by: step) }
+        collectionView.onActivate = { [weak self] in self?.activateFocused() }
+        collectionView.onCopy     = { [weak self] in self?.copySelection() }
+        collectionView.onExtend   = { [weak self] step in self?.extend(by: step) }
+        collectionView.onSelectAll     = { [weak self] in self?.selectAll() }
+        collectionView.onToggle        = { [weak self] in self?.toggleFocusedBubble() }
+        collectionView.onClear         = { [weak self] in self?.clearSelections() }
+        collectionView.onKeyboard      = { [weak self] in self?.showFocusRing(true) }
+        collectionView.onSelectMessage = { [weak self] in self?.selectFocusedMessage() }
+        collectionView.onContextMenu   = { [weak self] in self?.showMenuForFocusedRow() }
+        collectionView.onScrollToEnd   = { [weak self] in self?.scrollToBottom() }
+        collectionView.onReply         = { [weak self] in self?.replyToFocused() }
+
+        scrollView.documentView          = collectionView
+        scrollView.hasVerticalScroller   = true
+        scrollView.drawsBackground       = false
+        scrollView.automaticallyAdjustsContentInsets = false
+        scrollView.contentView.postsBoundsChangedNotifications = true
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+
+        indicator.isBordered     = false
+        indicator.font           = .systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
+        indicator.image          = NSImage(systemSymbolName: "arrow.down", accessibilityDescription: nil)
+        indicator.imagePosition  = .imageLeading
+        indicator.imageHugsTitle = true
+        indicator.alignment      = .center
+        indicator.target         = self
+        indicator.action         = #selector(indicatorPressed)
+        indicator.toolTip        = "Jump to the latest message."
+        indicator.translatesAutoresizingMaskIntoConstraints = false
+
+        indicatorPill.isHidden = true
+        indicatorPill.translatesAutoresizingMaskIntoConstraints = false
+
+        var constraints: [NSLayoutConstraint] = [
+            scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scrollView.topAnchor.constraint(equalTo: view.topAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            indicatorPill.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            indicatorPill.heightAnchor.constraint(equalToConstant: Self.indicatorHeight),
+        ]
+
+        if #available(macOS 26.0, *), let glass = indicatorPill as? NSGlassEffectView {
+            // `NSGlassEffectView` sizes and z-orders `contentView` inside its glass layer.
+            glass.contentView = indicator
+        } else {
+            indicatorPill.addSubview(indicator)
+            // The button fills the capsule, so the whole capsule takes the click, not only its label.
+            constraints.append(contentsOf: [
+                indicator.leadingAnchor.constraint(equalTo: indicatorPill.leadingAnchor),
+                indicator.trailingAnchor.constraint(equalTo: indicatorPill.trailingAnchor),
+                indicator.topAnchor.constraint(equalTo: indicatorPill.topAnchor),
+                indicator.bottomAnchor.constraint(equalTo: indicatorPill.bottomAnchor),
+            ])
+        }
+
+        view.addSubview(scrollView)
+        view.addSubview(indicatorPill)
+        NSLayoutConstraint.activate(constraints)
+        let indicatorWidth = indicatorPill.widthAnchor.constraint(equalToConstant: 0)
+        indicatorWidth.isActive = true
+        self.indicatorWidth     = indicatorWidth
+        let indicatorBottom = indicatorPill.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -12)
+        indicatorBottom.isActive = true
+        self.indicatorBottom     = indicatorBottom
+
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(forName: NSView.boundsDidChangeNotification,
+                                            object: scrollView.contentView, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.didScroll() }
+        })
+        scrollView.contentView.postsFrameChangedNotifications = true
+        observers.append(center.addObserver(forName: NSView.frameDidChangeNotification,
+                                            object: scrollView.contentView, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.didResize() }
+        })
+    }
+
+    /// Height of the indicator's capsule.
+    static let indicatorHeight: CGFloat = 32
+
+    func setHeights() {
+        layout.heights        = rows.map(\.geometry.height)
+        // A card keeps its room even between two rows of one group.
+        layout.continuesGroup = rows.indices.map { index in
+            guard index > 0, case .toolRun = rows[index - 1].item.kind else { return rows[index].item.continuesGroup }
+            return false
+        }
+    }
+
+    func configure(_ cell: TranscriptCell, at index: Int) {
+        let row = rows[index]
+        let id  = row.item.id
+        cell.rowView.workspace = workspace
+        cell.rowView.thumbnails = thumbnails
+        cell.rowView.configure(
+            row,
+            style: style,
+            assistantName: assistantName,
+            avatar: row.item.authorID == nil ? nil : avatar,
+            selection: selectedRange(ofRow: index)
+        )
+        cell.rowView.focusedAction = focusedAction?.id == id ? focusedAction?.action : nil
+        cell.rowView.showsFocusRing = showsFocusRing
+        cell.rowView.isBubbleSelected = row.item.messageID.map(bubbleSelection.contains) ?? false
+        cell.rowView.showsReplyButton = showsReplyButtons
+        cell.isHeld = row.item.messageID.map(heldMessages.contains) == true
+        cell.rowView.onPointer  = { [weak self] phase, location in self?.pointer(phase, at: location) }
+        cell.rowView.onActivate = { [weak self] in self?.toggle(id) }
+        cell.rowView.onAction   = { [weak self] action in self?.perform(action, in: id) }
+        cell.rowView.onMenu     = { [weak self] block, offset in self?.menu(for: id, block: block, offset: offset) }
+        cell.rowView.onReply    = { [weak self] in self?.reply(to: id) }
+        cell.rowView.onCopyMessage = { [weak self] in self?.copyMessage(id) }
+        cell.rowView.onInteractionAction = { [weak self] action in
+            self?.onInteractionAction?(action)
+        }
+        cell.rowView.onInteractionHeightChange = { [weak self] interactionID, height in
+            self?.updateInteractionHeight(height, for: interactionID)
+        }
+        cell.rowView.onRunTerminalCommand = { [weak self] suggestion in
+            self?.onRunTerminalCommand?(suggestion)
+        }
+    }
+
+
+    func reconfigureVisible(_ ids: Set<TranscriptItem.ID>) {
+        guard !ids.isEmpty else { return }
+        for indexPath in collectionView.indexPathsForVisibleItems() where rows.indices.contains(indexPath.item) {
+            let row = rows[indexPath.item]
+            guard ids.contains(row.item.id), let cell = collectionView.item(at: indexPath) as? TranscriptCell
+            else { continue }
+            configure(cell, at: indexPath.item)
+        }
+    }
+
+    /// Slides each row on screen from where it was drawn to where it now is: a line that grew
+    /// opens downwards from its old height as its card fades in, and one that shrank folds
+    /// `folding`, the card it lost, up and out. Reduce Motion places them at once.
+    func slideRows(
+        toggled id: TranscriptItem.ID,
+        from drawn: [TranscriptItem.ID: CGRect],
+        drawnTop  : CGFloat,
+        folding   : NSImage?
+    ) {
+        guard !MotionPreferences.reducesMotion else { return }
+        let top = scrollView.contentView.bounds.minY
+        for indexPath in collectionView.indexPathsForVisibleItems()
+        where rows.indices.contains(indexPath.item) && layout.frames.indices.contains(indexPath.item) {
+            let rowID = rows[indexPath.item].item.id
+            guard let old = drawn[rowID], let cell = collectionView.item(at: indexPath) as? TranscriptCell else { continue }
+            let new = layout.frames[indexPath.item]
+            cell.slide(from: (old.minY - drawnTop) - (new.minY - top), openingFrom: rowID == id ? old.height : nil)
+            if rowID == id, let folding { cell.fold(folding) }
+        }
+    }
+
+    /// What closing the tool line `id` takes off its row, drawn from the cell still showing it
+    /// open; nil when the line opens, is off screen, or Reduce Motion is on.
+    func closingCard(
+        of id  : TranscriptItem.ID,
+        to next: [PreparedRow]
+    ) -> NSImage? {
+        guard !MotionPreferences.reducesMotion,
+              let index  = rows.firstIndex(where: { $0.item.id == id }),
+              let height = next.first(where: { $0.item.id == id })?.geometry.height,
+              let view   = (collectionView.item(at: IndexPath(item: index, section: 0)) as? TranscriptCell)?.rowView,
+              view.bounds.height > height
+        else { return nil }
+        let lost = CGRect(x: 0, y: height, width: view.bounds.width, height: view.bounds.height - height)
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: lost) else { return nil }
+        view.cacheDisplay(
+            in: lost,
+            to: bitmap
+        )
+        let image = NSImage(size: lost.size)
+        image.addRepresentation(bitmap)
+        return image
+    }
+
+    /// Scrolls an opened row that now runs under the composer up into view, never past its own top.
+    func reveal(_ id: TranscriptItem.ID) {
+        guard let index = rows.firstIndex(where: { $0.item.id == id }), layout.frames.indices.contains(index)
+        else { return }
+        let frame  = layout.frames[index]
+        let clip   = scrollView.contentView
+        let bottom = clip.bounds.maxY - max(0, bottomInset)
+        guard frame.maxY > bottom else { return }
+        let maximum = max(0, layout.collectionViewContentSize.height - clip.bounds.height)
+        let target  = min(maximum, clip.bounds.minY + min(frame.maxY - bottom, frame.minY - visibleTop))
+        guard target > clip.bounds.minY else { return }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = MotionPreferences.reducesMotion ? 0 : 0.22
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            clip.animator().setBoundsOrigin(NSPoint(x: 0, y: target))
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated { self.map { $0.scrollView.reflectScrolledClipView($0.scrollView.contentView) } }
+        }
+    }
+
+    /// Brings in the rows of a conversation that replaced another, each fading and rising on
+    /// its own layer, over any row still fading out (`playClosing`), which it takes the place of. Done in
+    /// AppKit on purpose: fading the hosted view from SwiftUI made the title bar above it lose sight of the
+    /// content and draw itself solid until the fade ended.
+    func playOpening() {
+        let reduces = MotionPreferences.reducesMotion
+        closingGeneration = nil
+        // The open laid the cells out at the position it scrolled to, so no other layout comes first.
+        for indexPath in collectionView.indexPathsForVisibleItems() {
+            (collectionView.item(at: indexPath) as? TranscriptCell)?
+                .playEntrance(reducesMotion: reduces, duration: 0.28)
+        }
+    }
+
+    /// Fades out the rows on screen as their conversation is left, each on its own layer, from the bottom up,
+    /// and keeps them hidden until an opening brings rows in. Nothing is drawn into an image. A row already
+    /// fading out goes on as it was.
+    func playClosing() {
+        if closingGeneration == nil { closingGeneration = openGeneration }
+        let visible = collectionView.indexPathsForVisibleItems().sorted(by: >)
+        for (rank, indexPath) in visible.enumerated() {
+            (collectionView.item(at: indexPath) as? TranscriptCell)?
+                .playExit(delay: Double(min(rank, Self.closingStaggered)) * Self.closingStagger)
+        }
+    }
+
+    /// Brings back the rows `playClosing` faded out when no conversation was opened since, as when the
+    /// worker left is chosen again before another conversation opened; an open since brings its own rows in.
+    func cancelClosing() {
+        guard let closing = closingGeneration, closing == openGeneration else { return }
+        playOpening()
+    }
+
+    /// How far apart the rows start fading out, from the bottom.
+    static let closingStagger: CFTimeInterval = 0.02
+
+    /// How many rows from the bottom start apart; the rest start with the last of them.
+    static let closingStaggered = 4
+
+    /// Plays the entrance on rows that arrived below every row already shown, and returns the delay of each
+    /// peer row's entrance by index (`peerEntranceDelays`). A row inserted above one that stays is history, not an
+    /// arrival, except a tool line, which arrives above the bubble or reply it opens. `held` rows of the person's
+    /// arrive by their flights, after a scroll to the end when the reader was not there.
+    @discardableResult
+    func playEntrances(_ update: TranscriptUpdate, held: Int = 0, wasAtBottom: Bool = true) -> [Int: CFTimeInterval] {
+        let inserted = Set(update.inserted)
+        let lastKept = rows.indices.last { !inserted.contains($0) } ?? -1
+        let arrivals = update.inserted.filter { index in
+            // A held row shows when its flight lands, with no entrance of its own.
+            if rows[index].item.messageID.map(heldMessages.contains) == true { return false }
+            if case .toolRun = rows[index].item.kind { return true }
+            return index > lastKept
+        }
+        let reduces = MotionPreferences.reducesMotion
+        for index in arrivals {
+            guard let cell = collectionView.item(at: IndexPath(item: index, section: 0)) as? TranscriptCell
+            else { continue }
+            if rows[index].item.kind == .thinking {
+                cell.springIn(at: rows[index].geometry.surface, reducesMotion: reduces)
+            } else {
+                cell.playEntrance(reducesMotion: reduces)
+            }
+        }
+        return [:]
+    }
+
+}
+#endif

@@ -1,0 +1,164 @@
+#if os(macOS)
+import AppKit
+
+extension TranscriptRowView {
+
+    // MARK: Selection and action
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if let row, let block = copyControl(at: point, in: row) {
+            onAction?(.copyBlock(index: block))
+            return
+        }
+        // The quote goes to its message; the press first takes the keyboard, as on any row.
+        if let quote = row?.geometry.quote, quote.contains(point) {
+            onPointer?(.press, event.locationInWindow)
+            onAction?(.openQuote)
+            return
+        }
+        guard let row, blockCharacter(at: point, boundary: true) != nil || row.geometry.surface.contains(point)
+        else {
+            super.mouseDown(with: event)
+            return
+        }
+        // Only the summary opens and folds the line: a click in the opened card leaves it open.
+        if let line = Self.lineFrame(of: row), line.contains(point), event.clickCount == 1 {
+            // A press first, as on any row, so the keyboard comes here and no outline is drawn.
+            onPointer?(.press, event.locationInWindow)
+            onActivate?()
+            return
+        }
+        pressLocation = event.locationInWindow
+        didDrag       = false
+        onPointer?(.press, event.locationInWindow)
+    }
+
+    /// Past the viewport's edge the drag scrolls it; the controller keeps the
+    /// selection's far end on whichever row is then under the pointer.
+    override func mouseDragged(with event: NSEvent) {
+        guard let press = pressLocation else { return }
+        if !didDrag, hypot(event.locationInWindow.x - press.x, event.locationInWindow.y - press.y) > 2 {
+            didDrag = true
+            onPointer?(.dragStart, press)
+        }
+        guard didDrag else { return }
+        autoscroll(with: event)
+        onPointer?(.drag, event.locationInWindow)
+    }
+
+    /// A click that did not drag opens the link under it, as its explicit
+    /// action, or else selects the bubble.
+    override func mouseUp(with event: NSEvent) {
+        defer { pressLocation = nil }
+        guard !didDrag, pressLocation != nil, let row else { return }
+        if let (block, offset) = blockCharacter(at: convert(event.locationInWindow, from: nil)),
+           let action = RowAction.actions(in: row.text).first(where: {
+               if case .openLink(_, block, let range) = $0 { NSLocationInRange(offset, range) } else { false }
+           }) {
+            onAction?(action)
+            return
+        }
+        onPointer?(.click(count: event.clickCount, modifiers: event.modifierFlags), event.locationInWindow)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let hit = blockCharacter(at: convert(event.locationInWindow, from: nil))
+        return onMenu?(hit?.block, hit.map { ranges[$0.block].location + $0.offset })
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard row?.item.disclosure != nil else { return false }
+        onActivate?()
+        return true
+    }
+
+    /// Worded when assistive technology asks, never on configure: a tool line's
+    /// label reads every step's JSON, and a resize configures each visible row per frame.
+    override func accessibilityLabel() -> String? {
+        guard let row else { return nil }
+        return TranscriptWording.accessibilityLabel(
+            for: row.item, assistantName: assistantName, content: row.item.messageID != nil ? row.text.string : nil
+        )
+    }
+
+    private func copyControl(at point: CGPoint, in row: PreparedRow) -> Int? {
+        row.text.blocks.indices.first { index in
+            row.text.blocks[index].isCompleteCode && row.geometry.blocks.indices.contains(index)
+                && RowGeometry.copyControl(in: row.geometry.blocks[index], style: style)
+                    .insetBy(dx: -4, dy: -4).contains(point)
+        }
+    }
+
+    /// The character boundary in the row's text nearest `point`, anywhere in
+    /// the row: above its text is the start, below it the end, and between
+    /// two blocks the start of the lower one.
+    func nearestCharacter(to point: CGPoint) -> Int {
+        guard let row else { return 0 }
+        let texts = row.geometry.blocks.indices.filter { stacks.indices.contains($0) && stacks[$0] != nil }
+        guard let block = texts.first(where: { point.y < row.geometry.blocks[$0].maxY }) else {
+            return row.length
+        }
+        guard point.y >= row.geometry.blocks[block].minY, let (storage, manager, container) = stacks[block] else {
+            return ranges[block].location
+        }
+        let frame = row.geometry.blockTexts[block]
+        var fraction: CGFloat = 0
+        let index = manager.characterIndex(
+            for                                : CGPoint(x: point.x - frame.minX, y: point.y - frame.minY),
+            in                                 : container,
+            fractionOfDistanceBetweenInsertionPoints: &fraction
+        )
+        return ranges[block].location + min(storage.length, index + (fraction > 0.5 ? 1 : 0))
+    }
+
+    /// The block under `point` and the character in it: the character hit,
+    /// or with `boundary` the nearest insertion point.
+    private func blockCharacter(at point: CGPoint, boundary: Bool = false) -> (block: Int, offset: Int)? {
+        guard let row else { return nil }
+        let frames = row.geometry.blocks
+        guard let block = frames.indices.first(where: {
+            stacks.indices.contains($0) && stacks[$0] != nil && frames[$0].insetBy(dx: -4, dy: -4).contains(point)
+        }), let (storage, manager, container) = stacks[block] else { return nil }
+        let frame = row.geometry.blockTexts[block]
+        var fraction: CGFloat = 0
+        let index = manager.characterIndex(
+            for                                : CGPoint(x: point.x - frame.minX, y: point.y - frame.minY),
+            in                                 : container,
+            fractionOfDistanceBetweenInsertionPoints: &fraction
+        )
+        return (block, min(storage.length, index + (boundary && fraction > 0.5 ? 1 : 0)))
+    }
+
+    /// The header of a tool line's card or of an answered request's, where it opens and folds, and what the
+    /// hover lights.
+    static func lineFrame(of row: PreparedRow) -> CGRect? {
+        row.item.disclosure == nil ? nil : row.geometry.blocks.first
+    }
+
+    // MARK: Hover
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        guard hoverArea == nil else { return }
+        let area = NSTrackingArea(
+            rect   : .zero,
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect],
+            owner  : self
+        )
+        addTrackingArea(area)
+        hoverArea = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        isHoveringLine = row.flatMap(Self.lineFrame(of:))?.contains(point) ?? false
+        if showsReplyButton { showReply(replyArea?.contains(point) ?? false) }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHoveringLine = false
+        showReply(false)
+    }
+}
+#endif

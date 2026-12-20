@@ -1,0 +1,275 @@
+#if os(macOS)
+import AppKit
+import Synchronization
+
+/// Builds each row's `PreparedText` and measures every block off the main thread using TextKit 1.
+nonisolated enum RowPreparation {
+
+    struct Result: Sendable {
+        let rows: [PreparedRow]
+        let measured: [LayoutMeasurementCache.Key: CGSize]
+    }
+
+    @concurrent
+    static func prepare(
+        _ items: [TranscriptItem],
+        assistantName: String,
+        width: CGFloat,
+        style: TranscriptStyle,
+        cache: LayoutMeasurementCache,
+        pipeline: any MessageContentPipeline,
+        attachmentsFolder: URL? = nil,
+        interactionSizes: [UUID: CGSize] = [:],
+        errorSuggestionSizes: [TranscriptItem.ID: CGSize] = [:]
+    ) async -> Result {
+        var measured: [LayoutMeasurementCache.Key: CGSize] = [:]
+        let rows = items.map { item in
+            let shelf = attachmentsFolder.flatMap { AttachmentShelf(of: item, in: $0) }
+            let shown = shelf == nil ? item : AttachmentShelf.words(of: item)
+            var text = preparedText(
+                for: shown,
+                assistantName: assistantName,
+                pipeline: pipeline
+            )
+            if let shelf { text = PreparedText(blocks: [shelf.block] + text.blocks) }
+            let sizes = text.blocks.map { block in
+                let limit = RowGeometry.textWidthLimit(for: block.kind, in: item.kind, rowWidth: width, style: style)
+                if case .attachments(let shelf) = block.kind { return shelf.size(width: limit) }
+                let key = LayoutMeasurementCache.Key(content: block, width: limit, style: style)
+                if let known = cache.size(for: key) ?? measured[key] { return known }
+                let size = block.kind == .rule || block.string.isEmpty
+                    ? .zero
+                    : measure(block.attributed(style), width: CGFloat(key.width))
+                measured[key] = size
+                return size
+            }
+            let quote = item.quote.map { quote in
+                quoteSize(
+                    quote,
+                    of: item.kind,
+                    assistantName: assistantName,
+                    rowWidth: width,
+                    style: style,
+                    cache: cache,
+                    measured: &measured
+                )
+            }
+            let interactionSize: CGSize?
+            if case .agentInteraction(let interaction) = item.kind, !interaction.isCollapsed {
+                interactionSize = interactionSizes[interaction.id]
+            } else {
+                interactionSize = nil
+            }
+            return PreparedRow(
+                item: item,
+                text: text,
+                geometry: RowGeometry(
+                    item: shown,
+                    rowWidth: width,
+                    style: style,
+                    blocks: text.blocks.map(\.kind),
+                    sizes: sizes,
+                    quote: quote,
+                    interactionSize: interactionSize,
+                    errorSuggestionSize: errorSuggestionSizes[item.id]
+                )
+            )
+        }
+        return Result(rows: rows, measured: measured)
+    }
+
+    private static func quoteSize(
+        _ quote: MessageQuote,
+        of kind: TranscriptItem.Kind,
+        assistantName: String,
+        rowWidth: CGFloat,
+        style: TranscriptStyle,
+        cache: LayoutMeasurementCache,
+        measured: inout [LayoutMeasurementCache.Key: CGSize]
+    ) -> RowGeometry.QuoteSize {
+        let limit = RowGeometry.quoteWidthLimit(for: kind, rowWidth: rowWidth, style: style)
+        func size(of text: NSAttributedString, lines: Int) -> CGSize {
+            var content = PreparedBlock(kind: .quote)
+            content.append(text.string, role: lines == 1 ? .captionStrong : .caption)
+            let key = LayoutMeasurementCache.Key(content: content, width: limit, style: style, lines: lines)
+            if let known = cache.size(for: key) ?? measured[key] { return known }
+            let size = measure(text, width: limit, maximumLines: lines)
+            measured[key] = size
+            return size
+        }
+        let name = quote.isFromPerson ? nil : size(of: quoteName(assistantName, style: style), lines: 1).width
+        return RowGeometry.QuoteSize(
+            text: size(of: quoteExcerpt(quote, style: style), lines: RowGeometry.quoteLines),
+            width: limit,
+            name: name
+        )
+    }
+
+    static func quoteExcerpt(
+        _ quote: MessageQuote,
+        style: TranscriptStyle,
+        color: NSColor = .secondaryLabelColor
+    ) -> NSAttributedString {
+        NSAttributedString(
+            string: quote.excerpt,
+            attributes: [
+                .font: style.textFont(ofSize: style.quotePointSize),
+                .foregroundColor: color,
+            ]
+        )
+    }
+
+    static func quoteName(
+        _ name: String,
+        style: TranscriptStyle,
+        color: NSColor = .labelColor
+    ) -> NSAttributedString {
+        NSAttributedString(
+            string: name,
+            attributes: [
+                .font: style.textFont(ofSize: style.captionPointSize, weight: .bold),
+                .foregroundColor: color,
+            ]
+        )
+    }
+
+    static func measure(
+        _ text: NSAttributedString,
+        width: CGFloat,
+        maximumLines: Int = 0
+    ) -> CGSize {
+        measuring.withLock { _ in
+            let (storage, manager, container) = textStack(text, width: width, maximumLines: maximumLines)
+            return withExtendedLifetime(storage) {
+                manager.ensureLayout(for: container)
+                let used = manager.usedRect(for: container)
+                return CGSize(width: used.width.rounded(.up), height: used.height.rounded(.up))
+            }
+        }
+    }
+
+    private static let measuring = Mutex(())
+
+    static func textStack(
+        _ text: NSAttributedString,
+        width: CGFloat,
+        maximumLines: Int = 0
+    ) -> (NSTextStorage, NSLayoutManager, NSTextContainer) {
+        let storage = NSTextStorage(attributedString: text)
+        let manager = NSLayoutManager()
+        let container = NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        if maximumLines > 0 {
+            container.maximumNumberOfLines = maximumLines
+            container.lineBreakMode = .byTruncatingTail
+        }
+        manager.usesFontLeading = true
+        manager.backgroundLayoutEnabled = false
+        manager.addTextContainer(container)
+        storage.addLayoutManager(manager)
+        return (storage, manager, container)
+    }
+
+    static func preparedText(
+        for item: TranscriptItem,
+        assistantName: String,
+        pipeline: any MessageContentPipeline
+    ) -> PreparedText {
+        switch item.kind {
+        case .personMessage(let text, _, _):
+            return pipeline.prepare(text, isOnAccent: true)
+        case .assistantReply(let text, _):
+            return pipeline.prepare(text, isOnAccent: false)
+        case .toolRun(let steps, let isExpanded, let ending, _):
+            return toolLine(steps, isExpanded: isExpanded, ending: ending)
+        case .agentInteraction(let interaction):
+            guard interaction.isResolved else { return PreparedText() }
+            var summary = PreparedBlock(kind: .toolSummary)
+            summary.append(interaction.compactSummary, role: .toolCaption)
+            return PreparedText(blocks: [summary])
+        case .thinking:
+            return PreparedText()
+        case .daySeparator(let label):
+            return PreparedText(label, role: .caption)
+        case .contextSeparator(let change):
+            return PreparedText(TranscriptWording.context(change, at: item.date), role: .caption)
+        case .executionFailed(let reason, _):
+            var titleBlock = PreparedBlock(kind: .text)
+            titleBlock.append(TranscriptWording.failed(by: assistantName), role: .alert)
+            guard !reason.isEmpty else {
+                return PreparedText(blocks: [titleBlock])
+            }
+            var bodyBlock = PreparedBlock(kind: .text)
+            bodyBlock.append(reason, role: .monospaced)
+            return PreparedText(blocks: [titleBlock, bodyBlock])
+        case .executionInterrupted(let note):
+            return PreparedText(TranscriptWording.stopped(note: note), role: .caption)
+        case .activityNotShown:
+            return PreparedText(TranscriptWording.activityNotShown, role: .caption)
+        }
+    }
+
+    /// The line itself, then with the line open one block per step and one for each step's box.
+    private static func toolLine(
+        _ steps   : [ToolStep],
+        isExpanded: Bool,
+        ending    : TranscriptItem.TurnEnding?
+    ) -> PreparedText {
+        var blocks: [PreparedBlock] = []
+        if let step = ending == nil ? steps.last : steps.count == 1 ? steps[0] : nil {
+            blocks.append(stepLine(step, kind: .toolSummary, isLive: ending == nil))
+        } else {
+            var summary = PreparedBlock(kind: .toolSummary)
+            summary.append(TranscriptWording.toolSummary(steps, ending: ending), role: .toolTitle)
+            blocks.append(summary)
+        }
+        guard isExpanded else { return PreparedText(blocks: blocks) }
+
+        for (index, step) in steps.enumerated() {
+            // The line above already says all of a single step but what is in its box.
+            if steps.count > 1 || !step.hasBox {
+                blocks.append(stepLine(step, kind: .toolStep(index: index), isLive: step.state == .running))
+            }
+            if step.hasBox {
+                blocks.append(stepBox(step))
+            }
+        }
+        return PreparedText(blocks: blocks)
+    }
+
+    private static func stepLine(
+        _ step: ToolStep,
+        kind  : PreparedBlock.Kind,
+        isLive: Bool
+    ) -> PreparedBlock {
+        var block = PreparedBlock(kind: kind)
+        // Under the header the icon alone says it is a thought.
+        if step.kind != .thought || kind == .toolSummary {
+            block.append(step.label(isLive: isLive), role: .toolCaption)
+            block.append(step.kind == .thought ? "  " : " ", role: .toolCaption)
+        }
+        if kind != .toolSummary, step.showsCommandInBox {
+            if step.state != .failed { block.append("command", role: .toolCaption) }
+            return block
+        }
+        block.append(step.name, role: step.isCode ? .toolTarget : kind == .toolSummary ? .toolTitle : .toolCaption)
+        if let place = step.place {
+            block.append("  \(place)", role: .toolPlace)
+        }
+        return block
+    }
+
+    private static func stepBox(_ step: ToolStep) -> PreparedBlock {
+        var block = PreparedBlock(kind: .toolOutput)
+        if step.showsCommandInBox {
+            block.append("$ ", role: .toolOutput)
+            block.append(step.target, role: .toolTarget)
+        }
+        if let output = step.shownOutput {
+            if step.showsCommandInBox { block.append("\n", role: .toolOutput) }
+            block.append(output, role: .toolOutput)
+        }
+        return block
+    }
+}
+#endif
