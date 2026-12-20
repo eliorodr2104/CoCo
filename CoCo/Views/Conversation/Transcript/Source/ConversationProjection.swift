@@ -1,0 +1,324 @@
+import Foundation
+
+/// Projects a `TranscriptWindow` of messages and events into ordered `TranscriptItem` rows.
+nonisolated enum ConversationProjection {
+
+    static let groupInterval: TimeInterval = 5 * 60
+
+    static func project(
+        _ window: TranscriptWindow,
+        expanded: Set<TranscriptItem.ID> = [],
+        opensToolSteps: Bool = false,
+        calendar: Calendar = .current,
+        now: Date = Date()
+    ) -> [TranscriptItem] {
+        var items: [TranscriptItem] = []
+
+        enum TimelineEntry {
+            case message(MessageSnapshot)
+            case event(ConversationEvent)
+
+            var date: Date {
+                switch self {
+                case .message(let m): m.createdAt
+                case .event(let e): e.timestamp
+                }
+            }
+
+            var tieBreaker: Int {
+                switch self {
+                case .event(let e): e.localOrder
+                case .message(let m): m.sequence
+                }
+            }
+        }
+
+        var entries: [TimelineEntry] = []
+        entries.reserveCapacity(window.messages.count + window.events.count)
+        for message in window.messages { entries.append(.message(message)) }
+        for event in window.events { entries.append(.event(event)) }
+        entries.sort { lhs, rhs in
+            if lhs.date != rhs.date { return lhs.date < rhs.date }
+            return lhs.tieBreaker < rhs.tieBreaker
+        }
+
+        var lastDay: Date?
+        var activeExecutionID: UUID?
+        var executionStartDate: Date?
+        var repliesInExecution = 0
+        var lastAuthor: UUID?
+        var lastMessageDate: Date?
+        var lastMessageWasPerson = false
+        var currentSteps: [ToolStep] = []
+        var currentToolID: TranscriptItem.ID?
+        var currentToolDate: Date?
+        var currentToolLastDate: Date?
+        var currentToolAuthor: UUID?
+
+        func flushToolRun(ending: TranscriptItem.TurnEnding?, endedAt: Date? = nil) {
+            guard let id = currentToolID, let date = currentToolDate, !currentSteps.isEmpty else {
+                currentSteps = []
+                currentToolID = nil
+                currentToolDate = nil
+                currentToolLastDate = nil
+                currentToolAuthor = nil
+                return
+            }
+            let duration: TimeInterval?
+            if ending != nil {
+                let start = executionStartDate ?? date
+                let end = endedAt ?? currentToolLastDate ?? date
+                let elapsed = end.timeIntervalSince(start)
+                duration = elapsed > 0 ? elapsed : nil
+            } else {
+                duration = nil
+            }
+            let isExpanded = expanded.contains(id) != opensToolSteps
+            items.append(
+                TranscriptItem(
+                    id: id,
+                    kind: .toolRun(
+                        steps: currentSteps,
+                        isExpanded: isExpanded,
+                        ending: ending,
+                        duration: duration
+                    ),
+                    date: date,
+                    authorID: currentToolAuthor,
+                    continuesGroup: false
+                )
+            )
+            currentSteps = []
+            currentToolID = nil
+            currentToolDate = nil
+            currentToolLastDate = nil
+            currentToolAuthor = nil
+        }
+
+        func ensureDaySeparator(for date: Date) {
+            let day = calendar.startOfDay(for: date)
+            guard day != lastDay else { return }
+            lastDay = day
+            items.append(
+                TranscriptItem(
+                    id: .day(day),
+                    kind: .daySeparator(label: TranscriptWording.day(day, calendar: calendar, now: now)),
+                    date: day,
+                    authorID: nil,
+                    continuesGroup: false
+                )
+            )
+            lastMessageDate = nil
+        }
+
+        for entry in entries {
+            switch entry {
+            case .event(let event):
+                if window.elidedBefore.contains(event.id) {
+                    items.append(
+                        TranscriptItem(
+                            id: .notice(event.id),
+                            kind: .activityNotShown,
+                            date: event.timestamp,
+                            authorID: nil,
+                            continuesGroup: false
+                        )
+                    )
+                }
+                switch event.type {
+                case .executionStarted:
+                    activeExecutionID = event.id
+                    executionStartDate = event.timestamp
+                    repliesInExecution = 0
+                case .toolStarted, .toolCompleted, .toolFailed:
+                    ensureDaySeparator(for: event.timestamp)
+                    if currentToolID == nil {
+                        currentToolID = .toolRun(event.id)
+                        currentToolDate = event.timestamp
+                        currentToolAuthor = event.authorID
+                    }
+                    currentToolLastDate = event.timestamp
+                    ToolStep.record(event, in: &currentSteps)
+                case .executionCompleted:
+                    flushToolRun(ending: .completed, endedAt: event.timestamp)
+                    activeExecutionID = nil
+                    executionStartDate = nil
+                    repliesInExecution = 0
+                case .executionStopped:
+                    flushToolRun(ending: .stopped, endedAt: event.timestamp)
+                    ensureDaySeparator(for: event.timestamp)
+                    items.append(
+                        TranscriptItem(
+                            id: .event(event.id),
+                            kind: .executionInterrupted(note: event.summary.isEmpty ? TranscriptWording.stopped(note: "") : event.summary),
+                            date: event.timestamp,
+                            authorID: event.authorID,
+                            continuesGroup: false
+                        )
+                    )
+                    activeExecutionID = nil
+                    executionStartDate = nil
+                    repliesInExecution = 0
+                    lastMessageDate = nil
+                case .executionFailed:
+                    flushToolRun(ending: .failed, endedAt: event.timestamp)
+                    ensureDaySeparator(for: event.timestamp)
+                    items.append(
+                        TranscriptItem(
+                            id: .event(event.id),
+                            kind: .executionFailed(
+                                reason: event.detail ?? event.summary,
+                                suggestions: event.suggestions
+                            ),
+                            date: event.timestamp,
+                            authorID: event.authorID,
+                            continuesGroup: false
+                        )
+                    )
+                    activeExecutionID = nil
+                    executionStartDate = nil
+                    repliesInExecution = 0
+                    lastMessageDate = nil
+                case .contextCompacted:
+                    flushToolRun(ending: .completed)
+                    ensureDaySeparator(for: event.timestamp)
+                    items.append(
+                        TranscriptItem(
+                            id: .event(event.id),
+                            kind: .contextSeparator(.compacted),
+                            date: event.timestamp,
+                            authorID: nil,
+                            continuesGroup: false
+                        )
+                    )
+                    lastMessageDate = nil
+                case .contextCompactedAutomatically:
+                    flushToolRun(ending: .completed)
+                    ensureDaySeparator(for: event.timestamp)
+                    items.append(
+                        TranscriptItem(
+                            id: .event(event.id),
+                            kind: .contextSeparator(.compactedAutomatically),
+                            date: event.timestamp,
+                            authorID: nil,
+                            continuesGroup: false
+                        )
+                    )
+                    lastMessageDate = nil
+                case .contextFreshStart:
+                    flushToolRun(ending: .completed)
+                    ensureDaySeparator(for: event.timestamp)
+                    items.append(
+                        TranscriptItem(
+                            id: .event(event.id),
+                            kind: .contextSeparator(.freshStart),
+                            date: event.timestamp,
+                            authorID: nil,
+                            continuesGroup: false
+                        )
+                    )
+                    lastMessageDate = nil
+                case .interaction:
+                    guard let interaction = event.interaction else { continue }
+                    flushToolRun(ending: nil)
+                    ensureDaySeparator(for: event.timestamp)
+                    items.append(
+                        TranscriptItem(
+                            id: .interaction(interaction.id),
+                            kind: .agentInteraction(interaction),
+                            date: event.timestamp,
+                            authorID: event.authorID,
+                            continuesGroup: false
+                        )
+                    )
+                    lastMessageDate = nil
+                }
+
+            case .message(let message):
+                ensureDaySeparator(for: message.createdAt)
+                let sameSide = (message.isFromPerson == lastMessageWasPerson)
+                    && (message.authorID == lastAuthor)
+                let closeEnough = lastMessageDate.map { message.createdAt.timeIntervalSince($0) <= groupInterval } ?? false
+                let continues = sameSide && closeEnough && currentToolID == nil
+
+                if !message.isFromPerson {
+                    flushToolRun(
+                        ending: activeExecutionID == nil ? .completed : nil,
+                        endedAt: message.createdAt
+                    )
+                    if activeExecutionID != nil {
+                        repliesInExecution += 1
+                    }
+                    items.append(
+                        TranscriptItem(
+                            id: .message(message.id),
+                            kind: .assistantReply(
+                                text: message.text,
+                                isInterrupted: message.delivery == .interrupted
+                            ),
+                            date: message.createdAt,
+                            authorID: message.authorID,
+                            continuesGroup: continues,
+                            quote: message.quote,
+                            attachments: message.attachments
+                        )
+                    )
+                } else {
+                    flushToolRun(ending: nil)
+                    let badge = message.isSteered ? .steered : DeliveryBadge(message.delivery)
+                    items.append(
+                        TranscriptItem(
+                            id: .message(message.id),
+                            kind: .personMessage(
+                                text: MessageAttachment.shown(message.text, attaching: message.attachments),
+                                delivery: message.delivery,
+                                badge: badge
+                            ),
+                            date: message.createdAt,
+                            authorID: nil,
+                            continuesGroup: continues,
+                            quote: message.quote,
+                            attachments: message.attachments
+                        )
+                    )
+                }
+                lastMessageWasPerson = message.isFromPerson
+                lastAuthor = message.authorID
+                lastMessageDate = message.createdAt
+            }
+        }
+
+        flushToolRun(ending: activeExecutionID == nil ? .completed : nil)
+
+        // Only the last run of a turn still going can be running: the turn has moved on from the others.
+        let lastRun = activeExecutionID == nil ? nil : items.lastIndex {
+            if case .toolRun = $0.kind { true } else { false }
+        }
+        for index in items.indices where index != lastRun && items[index].isRunningTools {
+            guard case .toolRun(let steps, let isExpanded, _, _) = items[index].kind else { continue }
+            items[index] = items[index].with(
+                kind: .toolRun(steps: steps, isExpanded: isExpanded, ending: .completed, duration: ToolStep.span(of: steps))
+            )
+        }
+
+        if let activeExecutionID {
+            items.append(
+                TranscriptItem(
+                    id: .thinking(execution: activeExecutionID, replies: repliesInExecution),
+                    kind: .thinking,
+                    date: now,
+                    authorID: lastAuthor,
+                    continuesGroup: false
+                )
+            )
+        }
+
+        // Mark the final bubble of each contiguous group.
+        for index in items.indices {
+            let nextContinues = items.indices.contains(index + 1) ? items[index + 1].continuesGroup : false
+            items[index].endsGroup = !nextContinues
+        }
+
+        return items
+    }
+}

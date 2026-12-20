@@ -1,0 +1,214 @@
+import Foundation
+
+/// Centralized wording for transcript separators, tool lines, status cards and indicators.
+nonisolated enum TranscriptWording {
+
+    static let activityNotShown = "Earlier activity is not shown in this window."
+    static let person = "You"
+    static let thinking = "Thinking…"
+
+    static func day(
+        _ date: Date,
+        calendar: Calendar = .current,
+        now: Date = Date()
+    ) -> String {
+        if calendar.isDate(date, inSameDayAs: now) { return "Today" }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+           calendar.isDate(date, inSameDayAs: yesterday) {
+            return "Yesterday"
+        }
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.locale = .current
+        formatter.setLocalizedDateFormatFromTemplate("EEEE, d MMM")
+        return formatter.string(from: date)
+    }
+
+    static func time(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.timeStyle = .short
+        formatter.dateStyle = .none
+        return formatter.string(from: date)
+    }
+
+    static func context(_ change: TranscriptItem.ContextChange, at date: Date) -> String {
+        switch change {
+        case .compacted: "Context compacted"
+        case .compactedAutomatically: "Context compacted automatically"
+        case .freshStart: "Started a fresh context"
+        }
+    }
+
+    static func failed(by name: String) -> String {
+        name.isEmpty ? "The response failed." : "\(name) could not finish this response."
+    }
+
+    static func stopped(note: String) -> String {
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "Response stopped" : trimmed
+    }
+
+    static func delivery(_ delivery: MessageDelivery, badge: DeliveryBadge?) -> String? {
+        if let badge {
+            switch badge {
+            case .notSent: return "Not sent"
+            case .steered: return "Steered"
+            }
+        }
+        switch delivery {
+        case .savedLocally: return "Saved"
+        case .pending: return "Queued"
+        case .sentToBackend: return "Sent"
+        case .responding: return "Responding"
+        case .completed: return nil
+        case .interrupted: return "Stopped"
+        }
+    }
+
+    static func duration(_ seconds: TimeInterval) -> String {
+        let total = max(0, Int(seconds.rounded()))
+        if total < 1 { return "<1s" }
+        if total < 60 { return "\(total)s" }
+        let minutes = total / 60
+        let remainder = total % 60
+        if minutes < 60 {
+            return remainder == 0 ? "\(minutes)m" : "\(minutes)m \(String(format: "%02d", remainder))s"
+        }
+        let hours = minutes / 60
+        let remMinutes = minutes % 60
+        return "\(hours)h \(remMinutes)m"
+    }
+
+    /// What a tool line did, in a few words. Its duration and state have places of their own in the row.
+    static func toolSummary(
+        _ steps: [ToolStep],
+        ending : TranscriptItem.TurnEnding?
+    ) -> String {
+        guard ending != nil else {
+            return steps.last?.line ?? "Working…"
+        }
+        guard steps.count != 1 else { return steps[0].line }
+
+        let done     = steps.filter { $0.state != .failed }
+        let files    = Set(done.filter { $0.kind == .edit }.map(\.target)).count
+        let commands = steps.count { $0.kind == .command }
+        let reads    = Set(done.filter { $0.kind == .read }.map(\.target)).count
+        let failures = steps.count - done.count
+
+        var clauses: [String] = []
+        if files > 0 {
+            clauses.append(files == 1 ? "changed 1 file" : "changed \(files) files")
+        }
+        if commands > 0 {
+            clauses.append(commands == 1 ? "ran 1 command" : "ran \(commands) commands")
+        }
+        if clauses.isEmpty, reads > 0 {
+            clauses.append(reads == 1 ? "read 1 file" : "read \(reads) files")
+        }
+        let tools = done.count { $0.kind == .tool || $0.kind == .web }
+        if clauses.isEmpty, tools > 0 {
+            clauses.append(tools == 1 ? "used 1 tool" : "used \(tools) tools")
+        }
+        if clauses.isEmpty {
+            clauses.append(steps.isEmpty ? "completed" : "\(steps.count) steps")
+        }
+
+        let base  = clauses.joined(separator: " and ")
+        var parts = [base.prefix(1).uppercased() + base.dropFirst()]
+        if failures > 0 {
+            parts.append("\(failures) failed")
+        }
+        if ending == .stopped {
+            parts.append("stopped")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    static func newActivity(_ activity: TranscriptController.NewActivity, count: Int) -> String {
+        switch activity {
+        case .messages:
+            count <= 1 ? "New message" : "\(count) new messages"
+        case .sent:
+            "Message sent"
+        case .statusChanges:
+            "Updated"
+        }
+    }
+
+    static func header(
+        for item: TranscriptItem,
+        assistantName: String
+    ) -> (name: String?, time: String) {
+        let timeString = time(item.date)
+        switch item.kind {
+        case .assistantReply, .thinking:
+            return (assistantName.isEmpty ? "Assistant" : assistantName, timeString)
+        case .personMessage:
+            return (nil, timeString)
+        default:
+            return (nil, timeString)
+        }
+    }
+
+    static func accessibilityLabel(
+        for item: TranscriptItem,
+        assistantName: String,
+        content: String?
+    ) -> String {
+        switch item.kind {
+        case .personMessage(_, let delivery, let badge):
+            var parts = [person]
+            if let status = self.delivery(delivery, badge: badge) { parts.append(status) }
+            if let content, !content.isEmpty { parts.append(content) }
+            return parts.joined(separator: ", ")
+        case .assistantReply(_, let isInterrupted):
+            let name = assistantName.isEmpty ? "Assistant" : assistantName
+            var parts = [name]
+            if isInterrupted { parts.append("interrupted") }
+            if let content, !content.isEmpty { parts.append(content) }
+            return parts.joined(separator: ", ")
+        case .toolRun(let steps, let isExpanded, let ending, let duration):
+            let summary = [toolSummary(steps, ending: ending), duration.map(self.duration)]
+                .compactMap(\.self)
+                .joined(separator: ", ")
+            return isExpanded ? "\(summary), expanded" : "\(summary), collapsed"
+        case .agentInteraction(let interaction):
+            if interaction.isCollapsed {
+                return "\(interaction.compactSummary), collapsed"
+            }
+            return interaction.compactSummary
+        case .thinking:
+            return thinking
+        case .daySeparator(let label):
+            return label
+        case .contextSeparator(let change):
+            return context(change, at: item.date)
+        case .executionFailed(let reason, _):
+            return reason.isEmpty ? failed(by: assistantName) : "\(failed(by: assistantName)) \(reason)"
+        case .executionInterrupted(let note):
+            return stopped(note: note)
+        case .activityNotShown:
+            return activityNotShown
+        }
+    }
+
+    static func codeBlock(language: String?) -> String {
+        guard let language = language?.trimmingCharacters(in: .whitespacesAndNewlines), !language.isEmpty else {
+            return "Code block"
+        }
+        return "\(language) code block"
+    }
+
+    static func action(_ action: RowAction, in text: PreparedText) -> String {
+        switch action {
+        case .copyBlock:
+            "Copy code"
+        case .openLink(let destination, _, _):
+            "Open link \(destination)"
+        case .openQuote:
+            "Go to quoted message"
+        case .openAttachment(let block, let tile):
+            AttachmentShelf.actionName(tile, of: block, in: text)
+        }
+    }
+}
