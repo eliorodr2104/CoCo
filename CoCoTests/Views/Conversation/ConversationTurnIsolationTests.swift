@@ -1,0 +1,630 @@
+#if os(macOS)
+import AppKit
+import Foundation
+import Testing
+@testable import CoCo
+
+@MainActor
+struct ConversationTurnIsolationTests {
+
+    private final class NoopWorkspaceOpening: WorkspaceOpening {
+        @discardableResult
+        func open(_ url: URL) -> Bool { true }
+        func icon(forFile path: String) -> NSImage { NSImage() }
+        var reducesMotion: Bool { true }
+    }
+
+    private actor ScriptedFakeACPClient: ACPClientProtocol {
+
+        let provider: ModelProvider
+        let updates : AsyncStream<ACPSessionUpdate>
+
+        private let continuation   : AsyncStream<ACPSessionUpdate>.Continuation
+        private var state          : ACPConnectionState = .disconnected
+        private var nextSessionID  : String
+        private var remoteIDBySess : [String: String]
+        private var promptHandler  : @Sendable (String, [ACPContentBlock]) async -> Result<String, ACPError>
+        private var cancelHandler  : @Sendable (String) async -> Void
+        private var newSessionCount: Int = 0
+        private var cancelledIDs   : [String] = []
+        private var promptCalls    : [(sessionID: String, text: String)] = []
+
+        init(
+            provider      : ModelProvider,
+            sessionID     : String = "sess-1",
+            remoteID      : String? = nil,
+            promptHandler : (@Sendable (String, [ACPContentBlock]) async -> Result<String, ACPError>)? = nil,
+            cancelHandler : (@Sendable (String) async -> Void)? = nil
+        ) {
+            self.provider       = provider
+            self.nextSessionID  = sessionID
+            self.remoteIDBySess = remoteID.map { [sessionID: $0] } ?? [:]
+            self.promptHandler  = promptHandler ?? { _, _ in .success("end_turn") }
+            self.cancelHandler  = cancelHandler ?? { _ in }
+
+            var captured: AsyncStream<ACPSessionUpdate>.Continuation?
+            self.updates = AsyncStream<ACPSessionUpdate> { continuation in
+                captured = continuation
+            }
+            self.continuation = captured!
+        }
+
+        func connectionState() async -> ACPConnectionState { state }
+
+        func connect() async throws(ACPError) {
+            state = .ready(
+                agentName   : "Fake-\(provider.rawValue)",
+                capabilities: ACPAgentCapabilities(loadSession: false)
+            )
+        }
+
+        func disconnect() async {
+            state = .disconnected
+            continuation.finish()
+        }
+
+        func newSession(
+            cwd       : String,
+            mcpServers: [MCPServerConfig]
+        ) async throws(ACPError) -> String {
+            newSessionCount += 1
+            return nextSessionID
+        }
+
+        func remoteSessionID(for sessionID: String) async -> String? {
+            remoteIDBySess[sessionID]
+        }
+
+        func prompt(
+            sessionID: String,
+            blocks   : [ACPContentBlock]
+        ) async throws(ACPError) -> String {
+            let text = blocks.compactMap { block -> String? in
+                if case .text(let value) = block { value } else { nil }
+            }.joined()
+            promptCalls.append((sessionID, text))
+            return try await promptHandler(sessionID, blocks).get()
+        }
+
+        func cancel(sessionID: String) async throws(ACPError) {
+            cancelledIDs.append(sessionID)
+            await cancelHandler(sessionID)
+        }
+
+        func respondToPermission(requestID: Int, optionID: String?) async throws(ACPError) {}
+
+        func emit(_ update: ACPSessionUpdate) {
+            continuation.yield(update)
+        }
+
+        func stats() -> (newSessions: Int, cancelled: [String], prompts: [(sessionID: String, text: String)]) {
+            (newSessionCount, cancelledIDs, promptCalls)
+        }
+    }
+
+    private actor AsyncGate {
+        private var entered = false
+        private var enterWaiters: [CheckedContinuation<Void, Never>] = []
+        private var released = false
+        private var releaseWaiters: [CheckedContinuation<Void, Never>] = []
+
+        func waitUntilEntered() async {
+            if entered { return }
+            await withCheckedContinuation { continuation in
+                enterWaiters.append(continuation)
+            }
+        }
+
+        func enterAndWait() async {
+            entered = true
+            let waiters = enterWaiters
+            enterWaiters.removeAll()
+            for waiter in waiters { waiter.resume() }
+
+            if released { return }
+            await withCheckedContinuation { continuation in
+                releaseWaiters.append(continuation)
+            }
+        }
+
+        func release() {
+            released = true
+            let waiters = releaseWaiters
+            releaseWaiters.removeAll()
+            for waiter in waiters { waiter.resume() }
+        }
+    }
+
+    private func makeTempDir() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("coco-turn-isolation-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private func waitUntil(
+        timeout: Duration = .seconds(3),
+        _ predicate: @escaping @MainActor () -> Bool
+    ) async -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while ContinuousClock.now < deadline {
+            if predicate() { return true }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return predicate()
+    }
+
+    @Test("Switching threads isolates queue and waitingSteered arrays, resets page indices, and clears live model state")
+    func isolatesQueuesAndResetsLiveModelState() {
+        let threadA = UUID()
+        let threadB = UUID()
+        let vm = ConversationViewModel(
+            conversationID: threadA,
+            source        : InMemoryConversationSource(),
+            workspace     : NoopWorkspaceOpening(),
+            acpRegistry   : ACPProviderRegistry(
+                profileStore: ProviderProfileStore(fileURL: nil),
+                mcpStore    : MCPServerStore(fileURL: nil)
+            )
+        )
+
+        var draftChangedCalls = 0
+        vm.composer.onDraftChanged = {
+            draftChangedCalls += 1
+        }
+
+        vm.composer.isAnswering = true
+        vm.composer.draft = "Q1"
+        let q1 = vm.composer.enqueueCurrentDraft()
+        vm.composer.draft = "Q2"
+        let q2 = vm.composer.enqueueCurrentDraft()
+        vm.composer.selectQueuedPage(1)
+
+        vm.composer.draft = "S1"
+        let s1 = vm.composer.steerCurrentDraft()
+        vm.composer.draft = "S2"
+        let s2 = vm.composer.steerCurrentDraft()
+        vm.composer.selectSteeredPage(1)
+
+        vm.composer.activeSessionSelection = ModelSelection(provider: .codex, model: "live", effort: .high)
+        vm.composer.catalogueErrorByProvider[.codex] = "Rejected"
+        vm.composer.waitingProviders.insert(.codex)
+        vm.composer.applyLiveSessionOptions(
+            ACPSessionOptions(
+                modelID: "live",
+                availableModels: [ModelInfo(id: "live", title: "Live", efforts: [.high])],
+                advertisesDynamicOptions: true
+            ),
+            for: .codex
+        )
+        vm.composer.catalogueErrorByProvider[.codex] = "Rejected"
+
+        #expect(draftChangedCalls == 4)
+
+        // Switching to thread B must NOT fire onDraftChanged from applyDraft restoration
+        let countBeforeSwitch = draftChangedCalls
+        vm.openConversation(threadB)
+        #expect(draftChangedCalls == countBeforeSwitch)
+
+        #expect(vm.composer.queue.isEmpty)
+        #expect(vm.composer.waitingSteered.isEmpty)
+        #expect(vm.composer.shownQueuedIndex == 0)
+        #expect(vm.composer.shownSteeredIndex == 0)
+        #expect(vm.composer.liveOptionsByProvider.isEmpty)
+        #expect(vm.composer.waitingProviders.isEmpty)
+        #expect(vm.composer.catalogueErrorByProvider.isEmpty)
+        #expect(vm.composer.activeSessionSelection == nil)
+
+        // Add distinct queue item to thread B
+        vm.composer.isAnswering = true
+        vm.composer.draft = "B-Q1"
+        let bq1 = vm.composer.enqueueCurrentDraft()
+        #expect(draftChangedCalls == countBeforeSwitch + 1)
+
+        // Switch back to thread A: queues restored, page indices reset to 0, no onDraftChanged from applyDraft
+        let countBeforeReturn = draftChangedCalls
+        vm.openConversation(threadA)
+        #expect(draftChangedCalls == countBeforeReturn)
+        #expect(vm.composer.queue == [q1!, q2!])
+        #expect(vm.composer.waitingSteered == [s1!, s2!])
+        #expect(vm.composer.shownQueuedIndex == 0)
+        #expect(vm.composer.shownSteeredIndex == 0)
+
+        // Edit and drop fire onDraftChanged
+        vm.composer.editShownQueued()
+        #expect(vm.composer.draft == "Q1")
+        #expect(vm.composer.queue == [q2!])
+        #expect(draftChangedCalls == countBeforeReturn + 1)
+
+        vm.composer.dropShownSteered()
+        #expect(vm.composer.waitingSteered == [s2!])
+        #expect(draftChangedCalls == countBeforeReturn + 2)
+
+        _ = vm.composer.takeFirstQueued()
+        #expect(draftChangedCalls == countBeforeReturn + 3)
+
+        vm.openConversation(threadB)
+        #expect(vm.composer.queue == [bq1!])
+        #expect(vm.composer.waitingSteered.isEmpty)
+    }
+
+    @Test("Switching threads during a running turn cancels via captured client and stale completion does not mutate thread B")
+    func switchingThreadsPreventsStaleMutation() async throws {
+        let workspaceDir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: workspaceDir) }
+
+        let threadA = UUID()
+        let threadB = UUID()
+        let promptGate = AsyncGate()
+        let originalClient = ScriptedFakeACPClient(
+            provider     : .codex,
+            sessionID    : "sess-a",
+            remoteID     : "remote-a",
+            promptHandler: { _, _ in
+                await promptGate.enterAndWait()
+                return .success("end_turn")
+            }
+        )
+        let registry = ACPProviderRegistry(
+            profiles     : [.codex: ACPAgentProfile(provider: .codex, bridge: .acp, executable: "codex")],
+            profileStore : ProviderProfileStore(fileURL: nil),
+            mcpStore     : MCPServerStore(fileURL: nil),
+            clientFactory: { _, _, _ in originalClient }
+        )
+        let source = InMemoryConversationSource()
+        let vm = ConversationViewModel(
+            conversationID: threadA,
+            source        : source,
+            workspace     : NoopWorkspaceOpening(),
+            acpRegistry   : registry
+        )
+        vm.workingDirectoryProvider = { _ in workspaceDir }
+
+        var finishedIDs: [UUID] = []
+        vm.onTurnFinished = { id in
+            finishedIDs.append(id)
+        }
+
+        vm.composer.draft = "Start turn in A"
+        vm.sendOrQueue()
+        let entered = await waitUntil { vm.composer.isAnswering }
+        #expect(entered)
+        await promptGate.waitUntilEntered()
+
+        // Enqueue a follow-up in A before switching
+        vm.composer.draft = "Queued in A"
+        let queuedA = try #require(vm.composer.enqueueCurrentDraft())
+
+        // Disconnect original from registry to prove cancel uses CAPTURED client instance!
+        await registry.disconnect(provider: .codex)
+
+        vm.openConversation(threadB)
+        #expect(vm.conversationID == threadB)
+        #expect(vm.composer.isAnswering == false)
+        #expect(finishedIDs == [threadA])
+
+        // Release stale turn A after switching to B
+        await promptGate.release()
+        let cancelled = await waitUntil {
+            // Give detached cancel task a moment to execute
+            true
+        }
+        #expect(cancelled)
+        try? await Task.sleep(for: .milliseconds(80))
+
+        let stats = await originalClient.stats()
+        #expect(stats.cancelled == ["sess-a"])
+        #expect(stats.prompts.count == 1) // Did NOT auto-pop queuedA
+
+        // Thread B stayed clean and thread A kept its queued item
+        #expect(vm.conversationID == threadB)
+        #expect(vm.composer.isAnswering == false)
+        #expect(vm.draft(for: threadA)?.queue == [queuedA])
+        #expect(finishedIDs == [threadA]) // Finalized exactly once
+    }
+
+    @Test("Send-now ownership guard leaves item recoverable in originating queue if switched during cancel")
+    func sendNowLeavesItemRecoverableOnThreadSwitch() async throws {
+        let workspaceDir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: workspaceDir) }
+
+        let threadA = UUID()
+        let threadB = UUID()
+        let promptGate = AsyncGate()
+        let cancelGate = AsyncGate()
+        let client = ScriptedFakeACPClient(
+            provider     : .codex,
+            sessionID    : "sess-sn",
+            promptHandler: { _, _ in
+                await promptGate.enterAndWait()
+                return .success("end_turn")
+            },
+            cancelHandler: { _ in
+                await cancelGate.enterAndWait()
+            }
+        )
+        let registry = ACPProviderRegistry(
+            profiles     : [.codex: ACPAgentProfile(provider: .codex, bridge: .acp, executable: "codex")],
+            profileStore : ProviderProfileStore(fileURL: nil),
+            mcpStore     : MCPServerStore(fileURL: nil),
+            clientFactory: { _, _, _ in client }
+        )
+        let vm = ConversationViewModel(
+            conversationID: threadA,
+            source        : InMemoryConversationSource(),
+            workspace     : NoopWorkspaceOpening(),
+            acpRegistry   : registry
+        )
+        vm.workingDirectoryProvider = { _ in workspaceDir }
+
+        vm.composer.draft = "First in A"
+        vm.sendOrQueue()
+        await promptGate.waitUntilEntered()
+
+        vm.composer.draft = "Urgent queued"
+        let urgent = try #require(vm.composer.enqueueCurrentDraft())
+
+        // Trigger Send now; cancel pauses on cancelGate
+        vm.sendQueuedNow()
+        await cancelGate.waitUntilEntered()
+
+        // Switch to thread B mid-transition
+        vm.openConversation(threadB)
+        #expect(vm.conversationID == threadB)
+
+        // Release both gates
+        await cancelGate.release()
+        await promptGate.release()
+        try? await Task.sleep(for: .milliseconds(80))
+
+        // Urgent item was NOT leaked into thread B and remains recoverable in thread A
+        #expect(vm.draft(for: threadA)?.queue == [urgent])
+        #expect(vm.composer.queue.isEmpty)
+        let stats = await client.stats()
+        #expect(stats.prompts.count == 1)
+    }
+
+    @Test("Failure never auto-pops queued or steered items")
+    func failureDoesNotAutoPopQueues() async throws {
+        let workspaceDir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: workspaceDir) }
+
+        let threadA = UUID()
+        let promptGate = AsyncGate()
+        let client = ScriptedFakeACPClient(
+            provider     : .codex,
+            sessionID    : "sess-fail",
+            promptHandler: { _, _ in
+                await promptGate.enterAndWait()
+                return .failure(.rpcError(code: -1, message: "Boom"))
+            }
+        )
+        let registry = ACPProviderRegistry(
+            profiles     : [.codex: ACPAgentProfile(provider: .codex, bridge: .acp, executable: "codex")],
+            profileStore : ProviderProfileStore(fileURL: nil),
+            mcpStore     : MCPServerStore(fileURL: nil),
+            clientFactory: { _, _, _ in client }
+        )
+        let vm = ConversationViewModel(
+            conversationID: threadA,
+            source        : InMemoryConversationSource(),
+            workspace     : NoopWorkspaceOpening(),
+            acpRegistry   : registry
+        )
+        vm.workingDirectoryProvider = { _ in workspaceDir }
+
+        var failed = false
+        vm.onTurnFailed = { _ in failed = true }
+
+        vm.composer.draft = "Failing prompt"
+        vm.sendOrQueue()
+        await promptGate.waitUntilEntered()
+
+        vm.composer.draft = "Do not auto-pop queued"
+        let queued = try #require(vm.composer.enqueueCurrentDraft())
+        vm.composer.draft = "Do not auto-pop steered"
+        let steered = try #require(vm.composer.steerCurrentDraft())
+
+        await promptGate.release()
+        let didFail = await waitUntil { failed }
+        #expect(didFail)
+        #expect(vm.composer.isAnswering == false)
+        #expect(vm.composer.queue == [queued])
+        #expect(vm.composer.waitingSteered == [steered])
+    }
+
+    @Test("Workspace validation runs before every session reuse and blocks missing folders")
+    func workspaceValidationRunsOnEveryReuse() async throws {
+        let workspaceDir = try makeTempDir()
+        let threadA = UUID()
+        let client = ScriptedFakeACPClient(
+            provider : .codex,
+            sessionID: "sess-ws",
+            remoteID : "remote-ws"
+        )
+        let registry = ACPProviderRegistry(
+            profiles     : [.codex: ACPAgentProfile(provider: .codex, bridge: .acp, executable: "codex")],
+            profileStore : ProviderProfileStore(fileURL: nil),
+            mcpStore     : MCPServerStore(fileURL: nil),
+            clientFactory: { _, _, _ in client }
+        )
+        let vm = ConversationViewModel(
+            conversationID: threadA,
+            source        : InMemoryConversationSource(),
+            workspace     : NoopWorkspaceOpening(),
+            acpRegistry   : registry
+        )
+        vm.workingDirectoryProvider = { _ in workspaceDir }
+
+        var finishCount = 0
+        var failCount = 0
+        vm.onTurnFinished = { _ in finishCount += 1 }
+        vm.onTurnFailed = { _ in failCount += 1 }
+
+        vm.composer.draft = "Turn 1"
+        vm.sendOrQueue()
+        #expect(await waitUntil { finishCount == 1 })
+
+        // Delete the workspace folder before turn 2
+        try FileManager.default.removeItem(at: workspaceDir)
+
+        vm.composer.draft = "Turn 2"
+        vm.sendOrQueue()
+        #expect(await waitUntil { failCount == 1 })
+
+        let stats = await client.stats()
+        #expect(stats.prompts.count == 1) // Second prompt never executed on stale session
+    }
+
+    @Test("Identical session IDs from different providers do not collide in adapter routing")
+    func isolatesIdenticalSessionIDsAcrossProviders() async throws {
+        let workspaceDir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: workspaceDir) }
+
+        let threadA = UUID()
+        let codexGate = AsyncGate()
+        let codexClient = ScriptedFakeACPClient(
+            provider     : .codex,
+            sessionID    : "shared-sess",
+            remoteID     : "remote-codex",
+            promptHandler: { _, _ in
+                await codexGate.enterAndWait()
+                return .success("end_turn")
+            }
+        )
+        let claudeClient = ScriptedFakeACPClient(
+            provider : .claudeCode,
+            sessionID: "shared-sess",
+            remoteID : "remote-claude"
+        )
+        let registry = ACPProviderRegistry(
+            profiles: [
+                .codex: ACPAgentProfile(provider: .codex, bridge: .acp, executable: "codex"),
+                .claudeCode: ACPAgentProfile(provider: .claudeCode, bridge: .acp, executable: "claude"),
+            ],
+            profileStore : ProviderProfileStore(fileURL: nil),
+            mcpStore     : MCPServerStore(fileURL: nil),
+            clientFactory: { profile, _, _ in
+                profile.provider == .codex ? codexClient : claudeClient
+            }
+        )
+        let source = InMemoryConversationSource()
+        let vm = ConversationViewModel(
+            conversationID: threadA,
+            source        : source,
+            workspace     : NoopWorkspaceOpening(),
+            acpRegistry   : registry
+        )
+        vm.workingDirectoryProvider = { _ in workspaceDir }
+
+        var finishCount = 0
+        vm.onTurnFinished = { _ in finishCount += 1 }
+
+        // Start codex turn (same session ID "shared-sess")
+        vm.composer.selectModel(ModelSelection(provider: .codex, model: "gpt-5.4", effort: .medium))
+        vm.composer.draft = "Codex msg"
+        vm.sendOrQueue()
+        await codexGate.waitUntilEntered()
+        await codexClient.emit(.agentMessageChunk(sessionID: "shared-sess", text: "from-codex"))
+
+        // Switch thread, start claude turn with identical session ID "shared-sess"
+        let threadB = UUID()
+        vm.openConversation(threadB)
+        vm.composer.selectModel(ModelSelection(provider: .claudeCode, model: "claude-opus-4-6", effort: .high))
+        vm.composer.draft = "Claude msg"
+        vm.sendOrQueue()
+        #expect(await waitUntil { finishCount == 2 }) // threadA finalized on switch + threadB finished
+
+        // Late chunk from codex with same sessionID must NOT land in thread B
+        await codexClient.emit(.agentMessageChunk(sessionID: "shared-sess", text: "STALE-CODEX"))
+        await codexGate.release()
+        try? await Task.sleep(for: .milliseconds(50))
+
+        let state = await source.exportState()
+        let threadBTexts = (state.messages[threadB] ?? []).map(\.text)
+        #expect(!threadBTexts.contains { $0.contains("STALE-CODEX") })
+        #expect(!threadBTexts.contains { $0.contains("from-codex") })
+    }
+
+    @Test("restoreSessionBindings stores candidates only and does not promote persisted IDs into live sessions")
+    func restoreSessionBindingsDoesNotPromoteLiveSession() async throws {
+        let workspaceDir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: workspaceDir) }
+
+        let threadA = UUID()
+        let client = ScriptedFakeACPClient(
+            provider : .codex,
+            sessionID: "fresh-live-sess",
+            remoteID : "fresh-remote-sess"
+        )
+        let registry = ACPProviderRegistry(
+            profiles     : [.codex: ACPAgentProfile(provider: .codex, bridge: .acp, executable: "codex")],
+            profileStore : ProviderProfileStore(fileURL: nil),
+            mcpStore     : MCPServerStore(fileURL: nil),
+            clientFactory: { _, _, _ in client }
+        )
+        let vm = ConversationViewModel(
+            conversationID: threadA,
+            source        : InMemoryConversationSource(),
+            workspace     : NoopWorkspaceOpening(),
+            acpRegistry   : registry
+        )
+        vm.workingDirectoryProvider = { _ in workspaceDir }
+
+        let candidate = PersistedConversationSnapshot.SessionBinding(
+            conversationID: threadA,
+            provider      : .codex,
+            sessionID     : "persisted-old-sess",
+            profilePath   : "codex",
+            cwd           : workspaceDir.standardizedFileURL.path
+        )
+        vm.restoreSessionBindings([candidate])
+        #expect(vm.snapshotSessionBindings() == [candidate])
+
+        var finished = false
+        vm.onTurnFinished = { _ in finished = true }
+
+        vm.composer.draft = "Hello"
+        vm.sendOrQueue()
+        #expect(await waitUntil { finished })
+
+        let stats = await client.stats()
+        // Must have called newSession instead of blindly reusing "persisted-old-sess"
+        #expect(stats.newSessions == 1)
+        #expect(stats.prompts.first?.sessionID == "fresh-live-sess")
+        #expect(vm.snapshotSessionBindings().first?.sessionID == "fresh-remote-sess")
+    }
+
+    @Test("attach resolves file metadata off MainActor and delivers to originating thread after switch")
+    func attachDeliversToOriginatingThread() async throws {
+        let workspaceDir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: workspaceDir) }
+
+        let fileURL = workspaceDir.appendingPathComponent("note.txt")
+        try Data("hello world".utf8).write(to: fileURL)
+
+        let threadA = UUID()
+        let threadB = UUID()
+        let vm = ConversationViewModel(
+            conversationID: threadA,
+            source        : InMemoryConversationSource(),
+            workspace     : NoopWorkspaceOpening(),
+            acpRegistry   : ACPProviderRegistry(
+                profileStore: ProviderProfileStore(fileURL: nil),
+                mcpStore    : MCPServerStore(fileURL: nil)
+            )
+        )
+
+        vm.attach([.file(fileURL)])
+        vm.openConversation(threadB)
+
+        let delivered = await waitUntil {
+            (vm.draft(for: threadA)?.attachments.count ?? 0) == 1
+        }
+        #expect(delivered)
+        #expect(vm.composer.attachments.isEmpty)
+        #expect(vm.draft(for: threadA)?.attachments.first?.name == "note.txt")
+        #expect(vm.draft(for: threadA)?.attachments.first?.byteCount == 11)
+    }
+}
+#endif
