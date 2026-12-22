@@ -1,0 +1,49 @@
+import Foundation
+
+/// Device-wide app behavior that is not part of `ConversationPreferences`.
+nonisolated struct AppPreferences: Sendable, Hashable, Codable {
+
+    enum DiffLayout: String, CaseIterable, Sendable, Hashable, Codable, Identifiable {
+        case unified
+        case sideBySide
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .unified:    "Unified"
+            case .sideBySide: "Side by side"
+            }
+        }
+    }
+
+    enum WorktreeStrategy: String, CaseIterable, Sendable, Hashable, Codable, Identifiable {
+        case sharedCheckout
+        case isolatedWorktree
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .sharedCheckout:   "Shared checkout"
+            case .isolatedWorktree: "Isolated worktree for parallel tasks"
+            }
+        }
+    }
+
+    var showsUsageOnNewChat   = false
+    var diffLayout            = DiffLayout.unified
+    var worktreeStrategy      = WorktreeStrategy.sharedCheckout
+    var prefersIsolatedPreview = false
+
+    init() {}
+
+    /// Missing keys keep their defaults so adding a field never invalidates the preferences file.
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        showsUsageOnNewChat = try values.decodeIfPresent(Bool.self, forKey: .showsUsageOnNewChat) ?? false
+        diffLayout = try values.decodeIfPresent(DiffLayout.self, forKey: .diffLayout) ?? .unified
+        worktreeStrategy = try values.decodeIfPresent(WorktreeStrategy.self, forKey: .worktreeStrategy) ?? .sharedCheckout
+        prefersIsolatedPreview = try values.decodeIfPresent(Bool.self, forKey: .prefersIsolatedPreview) ?? false
+    }
+}
