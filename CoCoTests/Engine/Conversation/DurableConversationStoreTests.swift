@@ -1,0 +1,495 @@
+import Foundation
+import Testing
+@testable import CoCo
+
+struct DurableConversationStoreTests {
+
+    private func makeTempDirectory() -> URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("coco-durable-store-tests-\(UUID().uuidString)", isDirectory: true)
+    }
+
+    @Test("Round-trips projects, threads, ordered messages, events, and provider-scoped session bindings")
+    func roundTripsCompleteSnapshot() async throws {
+        let tempDir = makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let fileURL = tempDir.appendingPathComponent("conversations.json")
+        let store = DurableConversationStore(storageURL: fileURL)
+
+        let projectID = UUID()
+        let threadA   = UUID()
+        let threadB   = UUID()
+        let authorID  = UUID()
+        let quotedID  = UUID()
+        let baseDate  = Date(timeIntervalSince1970: 1_750_000_000.25)
+
+        let attachment = MessageAttachment(
+            name     : "spec.md",
+            kind     : .text,
+            byteCount: 2048,
+            file     : "spec-ref.txt"
+        )
+        let quote = MessageQuote(
+            messageID: quotedID,
+            authorID : authorID,
+            text     : "Original quoted line"
+        )
+        let suggestion = TerminalCommandSuggestion(
+            id     : "login",
+            label  : "Login",
+            command: "codex login",
+            note   : "Re-authenticate"
+        )
+
+        let message1 = MessageSnapshot(
+            id            : quotedID,
+            conversationID: threadA,
+            authorID      : nil,
+            text          : "First user message",
+            createdAt     : baseDate,
+            sequence      : 1,
+            delivery      : .completed,
+            quote         : nil,
+            attachments   : [attachment],
+            isSteered     : false
+        )
+        let message2 = MessageSnapshot(
+            id            : UUID(),
+            conversationID: threadA,
+            authorID      : authorID,
+            text          : "Steered reply",
+            createdAt     : baseDate.addingTimeInterval(0.5),
+            sequence      : 2,
+            delivery      : .interrupted,
+            quote         : quote,
+            attachments   : [],
+            isSteered     : true
+        )
+
+        let event1 = ConversationEvent(
+            id            : UUID(),
+            conversationID: threadA,
+            authorID      : authorID,
+            timestamp     : baseDate.addingTimeInterval(1.0),
+            localOrder    : 1,
+            type          : .toolStarted,
+            summary       : "Running build",
+            detail        : "xcodebuild test"
+        )
+        let event2 = ConversationEvent(
+            id            : UUID(),
+            conversationID: threadA,
+            authorID      : authorID,
+            timestamp     : baseDate.addingTimeInterval(1.0),
+            localOrder    : 2,
+            type          : .executionFailed,
+            summary       : "Failed",
+            detail        : "Auth required",
+            suggestions   : [suggestion]
+        )
+
+        let binding = PersistedConversationSnapshot.SessionBinding(
+            conversationID: threadA,
+            provider      : .codex,
+            sessionID     : "sess-123",
+            profilePath   : "/opt/homebrew/bin/codex",
+            cwd           : "/tmp/sample-project"
+        )
+
+        let snapshot = PersistedConversationSnapshot(
+            projects: [
+                .init(
+                    id        : projectID,
+                    name      : "Sample",
+                    folderPath: "/tmp/sample-project",
+                    isExpanded: true
+                ),
+            ],
+            threads: [
+                .init(id: threadA, projectID: projectID, title: "Thread A", status: .waiting, updatedAt: baseDate),
+                .init(id: threadB, projectID: projectID, title: "Thread B", status: .idle, updatedAt: baseDate.addingTimeInterval(10)),
+            ],
+            messages        : [message1, message2].map(PersistedConversationSnapshot.MessageRecord.init(from:)),
+            events          : [event2, event1].map(PersistedConversationSnapshot.EventRecord.init(from:)),
+            sessionBindings : [binding],
+            selectedThreadID: threadA,
+            draftProjectID  : projectID,
+            drafts          : [
+                threadB: ThreadDraft(
+                    text          : "Queued note",
+                    quote         : quote,
+                    attachments   : [attachment],
+                    modelSelection: ModelSelection(provider: .claudeCode, model: "claude-opus-4-6", effort: .high)
+                ),
+            ]
+        )
+
+        try await store.save(snapshot)
+        #expect(await store.hasPersistedFile() == true)
+
+        let reloaded = DurableConversationStore(storageURL: fileURL)
+        let loaded = await reloaded.load()
+        #expect(loaded.didRecoverFromMalformed == false)
+        #expect(loaded.snapshot.schemaVersion == PersistedConversationSnapshot.currentSchemaVersion)
+        #expect(loaded.snapshot.projects == snapshot.projects)
+        #expect(loaded.snapshot.threads == snapshot.threads)
+        #expect(loaded.snapshot.messages == snapshot.messages)
+        #expect(loaded.snapshot.events == snapshot.events)
+        #expect(loaded.snapshot.sessionBindings == [binding])
+        #expect(loaded.snapshot.selectedThreadID == threadA)
+        #expect(loaded.snapshot.draftProjectID == projectID)
+        #expect(loaded.snapshot.typedDrafts == snapshot.typedDrafts)
+
+        let orderedEvents = loaded.snapshot.eventsByConversation[threadA] ?? []
+        #expect(orderedEvents.map(\.id) == [event1.id, event2.id])
+        #expect(orderedEvents.last?.suggestions == [suggestion])
+
+        let restoredMessages = loaded.snapshot.messagesByConversation[threadA] ?? []
+        #expect(restoredMessages.map(\.id) == [message1.id, message2.id])
+        #expect(restoredMessages[0].attachments == [attachment])
+        #expect(restoredMessages[1].quote == quote)
+        #expect(restoredMessages[1].isSteered == true)
+        #expect(restoredMessages[1].delivery == .interrupted)
+    }
+
+    @Test("Never writes credentials, tokens, raw transport frames, or attachment bytes")
+    func excludesSecretsAndRawPayloads() async throws {
+        let tempDir = makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let fileURL = tempDir.appendingPathComponent("conversations.json")
+        let store = DurableConversationStore(storageURL: fileURL)
+        let projectID = UUID()
+        let threadID  = UUID()
+
+        let snapshot = PersistedConversationSnapshot(
+            projects: [.init(id: projectID, name: "Clean", folderPath: "/tmp/clean")],
+            threads : [.init(id: threadID, projectID: projectID, title: "Hello", status: .idle, updatedAt: Date())],
+            messages: [
+                .init(
+                    id            : UUID(),
+                    conversationID: threadID,
+                    text          : "Hi",
+                    createdAt     : Date(),
+                    sequence      : 1,
+                    attachments   : [
+                        MessageAttachment(name: "photo.png", kind: .png, byteCount: 4096, file: "ref.png"),
+                    ]
+                ),
+            ],
+            sessionBindings: [
+                .init(
+                    conversationID: threadID,
+                    provider      : .claudeCode,
+                    sessionID     : "s-1",
+                    profilePath   : "/usr/local/bin/claude",
+                    cwd           : "/tmp/clean"
+                ),
+            ]
+        )
+        try await store.save(snapshot)
+
+        let rawJSON = try String(contentsOf: fileURL, encoding: .utf8)
+        let forbiddenKeys = [
+            "apiKey", "api_key", "accessToken", "access_token", "refreshToken",
+            "authorization", "password", "secret", "rawFrame", "environment",
+            "attachmentBytes", "base64",
+        ]
+        for key in forbiddenKeys {
+            #expect(!rawJSON.contains("\"\(key)\""), "Persisted JSON must not contain key \(key)")
+        }
+    }
+
+    @Test("Recovers from malformed JSON while preserving the original corrupt file as a backup")
+    func recoversMalformedFileWithBackup() async throws {
+        let tempDir = makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let fileURL = tempDir.appendingPathComponent("conversations.json")
+        let originalCorruptBytes = Data("{not valid json :::".utf8)
+        try originalCorruptBytes.write(to: fileURL)
+
+        let store = DurableConversationStore(storageURL: fileURL)
+        let loaded = await store.load()
+
+        #expect(loaded.didRecoverFromMalformed == true)
+        #expect(loaded.snapshot == .empty)
+
+        let backupURL = try #require(await store.lastMalformedBackupURL())
+        #expect(FileManager.default.fileExists(atPath: backupURL.path))
+        #expect(try Data(contentsOf: backupURL) == originalCorruptBytes)
+    }
+
+    @Test("Treats unsupported future schema version as malformed recovery without losing bytes")
+    func preservesFutureSchemaFile() async throws {
+        let tempDir = makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let fileURL = tempDir.appendingPathComponent("conversations.json")
+        let futureBytes = Data(#"{"schemaVersion":999,"projects":[],"threads":[]}"#.utf8)
+        try futureBytes.write(to: fileURL)
+
+        let store = DurableConversationStore(storageURL: fileURL)
+        let loaded = await store.load()
+
+        #expect(loaded.didRecoverFromMalformed == true)
+        let backupURL = try #require(await store.lastMalformedBackupURL())
+        #expect(try Data(contentsOf: backupURL) == futureBytes)
+    }
+
+    @Test("Deletes threads/projects and prunes old entries with their orphaned records")
+    func deletesAndPrunesAtomically() async throws {
+        let tempDir = makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let fileURL = tempDir.appendingPathComponent("conversations.json")
+        let store = DurableConversationStore(storageURL: fileURL)
+
+        let projectA = UUID()
+        let projectB = UUID()
+        let t1 = UUID()
+        let t2 = UUID()
+        let t3 = UUID()
+        let tB = UUID()
+        let now = Date()
+
+        let snapshot = PersistedConversationSnapshot(
+            projects: [
+                .init(id: projectA, name: "A"),
+                .init(id: projectB, name: "B"),
+            ],
+            threads: [
+                .init(id: t1, projectID: projectA, title: "Oldest", updatedAt: now.addingTimeInterval(-300)),
+                .init(id: t2, projectID: projectA, title: "Middle", updatedAt: now.addingTimeInterval(-100)),
+                .init(id: t3, projectID: projectA, title: "Newest", updatedAt: now),
+                .init(id: tB, projectID: projectB, title: "Other", updatedAt: now),
+            ],
+            messages: [
+                .init(id: UUID(), conversationID: t1, text: "m1", createdAt: now, sequence: 1),
+                .init(id: UUID(), conversationID: t2, text: "m2", createdAt: now, sequence: 1),
+                .init(id: UUID(), conversationID: t3, text: "m3", createdAt: now, sequence: 1),
+                .init(id: UUID(), conversationID: tB, text: "mB", createdAt: now, sequence: 1),
+            ],
+            sessionBindings: [
+                .init(conversationID: t1, provider: .codex, sessionID: "s1"),
+                .init(conversationID: t3, provider: .codex, sessionID: "s3"),
+                .init(conversationID: tB, provider: .claudeCode, sessionID: "sB"),
+            ],
+            selectedThreadID: t1,
+            draftProjectID  : projectB,
+            drafts          : [
+                t1: ThreadDraft(text: "stale draft"),
+                t3: ThreadDraft(text: "fresh draft"),
+            ]
+        )
+
+        try await store.save(snapshot)
+        try await store.prune(maxThreadsPerProject: 2)
+
+        var current = await store.load().snapshot
+        #expect(Set(current.threads.map(\.id)) == [t2, t3, tB])
+        #expect(!current.messages.contains { $0.conversationID == t1 })
+        #expect(!current.sessionBindings.contains { $0.conversationID == t1 })
+        #expect(current.typedDrafts[t1] == nil)
+        #expect(current.selectedThreadID == nil)
+
+        try await store.deleteThread(t2)
+        current = await store.load().snapshot
+        #expect(Set(current.threads.map(\.id)) == [t3, tB])
+
+        try await store.deleteProject(projectB)
+        current = await store.load().snapshot
+        #expect(current.projects.map(\.id) == [projectA])
+        #expect(current.threads.map(\.id) == [t3])
+        #expect(current.draftProjectID == projectA)
+
+        try await store.deleteStoreFile()
+        #expect(await store.hasPersistedFile() == false)
+    }
+
+    @Test("Marks in-flight threads and messages as interrupted on relaunch")
+    func marksInterruptedWorkExplicitly() {
+        let projectID = UUID()
+        let workingID = UUID()
+        let idleID    = UUID()
+
+        var snapshot = PersistedConversationSnapshot(
+            projects: [.init(id: projectID, name: "P")],
+            threads : [
+                .init(id: workingID, projectID: projectID, title: "Running", status: .working, updatedAt: Date()),
+                .init(id: idleID, projectID: projectID, title: "Done", status: .finished, updatedAt: Date()),
+            ],
+            messages: [
+                .init(id: UUID(), conversationID: workingID, text: "Partial", createdAt: Date(), sequence: 1, delivery: .responding),
+                .init(id: UUID(), conversationID: workingID, text: "Queued", createdAt: Date(), sequence: 2, delivery: .pending),
+                .init(id: UUID(), conversationID: idleID, text: "Complete", createdAt: Date(), sequence: 1, delivery: .completed),
+            ]
+        )
+
+        snapshot.markInterruptedWork()
+
+        #expect(snapshot.threads.first { $0.id == workingID }?.status == .error)
+        #expect(snapshot.threads.first { $0.id == idleID }?.status == .finished)
+        #expect(snapshot.messages[0].delivery == .interrupted)
+        #expect(snapshot.messages[1].delivery == .interrupted)
+        #expect(snapshot.messages[2].delivery == .completed)
+    }
+
+    @Test("Decodes legacy schema-1 snapshot without queue, waitingSteered, or new SessionBinding fields")
+    func decodesLegacySchema1Snapshot() throws {
+        let projectID = UUID()
+        let threadID  = UUID()
+        let json = """
+        {
+          "schemaVersion": 1,
+          "projects": [
+            { "id": "\(projectID.uuidString)", "name": "Legacy", "isExpanded": true }
+          ],
+          "threads": [
+            { "id": "\(threadID.uuidString)", "projectID": "\(projectID.uuidString)", "title": "Old", "status": "idle", "updatedAt": 0 }
+          ],
+          "messages": [],
+          "events": [],
+          "sessionBindings": [
+            {
+              "conversationID": "\(threadID.uuidString)",
+              "provider": "codex",
+              "sessionID": "legacy-sess-1",
+              "profilePath": "/usr/local/bin/codex",
+              "cwd": "/tmp/legacy"
+            }
+          ],
+          "drafts": {
+            "\(threadID.uuidString)": {
+              "text": "Legacy draft",
+              "attachments": []
+            }
+          }
+        }
+        """
+
+        let decoded = try JSONDecoder().decode(PersistedConversationSnapshot.self, from: Data(json.utf8))
+        #expect(decoded.schemaVersion == 1)
+
+        let draft = try #require(decoded.typedDrafts[threadID])
+        #expect(draft.text == "Legacy draft")
+        #expect(draft.queue == nil)
+        #expect(draft.waitingSteered == nil)
+        #expect(draft.hasContent == true)
+        #expect(draft.isEmpty == false)
+
+        let binding = try #require(decoded.sessionBindings.first)
+        #expect(binding.sessionID == "legacy-sess-1")
+        #expect(binding.profileID == nil)
+        #expect(binding.accountID == nil)
+        #expect(binding.lastKnownMessageID == nil)
+        #expect(binding.modelSelection == nil)
+    }
+
+    @Test("Round-trips queued and waitingSteered arrays, stores empty arrays as nil, and preserves hasContent vs isEmpty")
+    func roundTripsQueuedAndSteeredDrafts() async throws {
+        let tempDir = makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let fileURL  = tempDir.appendingPathComponent("conversations.json")
+        let store    = DurableConversationStore(storageURL: fileURL)
+        let threadA  = UUID()
+        let threadB  = UUID()
+        let model    = ModelSelection(provider: .claudeCode, model: "claude-opus-4-6", effort: .high)
+        let queued   = QueuedDraft(text: "Queued follow-up", modelSelection: model)
+        let steered  = QueuedDraft(text: "Steer now", modelSelection: model)
+        let msgID    = UUID()
+        let profID   = UUID()
+
+        let emptyDraft = ThreadDraft(queue: [], waitingSteered: [])
+        #expect(emptyDraft.queue == nil)
+        #expect(emptyDraft.waitingSteered == nil)
+        #expect(emptyDraft.hasContent == false)
+        #expect(emptyDraft.isEmpty == true)
+
+        let queueOnlyDraft = ThreadDraft(text: "   ", queue: [queued], waitingSteered: [steered])
+        #expect(queueOnlyDraft.hasContent == false)
+        #expect(queueOnlyDraft.isEmpty == false)
+
+        let binding = PersistedConversationSnapshot.SessionBinding(
+            conversationID    : threadA,
+            provider          : .claudeCode,
+            sessionID         : "remote-claude-9",
+            profilePath       : "/opt/homebrew/bin/claude",
+            cwd               : "/tmp/repo",
+            profileID         : profID,
+            accountID         : "acct-42",
+            lastKnownMessageID: msgID,
+            modelSelection    : model
+        )
+
+        let snapshot = PersistedConversationSnapshot(
+            sessionBindings: [binding],
+            drafts: [
+                threadA: queueOnlyDraft,
+                threadB: emptyDraft,
+            ]
+        )
+
+        try await store.save(snapshot)
+        let rawJSON = try String(contentsOf: fileURL, encoding: .utf8)
+        let decoded = await store.load().snapshot
+
+        let restoredA = try #require(decoded.typedDrafts[threadA])
+        #expect(restoredA.queue == [queued])
+        #expect(restoredA.waitingSteered == [steered])
+
+        let restoredB = try #require(decoded.typedDrafts[threadB])
+        #expect(restoredB.queue == nil)
+        #expect(restoredB.waitingSteered == nil)
+        #expect(decoded.sessionBindings == [binding])
+
+        // Verify empty arrays were omitted from JSON rather than encoded as `[]`.
+        let jsonData = Data(rawJSON.utf8)
+        let object = try #require(try JSONSerialization.jsonObject(with: jsonData) as? [String: Any])
+        let draftsDict = try #require(object["drafts"] as? [String: [String: Any]])
+        let threadBDict = try #require(draftsDict[threadB.uuidString])
+        #expect(threadBDict["queue"] == nil)
+        #expect(threadBDict["waitingSteered"] == nil)
+    }
+
+    @Test("Delete and prune clean up drafts carrying queued/steered items and extended session bindings")
+    func deleteAndPruneCleanUpQueuedDraftsAndBindings() async throws {
+        let tempDir = makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let fileURL   = tempDir.appendingPathComponent("conversations.json")
+        let store     = DurableConversationStore(storageURL: fileURL)
+        let projectID = UUID()
+        let tDrop     = UUID()
+        let tKeep     = UUID()
+        let now       = Date()
+
+        let snapshot = PersistedConversationSnapshot(
+            projects: [.init(id: projectID, name: "P")],
+            threads: [
+                .init(id: tDrop, projectID: projectID, title: "Drop", updatedAt: now.addingTimeInterval(-60)),
+                .init(id: tKeep, projectID: projectID, title: "Keep", updatedAt: now),
+            ],
+            sessionBindings: [
+                .init(conversationID: tDrop, provider: .codex, sessionID: "s-drop", profileID: UUID(), accountID: "a1"),
+                .init(conversationID: tKeep, provider: .codex, sessionID: "s-keep", profileID: UUID(), accountID: "a2"),
+            ],
+            drafts: [
+                tDrop: ThreadDraft(queue: [QueuedDraft(text: "stale q")], waitingSteered: [QueuedDraft(text: "stale s")]),
+                tKeep: ThreadDraft(queue: [QueuedDraft(text: "fresh q")]),
+            ]
+        )
+
+        try await store.save(snapshot)
+        try await store.deleteThread(tDrop)
+
+        let after = await store.load().snapshot
+        #expect(after.typedDrafts[tDrop] == nil)
+        #expect(after.typedDrafts[tKeep]?.queue?.map(\.text) == ["fresh q"])
+        #expect(after.sessionBindings.map(\.conversationID) == [tKeep])
+    }
+}

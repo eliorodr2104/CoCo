@@ -1,0 +1,156 @@
+import Foundation
+import Testing
+@testable import CoCo
+
+struct PreferencesStoreTests {
+
+    @Test("Persists device settings and project overrides with ResolvedSetting provenance")
+    func persistsAndResolvesOverrides() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("coco-preferences-tests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let fileURL = tempDir.appendingPathComponent("preferences.json")
+        let projectID = UUID()
+        let otherProjectID = UUID()
+
+        let store = PreferencesStore(fileURL: fileURL)
+        let device = ConversationPreferences(
+            bodyPointSize: 16,
+            fontFamily: "SF Mono",
+            showsTimes: false,
+            opensToolSteps: true,
+            sendsWithCommandReturn: true
+        )
+        try await store.saveDevice(device)
+
+        let override = ProjectSettingsOverride(
+            projectID: projectID,
+            preferredProvider: .claudeCode,
+            opensToolSteps: false,
+            showsTimes: nil,
+            sendsWithCommandReturn: false
+        )
+        try await store.saveOverride(override)
+
+        let reloaded = PreferencesStore(fileURL: fileURL)
+        let loaded = await reloaded.load()
+        #expect(loaded.device == device)
+        #expect(loaded.overrides[projectID] == override)
+
+        let projectResolved = await reloaded.resolve(projectID: projectID)
+        #expect(
+            projectResolved.preferredProvider == ResolvedSetting(
+                value: .claudeCode,
+                source: .project,
+                inheritedValue: nil,
+                isOverridden: true
+            )
+        )
+        #expect(
+            projectResolved.opensToolSteps == ResolvedSetting(
+                value: false,
+                source: .project,
+                inheritedValue: true,
+                isOverridden: true
+            )
+        )
+        #expect(
+            projectResolved.showsTimes == ResolvedSetting(
+                value: false,
+                source: .device,
+                inheritedValue: false,
+                isOverridden: false
+            )
+        )
+        #expect(
+            projectResolved.sendsWithCommandReturn == ResolvedSetting(
+                value: false,
+                source: .project,
+                inheritedValue: true,
+                isOverridden: true
+            )
+        )
+        #expect(projectResolved.effectivePreferences == ConversationPreferences(
+            bodyPointSize: 16,
+            fontFamily: "SF Mono",
+            showsTimes: false,
+            opensToolSteps: false,
+            sendsWithCommandReturn: false
+        ))
+
+        let otherResolved = await reloaded.resolve(projectID: otherProjectID)
+        #expect(otherResolved.opensToolSteps.isOverridden == false)
+        #expect(otherResolved.opensToolSteps.source == .device)
+        #expect(otherResolved.opensToolSteps.value == true)
+    }
+
+    @Test("Saving empty override or resetting removes the project entry")
+    func emptyOverrideAndResetRemoveEntry() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("coco-preferences-tests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let fileURL = tempDir.appendingPathComponent("preferences.json")
+        let projectA = UUID()
+        let projectB = UUID()
+
+        let store = PreferencesStore(fileURL: fileURL)
+        try await store.saveOverride(ProjectSettingsOverride(projectID: projectA, showsTimes: false))
+        try await store.saveOverride(ProjectSettingsOverride(projectID: projectB, opensToolSteps: true))
+
+        try await store.saveOverride(ProjectSettingsOverride(projectID: projectA))
+        try await store.resetOverride(for: projectB)
+
+        let reloaded = PreferencesStore(fileURL: fileURL)
+        let loaded = await reloaded.load()
+        #expect(loaded.overrides.isEmpty)
+    }
+
+    @Test("Falls back to defaults when JSON file is missing or malformed")
+    func fallsBackSafelyOnMalformedJSON() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("coco-preferences-tests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let fileURL = tempDir.appendingPathComponent("preferences.json")
+        let store = PreferencesStore(fileURL: fileURL)
+
+        let missing = await store.load()
+        #expect(missing.device == ConversationPreferences())
+        #expect(missing.overrides.isEmpty)
+
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        try Data("{not valid json".utf8).write(to: fileURL)
+
+        let malformed = await store.load()
+        #expect(malformed.device == ConversationPreferences())
+        #expect(malformed.overrides.isEmpty)
+    }
+
+    @Test("Persists app preferences and defaults them for files written before they existed")
+    func persistsAppPreferences() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("coco-preferences-tests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let fileURL = tempDir.appendingPathComponent("preferences.json")
+        var app = AppPreferences()
+        app.showsUsageOnNewChat = true
+        app.diffLayout = .sideBySide
+        try await PreferencesStore(fileURL: fileURL).saveApp(app)
+
+        let reloaded = PreferencesStore(fileURL: fileURL)
+        await reloaded.load()
+        #expect(await reloaded.appPreferences() == app)
+
+        let legacy = """
+        {"device":{"bodyPointSize":14,"fontFamily":"","showsTimes":true,"opensToolSteps":false,\
+        "sendsWithCommandReturn":false},"projectOverrides":{}}
+        """
+        try Data(legacy.utf8).write(to: fileURL)
+        await reloaded.load()
+        #expect(await reloaded.appPreferences() == AppPreferences())
+        #expect(await reloaded.didRecoverFromMalformedFile() == false)
+    }
+}
