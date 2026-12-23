@@ -53,7 +53,7 @@ Every provider implements `ACPClientProtocol` (`CoCo/Core/ACP/ACPClientProtocol.
 | Antigravity (`antigravity`) | `.acp` (`ACPClient`) | `agy acp` | `agy acp --login` | `session/new` (`mcpServers`) |
 | Claude Code (`claudeCode`) | `.claudeCLI` (`ClaudeCLIClient`) | `claude --print --output-format=stream-json --verbose` | `claude` | Temporary `--mcp-config <file>` |
 | Codex (`codex`) | `.codexCLI` (`CodexCLIClient`) | `codex exec --json --skip-git-repo-check` | `codex login` | Managed by Codex config |
-| Gemini (`gemini`) | `.acp` (`ACPClient`) | `gemini --experimental-acp` | Provider CLI login | `session/new` (`mcpServers`) |
+| Gemini (`gemini`) | `.acp` (`ACPClient`) | `gemini --acp` | Provider CLI login | `session/new` (`mcpServers`) |
 
 See [docs/onboarding/ACP_SETUP.md](docs/onboarding/ACP_SETUP.md) for binary discovery locations, capability flags, permission flow, and verification notes.
 
@@ -63,7 +63,7 @@ See [docs/onboarding/ACP_SETUP.md](docs/onboarding/ACP_SETUP.md) for binary disc
 
 - **Unified ACP & CLI registry** with stdio JSON-RPC (`ACPClient`), Claude Code stream-JSON adapter (`ClaudeCLIClient`), Codex exec adapter (`CodexCLIClient`), and bidirectional permission bridging (`ACPPermissionBridge`).
 - **Native AppKit transcript** (`TranscriptHost`) with bounded timeline projection, prepared text layout, hit-tested links/actions, file extension icons, attachments shelf, and Metal/Core Animation progress cues honoring Reduce Motion.
-- **Composer & controls** with keyboard navigation, model/effort picker, pasteboard attachment intake, queued follow-ups, floating droplet popups, and inline approval banner.
+- **Composer & controls** with keyboard navigation, model/effort picker, pasteboard and full-composer drag-and-drop attachments with real delivery, compact two-row queue/steer/quote shoulder, attached mutable glass panels, and inline approval banner.
 - **Sidebar & workspace navigation** with grouped projects, thread status marks (working, waiting, finished, error), search filtering, and trailing Git changes inspector.
 - **Settings & themes** with global vs. per-project override foundations, MCP server configuration, permission policy, keyboard shortcuts, and multiple adaptive color themes (Graphite, Gruvbox, Monokai, Nord, Solarized, TokyoNight).
 - **Onboarding flow** guiding CLI discovery, authentication hints, workspace selection, MCP setup, and theme choice.
@@ -107,6 +107,30 @@ Work is tracked locally in [docs/issues/INDEX.md](docs/issues/INDEX.md) across f
 5. **M5 · Orchestration & Power Features**: command palette, explicit compaction, delegated child tasks, opt-in preview.
 
 For the full technical rationale and distribution plan, see [docs/roadmap/ARCHITECTURE_AUDIT.md](docs/roadmap/ARCHITECTURE_AUDIT.md) and [docs/roadmap/LAUNCH_PLAYBOOK.md](docs/roadmap/LAUNCH_PLAYBOOK.md).
+
+## Performance
+
+Measured locally on a **Release** build (`CoCo.app`) running with an isolated temporary `HOME` directory (no live provider calls):
+
+- **Hardware:** Apple M4, 16 GB RAM
+- **Toolchain:** macOS 27.3 (26C62), Xcode 27.3 (27C47)
+- **Tools:** `du`, `ps`, `footprint`, `sample` (5 s), `xctrace` (`Time Profiler`, 250 ms microhang threshold), and a CoreGraphics `CGWindowListCopyWindowInfo` launch probe
+
+| Scenario | Launch to window | Memory (`phys_footprint`) | RSS | Idle CPU (10 s delta) | Main-thread hangs (`>250 ms`) |
+| --- | --- | --- | --- | --- | --- |
+| App bundle size | n/a | 15 MB (`15,824 KB`) on disk | n/a | n/a | n/a |
+| Fresh launch (onboarding) | n/a | 55 MB | 95-100 MB | 0.1% (`0.01 s`) | n/a |
+| Empty workspace | 0.88-1.13 s (median 1.09 s) | 58-95 MB (154 MB launch spike) | 121-149 MB | 1.9% during settle, 0.0% after | n/a |
+| Loaded (12 projects, 60 threads, 1,240 msgs, 1.04 MB JSON) | 0.90-1.00 s (median 0.96 s) | 90-97 MB | 147-149 MB | 0.00% (`0.00 s`) | n/a |
+| Stress (20 projects, 200 threads, 5,275 msgs, 5.25 MB JSON) | n/a | 70-90 MB settled (169 MB launch spike) | 129-148 MB | 0.1-0.6% (`0.01-0.06 s`) | 0 (`potential-hangs`: 0, `hang-risks`: 0) |
+
+Idle main-thread sampling (5 s) showed **4,314 / 4,314** samples (empty) and **4,121 / 4,145** samples (loaded) sleeping in `mach_msg2_trap`, confirming zero idle polling loops or stray timers.
+
+### Open findings to investigate next
+
+- **Transient graphics spike at launch:** `footprint` shows `54 MB` of unmapped graphics memory and `28 MB` of `IOSurface` shortly after opening the main window, dropping to `2.6 MB` graphics / `13 MB` `IOSurface` once settled (~10 s later).
+- **Single `19 MB` `Malloc Large` region:** appears consistently between 3 s and 15 s after launch even on an empty workspace (worth profiling with Instruments Allocations / `MallocStackLogging` to distinguish system framework caches from app allocations).
+- **Not yet measured interactively:** sustained scrolling of long transcripts, rapid composer panel morphing, real Finder drag-and-drop, multi-provider streaming CPU/RAM, and `Animation Hitches` during active input (headless System Events access was unavailable during this run).
 
 ## Running tests
 
