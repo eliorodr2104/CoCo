@@ -29,17 +29,17 @@ GUI macOS apps do not always inherit a user's interactive shell `PATH`. `StdioAC
    - `/usr/bin`, `/bin`
 
 Onboarding should mark each provider as one of:
-- **Ready** — executable found, handshake/probe passed, authenticated.
-- **Needs Login** — executable found, handshake passed, `session/new` returned `-32000 Authentication required` (show the provider's `loginHint`).
-- **Missing Binary** — executable not found (offer install docs or custom binary path override).
-- **Error** — spawn or protocol error (surface `stderr` diagnostics).
+- **Ready**: executable found, handshake/probe passed, authenticated.
+- **Needs Login**: executable found, handshake passed, `session/new` returned `-32000 Authentication required` (show the provider's `loginHint`).
+- **Missing Binary**: executable not found (offer install docs or custom binary path override).
+- **Error**: spawn or protocol error (surface `stderr` diagnostics).
 
 ## 3. Authentication Flows (for Onboarding Step 2)
 
 - **Antigravity (`agy acp`):** Run `agy acp --login` interactively in Terminal. Its `initialize` response advertises three `authMethods`:
-  - `oauth-personal` — Continue with Google
-  - `gemini-api-key` — Gemini Developer API key
-  - `agent-platform` — Gemini Enterprise Agent Platform (ADC)
+  - `oauth-personal`: Continue with Google
+  - `gemini-api-key`: Gemini Developer API key
+  - `agent-platform`: Gemini Enterprise Agent Platform (ADC)
 - **Claude Code (`claude`):** Run `claude` once in Terminal to sign in via subscription or API key.
 - **Codex (`codex`):** Run `codex login` in Terminal to sign in.
 
@@ -62,10 +62,10 @@ Verified live through CoCo's `ACPProviderRegistry` (`ClaudeCLIClient`, `CodexCLI
 
 | Provider | Binary & Version | Bridge State & Capabilities | Live Turn / Session Result |
 |---|---|---|---|
-| `claudeCode` | `~/.local/bin/claude` (`2.1.353`) | `ready("Claude Code CLI", loadSession: true, imageInput: false, supportsMCPHTTP: true, supportsMCPSSE: true)` | **PASS** — `stopReason: end_turn`, response `["OK"]` (`LIVE_CLAUDE_PASS`) |
-| `codex` | `/opt/homebrew/bin/codex` (`0.179.0`) | `ready("Codex CLI", loadSession: true, imageInput: false, supportsMCPHTTP: false, supportsMCPSSE: false)` | **PASS** — `stopReason: end_turn`, response `["OK"]` (`LIVE_CODEX_PASS`) |
-| `antigravity` | `/opt/homebrew/bin/agy` (`1.5.30`) | `ready("Antigravity ACP Server", loadSession: true, imageInput: true, supportsMCPHTTP: true, supportsMCPSSE: false)` | **HANDSHAKE PASS / AUTH REQUIRED** — `session/new` returned `rpcError(code: -32000, message: "Authentication required")` until `agy acp --login` is completed (`LIVE_AGY_HANDSHAKE_PASS`) |
-| `gemini` | Not installed | — | Skipped (executable not found) |
+| `claudeCode` | `~/.local/bin/claude` (`2.1.353`) | `ready("Claude Code CLI", loadSession: true, imageInput: false, supportsMCPHTTP: true, supportsMCPSSE: true)` | **PASS**: `stopReason: end_turn`, response `["OK"]` (`LIVE_CLAUDE_PASS`) |
+| `codex` | `/opt/homebrew/bin/codex` (`0.179.0`) | `ready("Codex CLI", loadSession: true, imageInput: false, supportsMCPHTTP: false, supportsMCPSSE: false)` | **PASS**: `stopReason: end_turn`, response `["OK"]` (`LIVE_CODEX_PASS`) |
+| `antigravity` | `/opt/homebrew/bin/agy` (`1.5.30`) | `ready("Antigravity ACP Server", loadSession: true, imageInput: true, supportsMCPHTTP: true, supportsMCPSSE: false)` | **HANDSHAKE PASS / AUTH REQUIRED**: `session/new` returned `rpcError(code: -32000, message: "Authentication required")` until `agy acp --login` is completed (`LIVE_AGY_HANDSHAKE_PASS`) |
+| `gemini` | Not installed | - | Skipped (executable not found) |
 
 Earlier isolated verification also passed:
 - Mock stdio NDJSON loopback (`StdioACPTransport` + `ACPClient`).

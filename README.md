@@ -1,8 +1,8 @@
 <h1 align="center">CoCo</h1>
 
-<p align="center"><strong>A native macOS workspace for running local coding agents without losing context.</strong></p>
+<p align="center"><strong>Stop running a browser just to talk to your coding agents.</strong></p>
 
-<p align="center">Built with Swift, SwiftUI, AppKit, and Metal. Connect your existing CLIs—Claude Code, Codex, Antigravity, or any ACP-compatible agent—with a calm reading surface, explicit approvals, and zero lock-in.</p>
+<p align="center">A lightweight, native macOS workspace built with Swift, SwiftUI, AppKit, and Metal. One fast interface for Claude Code, Codex, Antigravity, or any ACP-compatible agent, with live code context, explicit approvals, and zero lock-in.</p>
 
 <p align="center">
   <a href="docs/roadmap/ARCHITECTURE_AUDIT.md"><img src="https://img.shields.io/badge/Docs-Roadmap-0A84FF?style=flat-square" alt="Roadmap and architecture docs" /></a>
@@ -13,22 +13,33 @@
 
 ## Why CoCo
 
-When multiple coding agents run in parallel, terminal tabs and heavy web wrappers make it hard to read history carefully, track which project owns a diff, or verify what an approval actually allows.
+Most developer tools today have stopped respecting the person sitting at the keyboard.
 
-I built CoCo to get a fast, native Mac interface that stays out of the way:
+Shipping a bundled Chromium instance to render Markdown and a diff is not a shortcut, it is giving up. Even official desktop apps from major providers eat gigabytes of RAM, drop frames while scrolling, and feel sluggish for work that should be instantaneous. Meanwhile, most third-party multi-agent apps mistake changelog length for taste: they pile on uncurated features, bury simple actions behind cluttered chrome, and never stop to ask what an experienced engineer actually needs to read, verify, and ship.
 
-- **Native reading first.** High-contrast Markdown, syntax-highlighted code blocks, collapsible tool steps, and smooth scrolling powered by an AppKit transcript engine rather than a web view.
-- **Explicit boundaries.** Approvals, workspace folders, and MCP servers belong to a specific project and turn—never buried inside a streaming log.
-- **Keep your existing tools.** No proxy, no token markup, no forced accounts. CoCo talks directly to the agent CLIs you already authenticate locally.
+And almost none of them bridge agent work with how real engineers actually inspect code. A scrolling chat log is not an IDE. When agents are editing a codebase, you want to see the changes live, highlight the folders and files that matter, inspect diffs directly beside the conversation, and approve actions with exact scope.
+
+That is why CoCo exists.
+
+- **Native speed, not web bloat.** Written in Swift, AppKit, SwiftUI, and Metal. Fast startup, crisp typography, smooth scrolling, and a real transcript engine instead of a DOM glued together with hope.
+- **Built for experienced engineers, not feature checklists.** Every control earns its place. If a workflow cannot be made clear, fast, and predictable, it stays out until it can.
+- **IDE-grade visibility around every agent.** Inspect workspace changes, highlight affected folders, follow diffs live, and keep approvals tied to the exact project and turn. *(The trailing Git changes inspector ships today; the full file drawer and turn-attributed diffs are actively tracked in M3 and M4.)*
+- **One clean home for multiple providers.** No lock-in, no proxy, no token markup, no forced accounts. Talk directly to the CLIs you already authenticate locally and switch providers without throwing away your workflow.
+
+### The philosophy
+
+Agents should not turn good engineers into prompt operators churning out more slop faster. If you already knew how to build software well, modern agents should make you **10x sharper**: turning clear ideas into tighter, faster, more thoughtful products with fewer human mistakes and less noise.
+
+CoCo is built to amplify judgment, not replace it.
 
 ## Get started
 
 CoCo targets **macOS** and opens directly in Xcode.
 
 1. Clone the repository and open `CoCo.xcodeproj`.
-2. Select the `CoCo` scheme and build/run (signing uses Automatic signing—adjust `DEVELOPMENT_TEAM` in Xcode for your local account).
+2. Select the `CoCo` scheme and build/run (Automatic signing is enabled; adjust `DEVELOPMENT_TEAM` in Xcode for your local account).
 3. On first launch, CoCo discovers installed CLIs (`claude`, `codex`, `agy`, `gemini`), verifies readiness, and lets you pick a project folder and optional MCP servers.
-4. Start a conversation, review streamed output and tool steps, and approve or reject permission requests from the banner above the composer.
+4. Start a conversation, follow streamed output and tool steps, and approve or reject permission requests from the banner above the composer.
 
 <details>
 <summary>Supported agent bridges (ACP & CLI)</summary>
@@ -89,11 +100,11 @@ Key engineering constraints (see [AGENTS.md](AGENTS.md)):
 
 Work is tracked locally in [docs/issues/INDEX.md](docs/issues/INDEX.md) across five milestones:
 
-1. **M1 · Live ACP & MCP Setup** — deterministic fixtures, discovery, readiness, redacted diagnostics, project-scoped MCP, and approval policy.
-2. **M2 · Onboarding & Settings** — shared probes, inheritance UI, live session options, Light Mode & accessibility pass.
-3. **M3 · Persistence & Workspaces** — durable history, security-scoped workspace restoration, resume/fork/switch, worktrees & diffs.
-4. **M4 · Transcript & Editor Polish** — attachment byte delivery, file reader/editor drawer, full-history search, reusable prompts.
-5. **M5 · Orchestration & Power Features** — command palette, explicit compaction, delegated child tasks, opt-in preview.
+1. **M1 · Live ACP & MCP Setup**: deterministic fixtures, discovery, readiness, redacted diagnostics, project-scoped MCP, and approval policy.
+2. **M2 · Onboarding & Settings**: shared probes, inheritance UI, live session options, Light Mode & accessibility pass.
+3. **M3 · Persistence & Workspaces**: durable history, security-scoped workspace restoration, resume/fork/switch, worktrees & diffs.
+4. **M4 · Transcript & Editor Polish**: attachment byte delivery, file reader/editor drawer, full-history search, reusable prompts.
+5. **M5 · Orchestration & Power Features**: command palette, explicit compaction, delegated child tasks, opt-in preview.
 
 For the full technical rationale and distribution plan, see [docs/roadmap/ARCHITECTURE_AUDIT.md](docs/roadmap/ARCHITECTURE_AUDIT.md) and [docs/roadmap/LAUNCH_PLAYBOOK.md](docs/roadmap/LAUNCH_PLAYBOOK.md).
 
@@ -103,7 +114,7 @@ For the full technical rationale and distribution plan, see [docs/roadmap/ARCHIT
 xcodebuild test -project CoCo.xcodeproj -scheme CoCo -destination 'platform=macOS'
 ```
 
-*(Note: verify signing and local toolchains before running UI or live-provider checks.)*
+*(Verify signing and local toolchains before running UI or live-provider checks.)*
 
 ## Contribute
 

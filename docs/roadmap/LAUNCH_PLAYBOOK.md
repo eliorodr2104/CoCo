@@ -2,14 +2,14 @@
 
 22 December 2026 · [Architecture roadmap](ARCHITECTURE_AUDIT.md) · [Milestone index](../issues/INDEX.md)
 
-A practical playbook for earning developer trust, validating real workflow advantages, and building adoption for CoCo from zero—without relying on a pre-existing audience.
+A practical playbook for earning developer trust, validating real workflow advantages, and building adoption for CoCo from zero, without relying on a pre-existing audience.
 
 ## Core thesis
 
 Most successful developer tools grow through three distinct phases that are easy to confuse:
 
 1. **Credibility before launch.** Developers trust tools built by people who already share honest, opinionated engineering work in public and visibly use their own product to build itself.
-2. **Recurring utility inside real workflows.** Growth comes when the product becomes part of daily demonstrations—showing how to inspect a diff, recover a session, or switch agents without losing context—rather than standalone announcement posts.
+2. **Recurring utility inside real workflows.** Growth comes when the product becomes part of daily demonstrations (showing how to inspect a diff, recover a session, or switch agents without losing context) rather than standalone announcement posts.
 3. **Frictionless recognition.** Only *after* users return repeatedly does it make sense to invite them to star the repository or share a workflow. Asking for social proof before establishing repeat utility measures noise instead of retention.
 
 ## Positioning from zero
@@ -26,11 +26,11 @@ Key commercial advantage to preserve: **zero lock-in.** Users keep their existin
 
 ## What makes a developer switch (validation principles)
 
-- **Show concrete pain, not feature lists.** Contrast two workflows on the same task—e.g. reading history mid-scroll while another agent requests write access and a third streams output.
+- **Show concrete pain, not feature lists.** Contrast two workflows on the same task, such as reading history mid-scroll while another agent requests write access and a third streams output.
 - **Let users reproduce every claim.** Publish sample projects, exact setup steps, and failure cases alongside demos. Credibility comes from showing *where* CoCo loses as clearly as where it wins.
 - **Dogfood publicly.** Use CoCo to build CoCo and record short, focused clips solving real bugs or reviewing real diffs.
 - **Turn skeptics into useful conversations.** Answer technical comparisons (native AppKit vs. web stacks, local-first vs. remote runners, CLI vs. GUI boundaries) calmly and with measured data rather than hype.
-- **Avoid premature star prompts.** Any optional in-app link to GitHub should wait until a user has completed multiple real sessions—and never interrupt an active task.
+- **Avoid premature star prompts.** Any optional in-app link to GitHub should wait until a user has completed multiple real sessions, and never interrupt an active task.
 
 ## Blind side-by-side evaluation protocol
 
@@ -69,7 +69,7 @@ Use only uncut, real recordings and leave the verdict open:
 
 ## Simple attribution funnel
 
-Track five sequential signals without invasive telemetry—distinct links per write-up and a small opt-in feedback group are enough:
+Track five sequential signals without invasive telemetry; distinct links per write-up and a small opt-in feedback group are enough:
 
 1. Visits
 2. First run started

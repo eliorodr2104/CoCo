@@ -72,7 +72,7 @@ When reviewing changes in `CoCo`:
 
 ## Repository guides
 
-- [README.md](README.md) — project overview, bridges, layout, and build command.
-- [docs/onboarding/ACP_SETUP.md](docs/onboarding/ACP_SETUP.md) — ACP/CLI bridge matrix, discovery, auth, and live verification.
-- [docs/roadmap/ARCHITECTURE_AUDIT.md](docs/roadmap/ARCHITECTURE_AUDIT.md) — architecture roadmap and failure modes.
-- [docs/issues/INDEX.md](docs/issues/INDEX.md) — milestone backlog and acceptance criteria.
+- [README.md](README.md): project overview, bridges, layout, and build command.
+- [docs/onboarding/ACP_SETUP.md](docs/onboarding/ACP_SETUP.md): ACP/CLI bridge matrix, discovery, auth, and live verification.
+- [docs/roadmap/ARCHITECTURE_AUDIT.md](docs/roadmap/ARCHITECTURE_AUDIT.md): architecture roadmap and failure modes.
+- [docs/issues/INDEX.md](docs/issues/INDEX.md): milestone backlog and acceptance criteria.
