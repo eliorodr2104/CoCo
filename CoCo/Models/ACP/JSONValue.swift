@@ -59,10 +59,11 @@ nonisolated enum JSONValue: Sendable, Hashable, Codable {
     }
 
     var intValue: Int? {
-        if case .number(let value) = self, value.isFinite, value.rounded() == value {
-            return Int(value)
-        }
-        return nil
+        if case .number(let value) = self { Int(exactly: value) } else { nil }
+    }
+
+    var doubleValue: Double? {
+        if case .number(let value) = self { value } else { nil }
     }
 
     var arrayValue: [JSONValue]? {

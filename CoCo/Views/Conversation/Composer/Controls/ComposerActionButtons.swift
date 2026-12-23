@@ -18,6 +18,15 @@ struct ComposerActionButtons: View {
     @Environment(\.accessibilityReduceMotion)
     private var reducesMotion
 
+    @Environment(\.appearsActive)
+    private var appearsActive
+
+    @Environment(\.colorScheme)
+    private var colorScheme
+
+    @Environment(\.cocoTheme)
+    private var theme
+
     @Environment(\.stopShortcut)
     private var stopShortcut
 
@@ -130,13 +139,22 @@ struct ComposerActionButtons: View {
         }
     }
 
+    /// The accent says the message can go. Stopping is always possible, so it stays neutral, and an
+    /// inactive window turns the accent gray like the system's own controls.
     private var primaryButtonFace: some View {
-        let iconStyle: AnyShapeStyle = isActiveAppearance
-            ? AnyShapeStyle(.primary)
-            : AnyShapeStyle(.tertiary)
-        let boxStyle: AnyShapeStyle = isActiveAppearance
-            ? AnyShapeStyle(.secondary.opacity(0.36))
-            : AnyShapeStyle(.tertiary.opacity(0.16))
+        let isAccented = isActiveAppearance && !isAnswering && appearsActive
+        let iconStyle: AnyShapeStyle = if isAccented {
+            AnyShapeStyle(theme.accentLabelColor(in: colorScheme, isActive: true))
+        } else {
+            isActiveAppearance ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary)
+        }
+        let boxStyle: AnyShapeStyle = if isAccented {
+            AnyShapeStyle(Color(theme.accentColorName))
+        } else {
+            isActiveAppearance
+                ? AnyShapeStyle(.secondary.opacity(0.36))
+                : AnyShapeStyle(.tertiary.opacity(0.16))
+        }
 
         return Image(systemName: isAnswering ? "stop.fill" : "arrow.up")
             .font(

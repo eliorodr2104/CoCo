@@ -73,7 +73,7 @@ struct ComposerModelMenu: View {
                 if !efforts.isEmpty {
                     Text(selection.effort.title(for: selection.provider))
                         .lineLimit(1)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color(ComposerBox.quietLabel))
                 }
             }
             .font(.callout)

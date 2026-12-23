@@ -88,7 +88,7 @@ actor ACPProviderRegistry {
     func setProfile(_ profile: ACPAgentProfile) async throws(ACPError) {
         let trimmed = profile.executable.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            throw .invalidResponse("Executable path cannot be empty.")
+            throw .notReady("Executable path cannot be empty.")
         }
         var sanitized = profile
         sanitized.executable = trimmed

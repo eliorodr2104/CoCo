@@ -9,6 +9,10 @@ nonisolated struct ConversationTurn: Sendable, Hashable {
     let connectionGeneration: UUID
     var sessionID           : String?
 
+    /// When the agent received the prompt, and the model it was asked to use.
+    var promptedAt: Date?
+    var model     : String?
+
     init(
         id                  : UUID = UUID(),
         conversationID      : UUID,

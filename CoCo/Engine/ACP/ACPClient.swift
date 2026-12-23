@@ -26,6 +26,7 @@ actor ACPClient: ACPClientProtocol {
     private var selectedOptionsBySession  : [String: ModelSelection] = [:]
     private var advertisedOptionsBySession: [String: ACPSessionOptions] = [:]
     private var knownRemoteSessionIDs     : Set<String> = []
+    private var usageBySession            : [String: TurnUsage] = [:]
 
     init(
         provider         : ModelProvider,
@@ -161,6 +162,7 @@ actor ACPClient: ACPClientProtocol {
         selectedOptionsBySession.removeAll()
         advertisedOptionsBySession.removeAll()
         knownRemoteSessionIDs.removeAll()
+        usageBySession.removeAll()
         await transport.stop()
         setState(.disconnected)
         updatesYield.finish()
@@ -215,6 +217,10 @@ actor ACPClient: ACPClientProtocol {
 
     func remoteSessionID(for sessionID: String) async -> String? {
         knownRemoteSessionIDs.contains(sessionID) ? sessionID : nil
+    }
+
+    func lastTurnUsage(for sessionID: String) async -> TurnUsage? {
+        usageBySession[sessionID]
     }
 
     func sessionOptions(sessionID: String) async -> ACPSessionOptions {
@@ -570,6 +576,9 @@ actor ACPClient: ACPClientProtocol {
                 )
             }
 
+        case "usage_update":
+            usageBySession[sessionID] = TurnUsage(acpUpdate: update)
+
         case "session_options_update", "config_option_update", "current_model_update":
             let existing = advertisedOptionsBySession[sessionID]
             let advertises = advertisesSessionOptions || (existing?.advertisesDynamicOptions ?? false)
@@ -636,6 +645,7 @@ actor ACPClient: ACPClientProtocol {
         selectedOptionsBySession.removeAll()
         advertisedOptionsBySession.removeAll()
         knownRemoteSessionIDs.removeAll()
+        usageBySession.removeAll()
         if case .failed = state {
             // Preserve explicit failure state across EOF teardown.
         } else if state != .disconnected {

@@ -23,6 +23,9 @@ import SwiftUI
                     services.isOnboardingPresented = true
                 }
             }
+            #if DEBUG
+            DebugCommands(state: services.debugPreview)
+            #endif
         }
         #endif
 

@@ -22,10 +22,15 @@ final class ComposerTextView: NSTextView {
     private static let hintGap: CGFloat = 12
     private static let escapeKeyCode: UInt16 = 53
 
+    private static var quietColor: NSColor {
+        NSColor(named: ComposerBox.quietLabel) ?? .secondaryLabelColor
+    }
+
     var onSubmit       : (() -> Void)?
     var returnSends    : Bool = true
     var onEscape       : (() -> Void)?
     var onPopupKey     : ((PopupKey) -> Bool)?
+    var onFocus        : ((Bool) -> Void)?
 
     var placeholder: String = "" {
         didSet {
@@ -78,8 +83,27 @@ final class ComposerTextView: NSTextView {
     private var hintAttributes: [NSAttributedString.Key: Any] {
         [
             .font           : NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
-            .foregroundColor: NSColor.placeholderTextColor,
+            .foregroundColor: Self.quietColor,
         ]
+    }
+
+    /// Vibrancy would wash the text out into the glass behind it.
+    override var allowsVibrancy: Bool { false }
+
+    override func becomeFirstResponder() -> Bool {
+        let accepts = super.becomeFirstResponder()
+        if accepts {
+            onFocus?(true)
+        }
+        return accepts
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let resigns = super.resignFirstResponder()
+        if resigns {
+            onFocus?(false)
+        }
+        return resigns
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -237,7 +261,7 @@ final class ComposerTextView: NSTextView {
             options   : [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
             attributes: [
                 .font           : font,
-                .foregroundColor: NSColor.placeholderTextColor,
+                .foregroundColor: Self.quietColor,
             ]
         )
         if !placeholderHint.isEmpty {

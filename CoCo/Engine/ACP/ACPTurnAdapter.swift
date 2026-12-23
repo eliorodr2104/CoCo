@@ -9,6 +9,7 @@ final class ACPTurnAdapter {
     private let store          : any ConversationWriting
     private let conversationID : UUID
     private let assistantID    : UUID
+    private let onToolStarted  : () -> Void
     private let onRefresh      : () -> Void
 
     private var assistantMessageID: UUID?
@@ -17,16 +18,19 @@ final class ACPTurnAdapter {
     private var thoughtLogged     = false
     private var hasFinished       = false
     private var seenToolCallIDs   = Set<String>()
+    private var startedTools      = Set<String>()
 
     init(
         store         : any ConversationWriting,
         conversationID: UUID,
         assistantID   : UUID = UUID(),
+        onToolStarted : @escaping () -> Void = {},
         onRefresh     : @escaping () -> Void
     ) {
         self.store          = store
         self.conversationID = conversationID
         self.assistantID    = assistantID
+        self.onToolStarted  = onToolStarted
         self.onRefresh      = onRefresh
     }
 
@@ -56,6 +60,9 @@ final class ACPTurnAdapter {
             }
 
         case .toolCall(_, let call), .toolCallUpdate(_, let call):
+            if startedTools.insert(call.toolCallID).inserted {
+                onToolStarted()
+            }
             let eventType: ConversationEventType = switch call.status {
             case .failed:    .toolFailed
             case .completed: .toolCompleted

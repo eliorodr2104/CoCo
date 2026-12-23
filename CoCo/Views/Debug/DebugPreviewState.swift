@@ -1,0 +1,118 @@
+#if DEBUG && os(macOS)
+import Foundation
+import Observation
+
+/// What the Debug menu puts on screen. It lives in memory and in Debug builds alone: the made-up drafts
+/// sit in a composer model of their own, which is never captured, sent or saved.
+@Observable
+@MainActor
+final class DebugPreviewState {
+
+    /// Shown from the first launch: a Debug build has rarely enough history of its own.
+    var showsSampleUsageDashboard = true
+
+    var isAnswering        = false
+    var isAskingPermission = false
+
+    /// Waves set off from the menu so far.
+    private(set) var waves = 0
+
+    /// Tools started from the menu so far.
+    private(set) var tools = 0
+
+    /// Reflections asked of the sidebar so far.
+    private(set) var sheens = 0
+
+    /// A row for the reflection to cross while the sidebar has none of its own.
+    private(set) var sampleThread: SidebarThread?
+
+    let composer = ComposerViewModel(recipient: "CoCo")
+
+    // Read from the sample itself, so closing a strip from its own button unticks the menu.
+
+    var showsQueue: Bool {
+        get { !composer.queue.isEmpty }
+        set {
+            composer.queue = newValue ? DebugSamples.queue : []
+        }
+    }
+
+    var showsSteer: Bool {
+        get { !composer.waitingSteered.isEmpty }
+        set {
+            composer.waitingSteered = newValue ? DebugSamples.steered : []
+        }
+    }
+
+    var showsQuote: Bool {
+        get { composer.draftQuote != nil }
+        set { composer.draftQuote = newValue ? DebugSamples.quote : nil }
+    }
+
+    var showsAttachments: Bool {
+        get { !composer.attachments.isEmpty }
+        set {
+            let samples = newValue ? DebugSamples.attachments() : []
+            for sample in samples {
+                composer.previews.keep(sample.preview, for: sample.attachment)
+            }
+            composer.attachments = samples.map(\.attachment)
+        }
+    }
+
+    /// Everything that can wait at once: a steered message, three queued ones and a quote.
+    var showsStackedQueue: Bool {
+        get { showsSteer && showsQueue && showsQuote }
+        set {
+            showsSteer = newValue
+            showsQueue = newValue
+            showsQuote = newValue
+        }
+    }
+
+    var hasStrips: Bool {
+        showsQueue || showsSteer || showsQuote
+    }
+
+    func clearStrips() {
+        showsStackedQueue = false
+    }
+
+    func sendWave() {
+        waves += 1
+    }
+
+    /// The run crosses the light beside Stop, so that is lit first.
+    func startTool() {
+        isAnswering = true
+        tools      += 1
+    }
+
+    /// The agent took the sample message in.
+    func acceptSteer() {
+        _ = composer.takeFirstSteered()
+    }
+
+    func flashSheen() {
+        sheens += 1
+    }
+
+    /// Crosses the first row in sight, of a chat that is not open when there is one. With no row in sight a
+    /// made-up one stands in for a few seconds, outside the projects the app saves.
+    func flashReply(in sidebar: SidebarViewModel) {
+        let threads = SidebarSection.sections(of: sidebar).filter(\.isExpanded).flatMap(\.project.threads)
+        if let thread = threads.first(where: { $0.id != sidebar.selectedThreadID }) ?? threads.first {
+            sidebar.flashReply(in: thread.id)
+            return
+        }
+        let sample   = DebugSamples.thread
+        sampleThread = sample
+        Task {
+            try? await Task.sleep(for: .seconds(0.3))
+            sidebar.flashReply(in: sample.id)
+            try? await Task.sleep(for: .seconds(3))
+            sampleThread = nil
+        }
+    }
+}
+#endif

@@ -10,6 +10,15 @@ extension ComposerBox {
         var connectors : AnyView?
         var model      : AnyView?
         var attachments: AnyView?
+        /// The browser open out of the box's top edge.
+        var panel      : ComposerPanel?
+        var rim        = ComposerRim()
+        /// Attached files are being read, and are not in `attachments` yet.
+        var isTakingIn = false
+        /// Steered messages the glass took in.
+        var steers     : [ComposerSteerIntake] = []
+        /// Takes files and images dropped anywhere on the box.
+        var onAttach   : (([AttachmentSource]) -> Void)?
 
         init(
             mode       : AnyView? = nil,

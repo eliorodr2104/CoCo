@@ -15,14 +15,13 @@ struct ConversationComposer: View {
     let onSend       : () -> Void
     let onStop       : () -> Void
     let onAttach     : ([AttachmentSource]) -> Void
-    var onSendQueued : () -> Void = {}
-    var onSendSteered: () -> Void = {}
+    var onSendNow    : (UUID) -> Void = { _ in }
     var onRevealQuote: (UUID) -> Void = { _ in }
     var onRelease    : (() -> Void)?
     var onSteer      : (() -> Void)?
     var onAddProvider: () -> Void = {}
 
-    /// Optional project/folder chooser state shown in the composer popup when a chat is empty.
+    /// Optional project/folder chooser state shown in the composer's panel when a chat is empty.
     var projects         : [SidebarProject] = []
     var selectedProjectID: UUID?
     var onSelectProject  : (UUID) -> Void = { _ in }
@@ -35,8 +34,30 @@ struct ConversationComposer: View {
     var scrollPill      : TranscriptController.ScrollPill?
     var onScrollToBottom: () -> Void = {}
 
+    #if DEBUG
+    @Environment(DebugPreviewState.self)
+    private var debugPreview: DebugPreviewState?
+    #endif
+
     @State
     private var fieldLink = ComposerField.Link()
+
+    @State
+    private var isFocused = false
+
+    @State
+    private var sends = 0
+
+    /// The list of waiting messages is open.
+    @State
+    private var showsOutgoing = false
+
+    /// How far that list has risen over its first row.
+    @State
+    private var outgoingRise: CGFloat = 0
+
+    @State
+    private var measuredHeight: CGFloat = 0
 
     private static let supportedTypes: [UTType] = [
         .image,
@@ -48,93 +69,97 @@ struct ConversationComposer: View {
     ]
 
     var body: some View {
-        composerBar
-            .sendsOnReturn(!sendsWithCommandReturn)
-            .queuesWhileAnswering(true)
-            .onEscape(escapeAction)
-            .focusRequest(viewModel.focusRequest)
-            .strip {
-                strips
-            }
-            .boxed(resolvedControls)
-            .composerScrollPill(
-                pill        : scrollPill,
-                isSuppressed: viewModel.isBrowsingModels || viewModel.isBrowsingProjects,
-                onTap       : onScrollToBottom
-            )
-            // Inside the popup's glass container, so the flying bubble's glass leaves the composer's.
-            .overlay(alignment: .topLeading) {
-                if let flight {
-                    SentBubbleFlightView(flight: flight)
+        // One container for the body, the scroll pill's drop and the flying bubble, so their glass blends.
+        ComposerGlassContainer {
+            composerBar
+                .sendsOnReturn(!sendsWithCommandReturn)
+                .queuesWhileAnswering(true)
+                .onEscape(escapeAction)
+                .focusRequest(viewModel.focusRequest)
+                .onFocus { isFocused = $0 }
+                .strip {
+                    strips
                 }
-            }
-            .composerPopup(
-                isPresented : $viewModel.isBrowsingProjects,
-                placement   : .centred(on: viewModel.projectButtonFrame),
-                width       : ComposerProjectPopover.width,
-                cornerRadius: ComposerProjectPopover.cornerRadius,
-                onClose     : {
-                    viewModel.requestFocus()
-                }
-            ) { availableSize in
-                ComposerProjectPopover(
-                    projects         : projects,
-                    selectedProjectID: selectedProjectID,
-                    maxWidth         : availableSize.width,
-                    maxHeight        : availableSize.height,
-                    onSelectProject  : onSelectProject,
-                    onChooseFolder   : onChooseFolder,
-                    onClose          : {
-                        viewModel.isBrowsingProjects = false
-                    }
+                .boxed(resolvedControls)
+                .composerScrollPill(
+                    pill        : scrollPill,
+                    isSuppressed: viewModel.openPanel != nil,
+                    onTap       : onScrollToBottom
                 )
-            }
-            .composerPopup(
-                isPresented : $viewModel.isBrowsingModels,
-                placement   : .centred(on: viewModel.modelButtonFrame),
-                width       : ComposerModelPopover.width,
-                cornerRadius: ComposerModelPopover.cornerRadius,
-                onClose     : {
-                    viewModel.requestFocus()
-                }
-            ) { availableSize in
-                ComposerModelPopover(
-                    sources      : viewModel.modelBrowserSources,
-                    maxWidth     : availableSize.width,
-                    maxHeight    : availableSize.height,
-                    choose       : { selection in
-                        viewModel.selectModel(selection)
-                    },
-                    openProviders: {
-                        viewModel.isBrowsingModels = false
-                        onAddProvider()
-                    },
-                    addProvider  : {
-                        viewModel.isBrowsingModels = false
-                        onAddProvider()
-                    },
-                    close        : {
-                        viewModel.isBrowsingModels = false
+                .overlay(alignment: .topLeading) {
+                    if let flight {
+                        SentBubbleFlightView(flight: flight)
                     }
-                )
+                }
+        }
+        .onChange(of: viewModel.openPanel) {
+            if viewModel.openPanel == nil {
+                viewModel.requestFocus()
+            } else {
+                showsOutgoing = false
             }
-            .animation(
-                ComposerBar.stripAnimation,
-                value: viewModel.attachments
-            )
-            .composerDock()
-            .onGeometryChange(for: CGFloat.self) { proxy in
-                proxy.size.height
-            } action: { height in
-                viewModel.height = height
-            }
-            .fileImporter(
-                isPresented            : $viewModel.isFileImporterVisible,
-                allowedContentTypes    : Self.supportedTypes,
-                allowsMultipleSelection: true
-            ) { result in
-                handleFileImport(result)
-            }
+        }
+        .animation(
+            ComposerBar.stripAnimation,
+            value: shownAttachments
+        )
+        .composerDock(isFocused: isFocused)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.height
+        } action: { height in
+            measuredHeight = height
+            reportHeight()
+        }
+        .fileImporter(
+            isPresented            : $viewModel.isFileImporterVisible,
+            allowedContentTypes    : Self.supportedTypes,
+            allowsMultipleSelection: true
+        ) { result in
+            handleFileImport(result)
+        }
+    }
+
+    /// The open list covers the chat for a moment, as a panel does, instead of pushing it up.
+    private func reportHeight() {
+        viewModel.height = measuredHeight - outgoingRise
+    }
+
+    /// Made-up drafts from the Debug menu, in a model of their own that nothing sends or saves.
+    private var samples: ComposerViewModel? {
+        #if DEBUG
+        debugPreview?.composer
+        #else
+        nil
+        #endif
+    }
+
+    /// The model whose `strip` shows: the real one, unless it has nothing there and the samples do.
+    private func model(where hasStrip: (ComposerViewModel) -> Bool) -> ComposerViewModel {
+        guard !hasStrip(viewModel), let samples, hasStrip(samples) else { return viewModel }
+
+        return samples
+    }
+
+    private var shownAttachments: [MessageAttachment] {
+        viewModel.attachments + (samples?.attachments ?? [])
+    }
+
+    private var rim: ComposerRim {
+        var rim = ComposerRim(
+            isLit   : viewModel.isAnswering,
+            isAsking: viewModel.isAwaitingPermission,
+            sends   : sends,
+            tools   : viewModel.toolsStarted
+        )
+        #if DEBUG
+        if let debugPreview {
+            rim.isLit    = rim.isLit || debugPreview.isAnswering
+            rim.isAsking = rim.isAsking || debugPreview.isAskingPermission
+            rim.sends   += debugPreview.waves
+            rim.tools   += debugPreview.tools
+        }
+        #endif
+        return rim
     }
 
     private var escapeAction: (() -> Void)? {
@@ -176,6 +201,7 @@ struct ConversationComposer: View {
         if let flight, !viewModel.isAnswering, let field = fieldLink.view {
             flight.lift(from: field)
         }
+        sends += 1
         onSend()
     }
 
@@ -196,14 +222,17 @@ struct ConversationComposer: View {
                 )
             )
         }
-        let hasAttachments = !viewModel.attachments.isEmpty || viewModel.attachmentNotice != nil
+        let hasAttachments = !shownAttachments.isEmpty || viewModel.attachmentNotice != nil
         if merged.attachments == nil, hasAttachments {
             merged.attachments = AnyView(
                 AttachmentStrip(
-                    attachments    : viewModel.attachments,
+                    attachments    : shownAttachments,
                     notice         : viewModel.attachmentNotice,
+                    preview        : { attachment in
+                        owner(of: attachment).previews[attachment]
+                    },
                     onRemove       : { attachment in
-                        viewModel.removeAttachment(attachment)
+                        owner(of: attachment).removeAttachment(attachment)
                     },
                     onDismissNotice: {
                         viewModel.dismissAttachmentNotice()
@@ -211,65 +240,138 @@ struct ConversationComposer: View {
                 )
             )
         }
+        merged.panel      = openPanel
+        merged.rim        = rim
+        merged.isTakingIn = viewModel.isTakingInFiles
+        merged.steers     = steers
+        merged.onAttach   = onAttach
         return merged
     }
 
+    private func owner(of attachment: MessageAttachment) -> ComposerViewModel {
+        model { $0.attachments.contains(attachment) }
+    }
+
+    /// The browser that is open, as content for the composer's own glass.
+    private var openPanel: ComposerPanel? {
+        guard let id = viewModel.openPanel else { return nil }
+
+        return ComposerPanel(
+            id         : id,
+            anchor     : id == .models ? viewModel.modelButtonFrame : viewModel.projectButtonFrame,
+            isOnControl: { point in
+                viewModel.modelButtonFrame.contains(point) || viewModel.projectButtonFrame.contains(point)
+            },
+            close      : closePanel,
+            content    : { available in
+                switch id {
+                    case .models:
+                        AnyView(modelBrowser(in: available))
+                    case .projects:
+                        AnyView(projectBrowser(in: available))
+                }
+            }
+        )
+    }
+
+    private func closePanel() {
+        viewModel.openPanel = nil
+    }
+
+    private func modelBrowser(in available: CGSize) -> some View {
+        ComposerModelPopover(
+            sources      : viewModel.modelBrowserSources,
+            maxWidth     : available.width,
+            maxHeight    : available.height,
+            choose       : { selection in
+                viewModel.selectModel(selection)
+            },
+            openProviders: {
+                closePanel()
+                onAddProvider()
+            },
+            addProvider  : {
+                closePanel()
+                onAddProvider()
+            },
+            close        : closePanel
+        )
+    }
+
+    private func projectBrowser(in available: CGSize) -> some View {
+        ComposerProjectPopover(
+            projects         : projects,
+            selectedProjectID: selectedProjectID,
+            maxWidth         : available.width,
+            maxHeight        : available.height,
+            onSelectProject  : onSelectProject,
+            onChooseFolder   : onChooseFolder,
+            onClose          : closePanel
+        )
+    }
+
+    private var steers: [ComposerSteerIntake] {
+        [viewModel, samples].compactMap { $0?.acceptedSteer }
+    }
+
+    /// Never more than two rows at rest: the next message to leave, and what the draft replies to.
     private var strips: some View {
-        VStack(spacing: 0) {
-            ComposerTabSlide(
-                value: viewModel.queue.isEmpty ? nil : viewModel.queue.map(\.stripExcerpt)
-            ) { items in
-                QueueStrip(
-                    items      : items,
-                    page       : viewModel.shownQueuedIndex,
-                    hidesText  : false,
-                    onTextFrame: { _ in },
-                    onPage     : { page in
-                        viewModel.selectQueuedPage(page)
+        let waiting = model { !$0.outgoing.isEmpty }
+        let quoted  = model { $0.draftQuote != nil }
+        let isReal  = waiting === viewModel
+
+        return VStack(spacing: 0) {
+            ComposerTabSlide(value: waiting.outgoing.isEmpty ? nil : waiting.outgoing) { messages in
+                OutgoingStrip(
+                    messages : messages,
+                    takenIDs : steers.map(\.message.id),
+                    isOpen   : $showsOutgoing,
+                    onSendNow: { id in
+                        isReal ? onSendNow(id) : sendSample(id, from: waiting)
                     },
-                    onSendNow  : onSendQueued,
-                    onDrop     : {
-                        viewModel.dropShownQueued()
+                    onDrop   : { id in
+                        waiting.dropOutgoing(id: id)
                     },
-                    onEdit     : {
-                        viewModel.editShownQueued()
+                    onEdit   : { id in
+                        isReal ? viewModel.editOutgoing(id: id) : waiting.dropOutgoing(id: id)
+                    },
+                    onMove   : { id, place in
+                        waiting.moveQueued(id: id, to: place)
                     }
                 )
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    max(proxy.size.height - ComposerTab.height, 0)
+                } action: { rise in
+                    outgoingRise = rise
+                    reportHeight()
+                }
             }
 
-            SteerStrip(
-                items    : viewModel.waitingSteered.map(\.stripExcerpt),
-                page     : viewModel.shownSteeredIndex,
-                onPage   : { page in
-                    viewModel.selectSteeredPage(page)
-                },
-                onSendNow: onSendSteered,
-                onDrop   : {
-                    viewModel.dropShownSteered()
-                },
-                onEdit   : {
-                    viewModel.editShownSteered()
-                }
-            )
-
-            ComposerTabSlide(value: viewModel.draftQuote) { quote in
+            ComposerTabSlide(value: quoted.draftQuote) { quote in
                 QuoteStrip(
-                    title      : quote.isFromPerson
+                    title   : quote.isFromPerson
                         ? "Reply"
                         : "Reply to \(viewModel.recipient)",
-                    text       : quote.excerpt,
-                    hidesText  : false,
-                    onTextFrame: { _ in },
-                    onRemove   : {
-                        viewModel.clearQuote()
+                    text    : quote.excerpt,
+                    onRemove: {
+                        quoted.clearQuote()
                     },
-                    onOpen     : {
+                    onOpen  : {
                         onRevealQuote(quote.messageID)
                     }
                 )
             }
         }
-        .modifier(ComposerTabStack())
+    }
+
+    /// A made-up message goes nowhere: it only leaves the list the way a real one does.
+    private func sendSample(
+        _ id        : UUID,
+        from samples: ComposerViewModel
+    ) {
+        if samples.takeSteered(id: id) == nil {
+            samples.dropOutgoing(id: id)
+        }
     }
 
     private func handleFileImport(_ result: Result<[URL], any Error>) {

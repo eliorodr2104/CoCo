@@ -69,7 +69,8 @@ struct ShellView: View {
             workspace       : workspace,
             acpRegistry     : resolvedServices.acpRegistry,
             permissionBridge: resolvedServices.permissionBridge,
-            permissionPolicy: resolvedServices.permissionPolicy
+            permissionPolicy: resolvedServices.permissionPolicy,
+            attachmentStore : resolvedServices.attachmentStore
         )
         conversation.transcript.usesExternalScrollPill = true
         conversation.workingDirectoryProvider = { [weak sidebar] id in
@@ -109,11 +110,17 @@ struct ShellView: View {
                 for: id
             )
         }
+        conversation.onAnswered = { [weak sidebar] id in
+            sidebar?.noteReply(in: id)
+        }
         conversation.onTurnFailed = { [weak sidebar] id in
             sidebar?.updateStatus(
                 .error,
                 for: id
             )
+        }
+        conversation.onTurnMeasured = { [weak resolvedServices] turn, measure in
+            resolvedServices?.recordTurn(turn, measure)
         }
         conversation.onPermissionChange = { [weak sidebar, weak conversation] id, request in
             if request != nil {
@@ -294,6 +301,9 @@ struct ShellView: View {
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .environment(\.stopShortcut, services.shortcut(for: .stopTurn).keyboardShortcut)
         .background { shortcutButtons }
+        #if DEBUG
+        .environment(services.debugPreview)
+        #endif
         .onChange(of: services.projectsAwaitingSidebar, initial: true) {
             adoptPendingProjects()
         }
@@ -399,9 +409,9 @@ struct ShellView: View {
                 )
             }
 
-            if isChatEmpty {
-                if services.showsUsageOnNewChat {
-                    NewChatUsageDashboardView(
+            ZStack {
+                if isChatEmpty {
+                    NewChatHomeView(
                         services   : services,
                         projectName: sidebar.draftProject?.name
                     )
@@ -409,15 +419,16 @@ struct ShellView: View {
                         .bottom,
                         conversation.composer.height + 24
                     )
-                } else {
-                    EmptyChatWelcomeView(projectName: sidebar.draftProject?.name)
-                        .padding(
-                            .bottom,
-                            conversation.composer.height + 24
+                    .transition(
+                        .asymmetric(
+                            insertion: .identity,
+                            removal  : .opacity
                         )
-                        .allowsHitTesting(false)
+                    )
                 }
             }
+            // A chat that starts lets go of it at once.
+            .animation(.easeOut(duration: 0.16), value: isChatEmpty)
 
             ConversationComposer(
                 viewModel             : conversation.composer,
@@ -432,11 +443,8 @@ struct ShellView: View {
                 onAttach              : { sources in
                     conversation.attach(sources)
                 },
-                onSendQueued          : {
-                    conversation.sendQueuedNow()
-                },
-                onSendSteered         : {
-                    conversation.sendSteeredNow()
+                onSendNow             : { itemID in
+                    conversation.sendNow(itemID)
                 },
                 onRevealQuote         : { messageID in
                     conversation.revealQuote(messageID)
@@ -617,7 +625,7 @@ struct ShellView: View {
                 )
                 sidebar.restore(from: snapshot)
                 conversation.restoreSessionBindings(snapshot.sessionBindings)
-                if let activeID = sidebar.selectedThreadID {
+                if let activeID = sidebar.selectedThreadID ?? snapshot.unsentThreadID {
                     conversation.restoreInitialConversation(
                         activeID,
                         drafts: snapshot.typedDrafts
@@ -654,6 +662,7 @@ struct ShellView: View {
                     sessionBindings : bindings,
                     selectedThreadID: sidebarParts.selectedThreadID,
                     draftProjectID  : sidebarParts.draftProjectID,
+                    newThreadID     : sidebarParts.selectedThreadID == nil ? conversationRef.conversationID : nil,
                     drafts          : drafts
                 )
             }

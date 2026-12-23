@@ -1,0 +1,39 @@
+#if DEBUG && os(macOS)
+import SwiftUI
+
+/// The Debug menu: states that are hard to reach by hand, filled with made-up data.
+struct DebugCommands: Commands {
+
+    @Bindable
+    var state: DebugPreviewState
+
+    var body: some Commands {
+        CommandMenu("Debug") {
+            Toggle("Show Sample Usage Dashboard", isOn: $state.showsSampleUsageDashboard)
+
+            Divider()
+
+            Toggle("Show Sample Stacked Queue (5+)", isOn: $state.showsStackedQueue)
+            Toggle("Show Sample Queue Strip", isOn: $state.showsQueue)
+            Toggle("Show Sample Steer Strip", isOn: $state.showsSteer)
+            Toggle("Show Sample Quote Strip", isOn: $state.showsQuote)
+            Button("Clear Sample Strips", action: state.clearStrips)
+                .disabled(!state.hasStrips)
+
+            Divider()
+
+            Toggle("Show Sample Attachments", isOn: $state.showsAttachments)
+
+            Divider()
+
+            Toggle("Show Answering Light", isOn: $state.isAnswering)
+            Button("Pulse Tool Started", action: state.startTool)
+            Toggle("Show Permission Request Light", isOn: $state.isAskingPermission)
+            Button("Accept Steer (Dissolve)", action: state.acceptSteer)
+                .disabled(!state.showsSteer)
+            Button("Trigger Rim Wave", action: state.sendWave)
+            Button("Flash Sidebar Reply Sheen", action: state.flashSheen)
+        }
+    }
+}
+#endif

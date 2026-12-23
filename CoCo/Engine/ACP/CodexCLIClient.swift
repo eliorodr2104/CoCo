@@ -9,7 +9,12 @@ actor CodexCLIClient: ACPClientProtocol {
         let cwd      : String
         var threadID : String?
         var selection: ModelSelection?
+        /// The thread's running totals after its last completed turn.
+        var total    : TurnUsage?
     }
+
+    /// The stop reason of a turn that was ended on request.
+    private static let cancelled = "cancelled"
 
     let provider: ModelProvider
     let updates : AsyncStream<ACPSessionUpdate>
@@ -17,18 +22,24 @@ actor CodexCLIClient: ACPClientProtocol {
     private let profile     : ACPAgentProfile
     private let updatesYield: AsyncStream<ACPSessionUpdate>.Continuation
     private let decoder     = JSONDecoder()
+    private let launch      : @Sendable (CLICommand) throws(ACPError) -> any CLIRunning
 
     private var state        : ACPConnectionState = .disconnected
     private var resolvedPath : String?
     private var sessions     : [String: SessionConfig] = [:]
-    private var activeProcess: Process?
+    private var runs         = CLIRuns()
+    private var usage        : [String: TurnUsage] = [:]
 
     init(
         profile: ACPAgentProfile = ACPAgentProfile.defaultProfiles[.codex]
-            ?? ACPAgentProfile(provider: .codex, bridge: .codexCLI, executable: "codex")
+            ?? ACPAgentProfile(provider: .codex, bridge: .codexCLI, executable: "codex"),
+        launch : @escaping @Sendable (CLICommand) throws(ACPError) -> any CLIRunning = { command throws(ACPError) in
+            try CLIProcess(command)
+        }
     ) {
         self.provider = profile.provider
         self.profile  = profile
+        self.launch   = launch
 
         var captured: AsyncStream<ACPSessionUpdate>.Continuation?
         self.updates = AsyncStream<ACPSessionUpdate> { continuation in
@@ -61,7 +72,8 @@ actor CodexCLIClient: ACPClientProtocol {
                     loadSession    : false,
                     resumeSession  : true,
                     forkSession    : false,
-                    imageInput     : false,
+                    imageInput     : true,
+                    embeddedText   : true,
                     supportsMCPHTTP: false,
                     supportsMCPSSE : false
                 )
@@ -70,11 +82,15 @@ actor CodexCLIClient: ACPClientProtocol {
     }
 
     func disconnect() async {
-        activeProcess?.terminate()
-        activeProcess = nil
+        let running = runs.all
+        runs = CLIRuns()
         sessions.removeAll()
+        usage.removeAll()
         setState(.disconnected)
         updatesYield.finish()
+        for tool in running {
+            await tool.stop()
+        }
     }
 
     func newSession(
@@ -100,6 +116,10 @@ actor CodexCLIClient: ACPClientProtocol {
         sessions[sessionID]?.threadID
     }
 
+    func lastTurnUsage(for sessionID: String) async -> TurnUsage? {
+        usage[sessionID]
+    }
+
     func configureSession(
         sessionID: String,
         selection: ModelSelection
@@ -119,106 +139,69 @@ actor CodexCLIClient: ACPClientProtocol {
         blocks   : [ACPContentBlock]
     ) async throws(ACPError) -> String {
         guard let executablePath = resolvedPath,
-              var config = sessions[sessionID] else {
+              let config = sessions[sessionID] else {
             throw .processNotRunning
         }
 
-        let promptText = blocks.compactMap { block -> String? in
-            switch block {
-            case .text(let text):                 text
-            case .resourceLink(_, let name, _):   "[\(name)]"
-            case .image:                          nil
+        guard !blocks.isEmpty else {
+            throw .notReady("Write a message or attach a file first.")
+        }
+        let words    = blocks.compactMap(\.plainText).joined(separator: "\n\n")
+        let pictures = try Self.writePictures(in: blocks)
+        defer {
+            for picture in pictures {
+                try? FileManager.default.removeItem(at: picture)
             }
         }
-        .joined(separator: "\n")
-
-        guard !promptText.isEmpty else {
-            throw .invalidResponse("Prompt contains no text content.")
-        }
+        // With files the prompt can be longer than an argument may be, so it is read from standard input.
+        let hasFiles   = blocks.contains { if case .text = $0 { false } else { true } }
+        let prompt     = hasFiles ? "-" : words
+        let input      = hasFiles ? Data((words.isEmpty ? "See the attached files." : words).utf8) : nil
+        // `--image` takes any number of values: another option has to follow it, not the prompt.
+        let imageFlags = pictures.flatMap { ["--image", $0.path] }
 
         var args = profile.arguments
-        let modelArgs: [String]
+        var options: [String] = []
         if let modelID = config.selection?.model.trimmingCharacters(in: .whitespacesAndNewlines),
            !modelID.isEmpty {
-            modelArgs = ["-m", modelID]
-        } else {
-            modelArgs = []
+            options += ["-m", modelID]
+        }
+        if let effort = config.selection?.acceptedEffort {
+            options += ["-c", "model_reasoning_effort=\"\(effort.rawValue)\""]
         }
         if let threadID = config.threadID {
-            args += ["exec", "resume", "--json", "--skip-git-repo-check"] + modelArgs + [threadID, promptText]
+            args += ["exec", "resume"] + imageFlags + ["--json", "--skip-git-repo-check"] + options + [threadID, prompt]
         } else {
-            args += ["exec", "--json", "--skip-git-repo-check", "-C", config.cwd] + modelArgs + [promptText]
+            args += ["exec"] + imageFlags + ["--json", "--skip-git-repo-check", "-C", config.cwd] + options + [prompt]
         }
 
-        let proc   = Process()
-        let stdout = Pipe()
-        let stderr = Pipe()
+        // A stopped turn of this session may still be ending.
+        await runs.current(for: sessionID)?.stop()
+        guard !Task.isCancelled else { return Self.cancelled }
 
-        proc.executableURL       = URL(fileURLWithPath: executablePath)
-        proc.arguments           = args
-        proc.currentDirectoryURL = URL(fileURLWithPath: config.cwd)
-        proc.environment         = StdioACPTransport.mergedEnvironment(with: profile.environment)
-        proc.standardOutput      = stdout
-        proc.standardError       = stderr
-
-        var buffer    = Data()
-        var threadID  = config.threadID
-        var failedMsg : String?
-
-        let outHandle = stdout.fileHandleForReading
-        let errHandle = stderr.fileHandleForReading
-
-        activeProcess = proc
-        defer {
-            outHandle.readabilityHandler = nil
-            errHandle.readabilityHandler = nil
-            activeProcess = nil
+        usage[sessionID] = nil
+        let tool = try launch(
+            CLICommand(
+                executable : executablePath,
+                arguments  : args,
+                directory  : config.cwd,
+                environment: StdioACPTransport.mergedEnvironment(with: profile.environment),
+                input      : input
+            )
+        )
+        let runID     = runs.begin(tool, for: sessionID)
+        var failure   : String?
+        for await line in tool.lines {
+            failure = parseLine(line, sessionID: sessionID) ?? failure
         }
+        let (status, diagnostics) = await tool.result()
+        guard !runs.end(runID, for: sessionID) else { return Self.cancelled }
 
-        do {
-            try proc.run()
-        } catch {
-            throw .transportFailed(error.localizedDescription)
+        if let failure {
+            throw .rpcError(code: ACPError.toolFailure, message: failure)
         }
-
-        while true {
-            let chunk = outHandle.availableData
-            if chunk.isEmpty { break }
-            buffer.append(chunk)
-            while let newline = buffer.firstIndex(of: 0x0A) {
-                let line = buffer.subdata(in: buffer.startIndex..<newline)
-                buffer.removeSubrange(buffer.startIndex...newline)
-                if let err = parseLine(
-                    line,
-                    sessionID: sessionID,
-                    threadID : &threadID
-                ) {
-                    failedMsg = err
-                }
-            }
-        }
-        if !buffer.isEmpty,
-           let err = parseLine(
-               buffer,
-               sessionID: sessionID,
-               threadID : &threadID
-           ) {
-            failedMsg = err
-        }
-
-        let stderrData = errHandle.readDataToEndOfFile()
-        proc.waitUntilExit()
-
-        config.threadID     = threadID
-        sessions[sessionID] = config
-
-        if let failedMsg {
-            throw .rpcError(code: -1, message: failedMsg)
-        }
-        if proc.terminationStatus != 0 {
-            let diag = String(data: stderrData, encoding: .utf8)?
-                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            throw .transportFailed(diag.isEmpty ? "codex exited with status \(proc.terminationStatus)" : diag)
+        if status != 0 {
+            throw .transportFailed(diagnostics.isEmpty ? "codex exited with status \(status)" : diagnostics)
         }
 
         updatesYield.yield(
@@ -230,9 +213,9 @@ actor CodexCLIClient: ACPClientProtocol {
         return "end_turn"
     }
 
+    /// Returns once the tool is gone, so nobody says it stopped while it still works.
     func cancel(sessionID: String) async throws(ACPError) {
-        activeProcess?.terminate()
-        activeProcess = nil
+        await runs.markStopped(sessionID)?.stop()
     }
 
     func respondToPermission(
@@ -240,12 +223,34 @@ actor CodexCLIClient: ACPClientProtocol {
         optionID : String?
     ) async throws(ACPError) {}
 
+    // MARK: - Prompt
+
+    /// Codex takes pictures as files. These are named here, as it would cut a name in two at a comma.
+    private static func writePictures(in blocks: [ACPContentBlock]) throws(ACPError) -> [URL] {
+        var files: [URL] = []
+        for case .image(let base64, let mimeType) in blocks {
+            guard let data = Data(base64Encoded: base64) else { continue }
+
+            let ext = AttachmentKind.allCases.first { $0.mediaType == mimeType }?.fileExtension ?? "png"
+            let url = FileManager.default.temporaryDirectory.appending(path: "coco-image-\(UUID().uuidString).\(ext)")
+            do {
+                try data.write(to: url)
+                files.append(url)
+            } catch {
+                for file in files {
+                    try? FileManager.default.removeItem(at: file)
+                }
+                throw .notReady("Could not prepare a picture for Codex: \(error.localizedDescription)")
+            }
+        }
+        return files
+    }
+
     // MARK: - Stream Parsing
 
     private func parseLine(
         _ data   : Data,
-        sessionID: String,
-        threadID : inout String?
+        sessionID: String
     ) -> String? {
         guard let json = try? decoder.decode(JSONValue.self, from: data),
               let type = json["type"]?.stringValue else {
@@ -255,7 +260,7 @@ actor CodexCLIClient: ACPClientProtocol {
         switch type {
         case "thread.started":
             if let id = json["thread_id"]?.stringValue, !id.isEmpty {
-                threadID = id
+                sessions[sessionID]?.threadID = id
             }
 
         case "item.started", "item.updated", "item.completed":
@@ -321,6 +326,11 @@ actor CodexCLIClient: ACPClientProtocol {
             default:
                 break
             }
+
+        case "turn.completed":
+            let total = TurnUsage(codexTotal: json["usage"])
+            usage[sessionID] = total.since(sessions[sessionID]?.total)
+            sessions[sessionID]?.total = total
 
         case "turn.failed":
             return json["error"]?["message"]?.stringValue ?? "Codex turn failed."

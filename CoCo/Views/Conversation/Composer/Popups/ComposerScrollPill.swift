@@ -2,8 +2,8 @@
 import SwiftUI
 
 /// ComposerScrollPill presents the transcript's scroll-to-end capsule inside the composer's
-/// `ComposerGlassContainer`, emerging from and sinking back into the composer glass using the
-/// same `ComposerDroplet` mechanics as composer popups.
+/// `ComposerGlassContainer`, emerging from and sinking back into the composer glass as a
+/// `ComposerDroplet`. It is the only thing that ever leaves the composer: panels stay part of it.
 struct ComposerScrollPill: ViewModifier {
 
     static var pillHeight: CGFloat { 32 }

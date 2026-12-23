@@ -2,11 +2,11 @@
 import SwiftUI
 
 /// ComposerProjectPopover lists existing projects and a folder chooser action inside a Liquid Glass
-/// composer popup so selecting a project never spawns `NSPopUpMenuWindow`.
+/// panel of the composer so selecting a project never spawns `NSPopUpMenuWindow`.
 struct ComposerProjectPopover: View {
 
     static let width       : CGFloat = 240
-    static let cornerRadius: CGFloat = CoCoRadii.popover
+    static let cornerRadius: CGFloat = ComposerBox.cornerRadius
 
     private static let inset: CGFloat = 6
 
@@ -23,22 +23,35 @@ struct ComposerProjectPopover: View {
     let onChooseFolder   : () -> Void
     let onClose          : () -> Void
 
+    /// The row the arrow keys are on: a project, or the folder chooser after the last one.
+    @State
+    private var highlighted: Int?
+
+    @FocusState
+    private var isFocused: Bool
+
     var body: some View {
         VStack(
             alignment: .leading,
             spacing  : 2
         ) {
             if !projects.isEmpty {
-                ScrollView(.vertical) {
-                    VStack(
-                        alignment: .leading,
-                        spacing  : 2
-                    ) {
-                        ForEach(projects) { project in
-                            projectRow(project)
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical) {
+                        VStack(
+                            alignment: .leading,
+                            spacing  : 2
+                        ) {
+                            ForEach(Array(projects.enumerated()), id: \.element.id) { index, project in
+                                projectRow(project, isHighlighted: highlighted == index)
+                                    .id(index)
+                            }
                         }
+                        .padding(Self.inset)
                     }
-                    .padding(Self.inset)
+                    .onChange(of: highlighted) {
+                        proxy.scrollTo(highlighted)
+                    }
                 }
                 .frame(maxHeight: min(maxHeight - 52, 240))
                 .fixedSize(
@@ -55,8 +68,7 @@ struct ComposerProjectPopover: View {
             }
 
             Button {
-                onClose()
-                onChooseFolder()
+                chooseFolder()
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "folder.badge.plus")
@@ -91,7 +103,7 @@ struct ComposerProjectPopover: View {
                 .frame(maxWidth: .infinity)
                 .contentShape(Self.rowShape)
             }
-            .buttonStyle(ProjectPopoverRowStyle())
+            .buttonStyle(ProjectPopoverRowStyle(isHighlighted: highlighted == projects.count))
             .padding(Self.inset)
         }
         .frame(width: min(Self.width, max(maxWidth, 160)))
@@ -99,9 +111,61 @@ struct ComposerProjectPopover: View {
             horizontal: false,
             vertical  : true
         )
+        // Editing focus: the plain kind needs the system's keyboard navigation turned on.
+        .focusable(interactions: .edit)
+        .focusEffectDisabled()
+        .focused($isFocused)
+        .onKeyPress(keys: [.upArrow, .downArrow, .return]) { press in
+            handleKeyPress(press.key)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Projects")
+        .accessibilityAddTraits(.isModal)
+        .task {
+            isFocused = true
+        }
     }
 
-    private func projectRow(_ project: SidebarProject) -> some View {
+    private func handleKeyPress(_ key: KeyEquivalent) -> KeyPress.Result {
+        guard key == .return else {
+            highlighted = Self.row(
+                after  : highlighted ?? projects.firstIndex { $0.id == selectedProjectID },
+                step   : key == .downArrow ? 1 : -1,
+                through: projects.count
+            )
+            return .handled
+        }
+        guard let highlighted else { return .ignored }
+
+        if projects.indices.contains(highlighted) {
+            onSelectProject(projects[highlighted].id)
+            onClose()
+        } else {
+            chooseFolder()
+        }
+        return .handled
+    }
+
+    /// The row the arrow keys move to, going around at both ends. `last` is the folder chooser.
+    nonisolated static func row(
+        after current: Int?,
+        step         : Int,
+        through last : Int
+    ) -> Int {
+        guard let current else { return step > 0 ? 0 : last }
+
+        return (current + step + last + 1) % (last + 1)
+    }
+
+    private func chooseFolder() {
+        onClose()
+        onChooseFolder()
+    }
+
+    private func projectRow(
+        _ project    : SidebarProject,
+        isHighlighted: Bool
+    ) -> some View {
         let isSelected = project.id == selectedProjectID
 
         return Button {
@@ -154,11 +218,13 @@ struct ComposerProjectPopover: View {
             .frame(maxWidth: .infinity)
             .contentShape(Self.rowShape)
         }
-        .buttonStyle(ProjectPopoverRowStyle())
+        .buttonStyle(ProjectPopoverRowStyle(isHighlighted: isHighlighted))
     }
 }
 
 private struct ProjectPopoverRowStyle: ButtonStyle {
+
+    let isHighlighted: Bool
 
     @State
     private var isHovered: Bool = false
@@ -166,8 +232,8 @@ private struct ProjectPopoverRowStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background(
-                .primary.opacity(
-                    configuration.isPressed ? 0.14 : (isHovered ? 0.08 : 0)
+                .secondary.opacity(
+                    configuration.isPressed ? 0.32 : (isHovered || isHighlighted ? 0.22 : 0)
                 ),
                 in: ComposerProjectPopover.rowShape
             )

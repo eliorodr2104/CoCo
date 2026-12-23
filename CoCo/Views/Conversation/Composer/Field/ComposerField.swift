@@ -21,6 +21,7 @@ struct ComposerField: NSViewRepresentable {
     var maximumLines: Int = ComposerScrollView.maximumLines
     var link        : Link?
     var onAttach    : (([AttachmentSource]) -> Void)?
+    var onFocus     : ((Bool) -> Void)?
 
     @Environment(\.composerGhost)
     private var ghost
@@ -67,6 +68,7 @@ struct ComposerField: NSViewRepresentable {
         textView.onPopupKey      = popupKeyHandler
         textView.returnSends     = returnSends
         textView.onAttach        = onAttach
+        textView.onFocus         = onFocus
         textView.setAccessibilityLabel(placeholder)
 
         if focusRequest != coordinator.focusRequest {

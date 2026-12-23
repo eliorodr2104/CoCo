@@ -92,9 +92,7 @@ struct OnboardingThemePreview: View {
         ) {
             Text("Message CoCo")
                 .font(.system(size: ComposerScrollView.pointSize))
-                // What the text view's placeholder comes out as on glass, in light and in dark:
-                // unlike a SwiftUI text, it takes no tint from the surface.
-                .foregroundStyle(Color(white: 0.5))
+                .foregroundStyle(Color(ComposerBox.quietLabel))
                 // The text view's own inset, inside the box's padding.
                 .padding(.vertical, 4)
                 .padding(.horizontal, ComposerBox.fieldInset)
@@ -156,7 +154,7 @@ struct OnboardingThemePreview: View {
 
             if showsEffort {
                 Text("Medium")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color(ComposerBox.quietLabel))
             }
         }
         .lineLimit(1)

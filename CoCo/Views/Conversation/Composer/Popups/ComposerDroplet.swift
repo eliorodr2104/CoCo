@@ -1,14 +1,14 @@
 #if os(macOS)
 import SwiftUI
 
-/// ComposerDroplet renders a composer popup on Liquid Glass and, until it opens, shrinks it into
+/// ComposerDroplet renders the scroll pill on Liquid Glass and, until it opens, shrinks it into
 /// a drop that pulls out of the composer using the enclosing `GlassEffectContainer`'s native
 /// blending.
 ///
 /// `rise` runs from 0, a drop hidden inside the composer glass, to 1, a circle floating
-/// `detachLift` above the popup's bottom edge. As the drop crosses the container's native blend
+/// `detachLift` above the pill's bottom edge. As the drop crosses the container's native blend
 /// distance it stretches slightly and recoils as it separates, with no auxiliary neck shape.
-/// `isOpen` then spreads the circle into the popup box. The content keeps its final layout the
+/// `isOpen` then spreads the circle into the pill. The content keeps its final layout the
 /// whole time and only its glass outline, a `ComposerDropletShape`, changes, so the content never
 /// slides as it fades in or out.
 struct ComposerDroplet: ViewModifier, Animatable {
@@ -16,7 +16,7 @@ struct ComposerDroplet: ViewModifier, Animatable {
     /// Diameter of the round drop.
     static var dropSide: CGFloat { 44 }
 
-    /// Height above the popup's bottom edge where the drop floats once detached.
+    /// Height above the pill's bottom edge where the drop floats once detached.
     static var detachLift: CGFloat { 28 }
 
     /// Distance over which the drop gently stretches while leaving the native glass blend zone.
@@ -37,7 +37,7 @@ struct ComposerDroplet: ViewModifier, Animatable {
 
     let isOpen      : Bool
     let cornerRadius: CGFloat
-    /// Distance from the popup's bottom edge down to the top of the composer glass.
+    /// Distance from the pill's bottom edge down to the top of the composer glass.
     let gap         : CGFloat
     let sinkDepth   : CGFloat
     var dropSide    : CGFloat = ComposerDroplet.dropSide
@@ -78,7 +78,7 @@ struct ComposerDroplet: ViewModifier, Animatable {
                 tint: tint
             )
             // Every frame already places the drop from the animated `rise`. The default matched
-            // geometry transition would instead grow a reopened popup's glass out of the bottom
+            // geometry transition would instead grow a reopened pill's glass out of the bottom
             // edge of the nearby composer glass.
             .glassEffectTransition(.identity)
     }

@@ -12,6 +12,9 @@ final class SidebarViewModel {
     var searchQuery       : String = ""
     var draftProjectID    : UUID?
     var searchFocusRequest: Int = 0
+    /// Answers that arrived in each chat while another was on screen. For the light on their rows alone, so
+    /// it is never saved.
+    private(set) var replies: [UUID: Int] = [:]
     /// Hook invoked after mutations that should be written to durable storage (`COCO-011`).
     var onStateChanged    : (() -> Void)?
 
@@ -210,6 +213,17 @@ final class SidebarViewModel {
         onStateChanged?()
     }
 
+    /// An answer arrived in `threadID`. The chat on screen needs no sign of it.
+    func noteReply(in threadID: UUID) {
+        guard threadID != selectedThreadID else { return }
+
+        flashReply(in: threadID)
+    }
+
+    func flashReply(in threadID: UUID) {
+        replies[threadID, default: 0] += 1
+    }
+
     func recordMessage(
         in threadID: UUID,
         at date: Date = Date()
@@ -229,6 +243,8 @@ final class SidebarViewModel {
         if let selected = snapshot.selectedThreadID,
            projects.contains(where: { $0.threads.contains(where: { $0.id == selected }) }) {
             selectedThreadID = selected
+        } else if snapshot.unsentThreadID != nil {
+            selectedThreadID = nil
         } else {
             selectedThreadID = projects.first?.threads.first?.id
         }

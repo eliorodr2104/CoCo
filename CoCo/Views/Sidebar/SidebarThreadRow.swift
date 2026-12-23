@@ -8,6 +8,8 @@ struct SidebarThreadRow: View {
 
     let thread    : SidebarThread
     let isSelected: Bool
+    /// Answers that arrived while another chat was on screen.
+    var replies   : Int = 0
     let action    : () -> Void
 
     @Environment(\.cocoTheme)
@@ -62,6 +64,7 @@ struct SidebarThreadRow: View {
                     Self.shape.strokeBorder(Color.primary.opacity(0.08))
                 }
             }
+            .modifier(SidebarReplySheen(replies: replies))
             .contentShape(Self.shape)
             .contentShape(.focusEffect, Self.shape)
         }

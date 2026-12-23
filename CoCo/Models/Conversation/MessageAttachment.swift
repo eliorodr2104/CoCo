@@ -7,6 +7,8 @@ nonisolated struct MessageAttachment: Codable, Sendable, Hashable, Identifiable 
     let kind: AttachmentKind
     let byteCount: Int
     let file: String
+    /// Where the file is on this Mac. `nil` for a pasted image, whose bytes CoCo keeps (`AttachmentStore`).
+    let path: String?
 
     var id: String { file }
 
@@ -14,12 +16,14 @@ nonisolated struct MessageAttachment: Codable, Sendable, Hashable, Identifiable 
         name: String,
         kind: AttachmentKind,
         byteCount: Int,
-        file: String
+        file: String,
+        path: String? = nil
     ) {
         self.name = name
         self.kind = kind
         self.byteCount = byteCount
         self.file = file
+        self.path = path
     }
 
     var line: String { "📎 " + name }

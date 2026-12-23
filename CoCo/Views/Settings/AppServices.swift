@@ -17,7 +17,15 @@ final class AppServices {
     let preferencesStore : PreferencesStore
     let shortcutStore    : ShortcutBindingsStore
     let conversationStore: DurableConversationStore
+    let usageLedger      : UsageLedger
+    /// Turns read from other apps' sessions, kept apart so they can be told and removed on their own.
+    let importedUsage    : UsageLedger
+    let sessionReader    : LocalSessionReader
+    let attachmentStore  : AttachmentStore
     let appearanceTransition = AppearanceTransition()
+    #if DEBUG
+    let debugPreview = DebugPreviewState()
+    #endif
 
     var isOnboardingPresented: Bool = false
 
@@ -46,6 +54,21 @@ final class AppServices {
     var didRecoverPreferencesFromFile  : Bool = false
     var didRecoverConversationsFromFile: Bool = false
     var conversationPersistenceError   : String?
+
+    /// The newest plan limits each provider gave, for this launch only.
+    private(set) var planLimits: [ModelProvider: ProviderLimits] = [:]
+
+    /// What an empty chat shows of the usage history, `nil` when it is turned off or there is too little.
+    var usageDigest: UsageDigest?
+
+    /// Everything read at launch is in place.
+    private(set) var isRestored = false
+
+    /// The dashboard comes up from below once per launch.
+    @ObservationIgnored
+    var hasShownUsage = false
+
+    private let codexLimits = CodexLimitsReader()
 
     @ObservationIgnored
     private var conversationPersistTask: Task<Void, Never>?
@@ -76,7 +99,11 @@ final class AppServices {
         mcpStore        : MCPServerStore = MCPServerStore(),
         preferencesStore : PreferencesStore = PreferencesStore(),
         shortcutStore    : ShortcutBindingsStore = ShortcutBindingsStore(),
-        conversationStore: DurableConversationStore = DurableConversationStore()
+        conversationStore: DurableConversationStore = DurableConversationStore(),
+        usageLedger      : UsageLedger = UsageLedger(),
+        importedUsage    : UsageLedger = UsageLedger(fileURL: CoCoAppSupport.fileURL(named: "usage-imported.json")),
+        sessionReader    : LocalSessionReader = LocalSessionReader(),
+        attachmentStore  : AttachmentStore = AttachmentStore(folder: CoCoAppSupport.fileURL(named: "Attachments"))
     ) {
         let bridge = permissionBridge ?? ACPPermissionBridge()
         let registry = ACPProviderRegistry(
@@ -92,6 +119,10 @@ final class AppServices {
         self.preferencesStore  = preferencesStore
         self.shortcutStore     = shortcutStore
         self.conversationStore = conversationStore
+        self.usageLedger       = usageLedger
+        self.importedUsage     = importedUsage
+        self.sessionReader     = sessionReader
+        self.attachmentStore   = attachmentStore
 
         var initialAllowSafeReads = false
         let stateURL = CoCoAppSupport.fileURL(named: "onboarding-state.json")
@@ -120,6 +151,8 @@ final class AppServices {
             self.didRecoverPreferencesFromFile = malformed
             self.appPreferences = await preferencesStore.appPreferences()
             self.shortcuts = await shortcutStore.load()
+            await self.refreshUsageDigest()
+            self.isRestored = true
         }
     }
 
@@ -216,6 +249,9 @@ final class AppServices {
         Task {
             try? await preferencesStore.saveApp(preferences)
         }
+        Task {
+            await refreshUsageDigest()
+        }
     }
 
     func shortcut(for action: ShortcutAction) -> ShortcutBinding {
@@ -260,6 +296,33 @@ final class AppServices {
         }
     }
 
+    /// Counts a finished turn in the usage history and keeps the plan limits that came with it.
+    func recordTurn(_ turn: ConversationTurn, _ measure: TurnMeasure) {
+        if let limits = measure.usage?.limits {
+            planLimits[turn.provider] = limits
+        }
+        let requested = turn.model.flatMap { $0.isEmpty ? nil : $0 }
+        Task {
+            // A count that cannot be saved must not get in the way of the conversation.
+            try? await usageLedger.record(
+                provider: turn.provider,
+                model   : requested ?? measure.usage?.model,
+                seconds : measure.seconds,
+                failed  : measure.failed,
+                usage   : measure.usage
+            )
+            await refreshUsageDigest()
+        }
+    }
+
+    /// Reads Codex's plan limits for the empty chat; between two questions it repeats the last answer.
+    func refreshCodexLimits() async {
+        guard let profile = await acpRegistry.profile(for: .codex),
+              let limits = await codexLimits.limits(for: profile) else { return }
+
+        planLimits[.codex] = limits
+    }
+
     func repairMalformedPreferences() {
         devicePreferences = ConversationPreferences()
         projectOverrides = [:]
@@ -288,7 +351,10 @@ final class AppServices {
             permissionPolicy : ACPPermissionPolicy(storageURL: nil),
             preferencesStore : PreferencesStore(fileURL: nil),
             shortcutStore    : ShortcutBindingsStore(fileURL: nil),
-            conversationStore: DurableConversationStore(storageURL: nil)
+            conversationStore: DurableConversationStore(storageURL: nil),
+            usageLedger      : UsageLedger(fileURL: nil),
+            importedUsage    : UsageLedger(fileURL: nil),
+            attachmentStore  : AttachmentStore(folder: FileManager.default.temporaryDirectory.appending(path: "CoCo-Preview"))
         )
         services.knownProjects = [
             SidebarProject(name: "CoCo", folderURL: URL(fileURLWithPath: "/Users/developer/Projects/CoCo")),

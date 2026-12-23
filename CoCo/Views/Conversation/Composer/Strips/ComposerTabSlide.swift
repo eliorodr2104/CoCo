@@ -1,12 +1,12 @@
 #if os(macOS)
 import SwiftUI
 
-/// ComposerTabSlide keeps a composer subcard (`ComposerTab`) mounted while it slides up out from
-/// behind the composer box's top edge and slides back down behind it on dismissal.
+/// ComposerTabSlide keeps a strip (`ComposerTab`) mounted while the composer's shoulder rises to make
+/// room for it and while it sinks back on dismissal.
 ///
 /// SwiftUI drops a removed view's layout height immediately during `.transition` removal inside a
 /// `VStack`, so retaining the last displayed value until `progress` returns to `0` ensures both
-/// opening and closing animate smoothly in sync with the clip mask and tuck overlap.
+/// opening and closing animate smoothly in sync with the clip mask.
 struct ComposerTabSlide<Value: Equatable, Strip: View>: View {
 
     let value  : Value?
@@ -92,8 +92,8 @@ struct ComposerTabSlide<Value: Equatable, Strip: View>: View {
                     .opacity(opacity)
             }
             // Clip outside RevealLayout so the mask tracks the animated height rather than the
-            // subcard's full natural height, preventing bleed through the translucent glass box.
-            .clipShape(BottomClip(bottomExtension: ComposerTab.tuck * clamped))
+            // strip's full natural height, preventing bleed through the translucent glass box.
+            .clipped()
         }
     }
 
@@ -128,22 +128,6 @@ struct ComposerTabSlide<Value: Equatable, Strip: View>: View {
                 at      : CGPoint(x: bounds.minX, y: bounds.minY),
                 anchor  : .topLeading,
                 proposal: ProposedViewSize(natural)
-            )
-        }
-    }
-
-    private nonisolated struct BottomClip: Shape {
-
-        let bottomExtension: CGFloat
-
-        func path(in rect: CGRect) -> Path {
-            Path(
-                CGRect(
-                    x     : rect.minX,
-                    y     : rect.minY,
-                    width : rect.width,
-                    height: max(0, rect.height + bottomExtension)
-                )
             )
         }
     }

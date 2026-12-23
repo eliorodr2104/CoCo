@@ -44,6 +44,11 @@ nonisolated struct ModelSelection: Sendable, Hashable, Codable {
         }
     }
 
+    /// The effort to ask for, or `nil` when the provider does not take this one.
+    var acceptedEffort: ReasoningEffort? {
+        Self.supportedEfforts(provider: provider, model: model).contains(effort) ? effort : nil
+    }
+
     /// Returns this selection using the lowest effort supported by its model.
     func quickest() -> ModelSelection {
         var copy = self

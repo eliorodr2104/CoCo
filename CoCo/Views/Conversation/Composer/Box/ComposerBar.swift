@@ -36,6 +36,7 @@ struct ComposerBar: View {
     private var attachHandler  : (([AttachmentSource]) -> Void)?
     private var attachedCount  : Int = 0
     private var steerAction    : (() -> Void)?
+    private var focusAction    : ((Bool) -> Void)?
 
     var fileChooser: (() -> Void)?
     var boxControls: ComposerBox.Controls = ComposerBox.Controls()
@@ -101,7 +102,8 @@ struct ComposerBar: View {
             focusRequest: focusCount,
             maximumLines: Self.maximumLines,
             link        : fieldLink,
-            onAttach    : attachHandler
+            onAttach    : attachHandler,
+            onFocus     : focusAction
         )
     }
 
@@ -179,31 +181,18 @@ struct ComposerBar: View {
         return copy
     }
 
+    /// Tells when the field gains or loses keyboard focus.
+    func onFocus(_ action: @escaping (Bool) -> Void) -> ComposerBar {
+        var copy         = self
+        copy.focusAction = action
+        return copy
+    }
+
     /// Exposes the hosted `ComposerScrollView` to external layout readers.
     func fieldLink(_ link: ComposerField.Link?) -> ComposerBar {
         var copy       = self
         copy.fieldLink = link
         return copy
-    }
-}
-
-extension View {
-
-    /// Grounds the composer with a light translucent bottom fade so scrolling rows remain visible
-    /// and refract through the Liquid Glass box.
-    func composerDock() -> some View {
-        padding(
-            .horizontal,
-            8
-        )
-        .padding(
-            .top,
-            ConversationLayout.dockFadeHeight
-        )
-        .frame(maxWidth: .infinity)
-        .background {
-            ComposerDockFade()
-        }
     }
 }
 #endif

@@ -1,10 +1,10 @@
 #if os(macOS)
 import SwiftUI
 
-/// ComposerDropletShape outlines a composer popup's glass, from a drop at the bottom centre of
-/// the popup's rect to the full popup box.
+/// ComposerDropletShape outlines the scroll pill's glass, from a drop at the bottom centre of its
+/// rect to the full pill.
 ///
-/// The popup's content keeps its final layout throughout; only this outline grows and shrinks,
+/// The pill's content keeps its final layout throughout; only this outline grows and shrinks,
 /// so the content never slides while it fades in or out. At `openness` 0 the outline is a
 /// `dropWidth` by `dropHeight` drop whose bottom sits `dropLift` below the rect's bottom edge
 /// (negative is above); at 1 it is the rect with `cornerRadius` corners. Only `openness` is

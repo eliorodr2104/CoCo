@@ -12,8 +12,8 @@ struct ComposerModelPopover: View {
     private static let bandHeight: CGFloat = 56
     private static let scaffoldBleed: CGFloat = 24
 
-    /// Height of the shade over a list's bottom edge while more of it lies below.
-    private static let scrollShadeHeight: CGFloat = 36
+    /// Height over which a list's bottom edge fades while more of it lies below.
+    private static let scrollFadeHeight: CGFloat = 36
 
     /// Room left under the last provider and model once a list is scrolled to its end.
     private static let listBottomInset: CGFloat = 24
@@ -56,9 +56,6 @@ struct ComposerModelPopover: View {
 
     @State
     private var listHasMore: Bool = false
-
-    @Environment(\.cocoTheme)
-    private var theme
 
     @Environment(\.colorScheme)
     private var colorScheme
@@ -152,8 +149,8 @@ struct ComposerModelPopover: View {
             ) {
                 if isLoaded {
                     rail
-                        .overlay(alignment: .bottom) {
-                            scrollShade(isShown: railHasMore)
+                        .mask {
+                            scrollFade(isShown: railHasMore)
                         }
 
                     modelList
@@ -161,8 +158,8 @@ struct ComposerModelPopover: View {
                             [.leading, .trailing],
                             8
                         )
-                        .overlay(alignment: .bottom) {
-                            scrollShade(isShown: listHasMore)
+                        .mask {
+                            scrollFade(isShown: listHasMore)
                         }
                 } else if showsSkeleton {
                     skeleton
@@ -179,14 +176,22 @@ struct ComposerModelPopover: View {
             alignment: .top
         )
         .background {
-            // Bleeds past the top and sides so the scaffold still fills the glass when the
-            // droplet's spring overshoots the popover's resting size; the droplet clips it.
+            // Bleeds past the top and sides so the scaffold still fills the glass when the spring
+            // overshoots the panel's resting size; the composer's outline clips it.
             ComposerPopupFrame(
                 band       : Self.bandHeight + Self.scaffoldBleed,
                 rail       : Self.railWidth + Self.scaffoldBleed,
                 innerRadius: CoCoRadii.concentric(outer: Self.cornerRadius, padding: 8)
             )
             .fill(colorScheme == .dark ? Color.black.opacity(0.3) : Color.primary.opacity(0.045))
+            // The panel has no bottom edge: its glass runs on into the composer.
+            .mask {
+                VStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: Self.bandHeight)
+                }
+            }
             .padding(
                 [.top, .leading, .trailing],
                 -Self.scaffoldBleed
@@ -495,21 +500,21 @@ struct ComposerModelPopover: View {
         geometry.visibleRect.maxY < geometry.contentSize.height + geometry.contentInsets.bottom - 1
     }
 
-    /// The popup's own surface closing over a list's bottom edge that hints at the rows still below it.
-    private func scrollShade(isShown: Bool) -> some View {
-        LinearGradient(
-            colors    : [Color(theme.surfaceColorName).opacity(0), Color(theme.surfaceColorName)],
-            startPoint: .top,
-            endPoint  : .bottom
-        )
-        .frame(height: Self.scrollShadeHeight)
-        .opacity(isShown ? 1 : 0)
+    /// Lets a list's bottom edge fade into the glass, hinting at the rows still below it.
+    private func scrollFade(isShown: Bool) -> some View {
+        VStack(spacing: 0) {
+            Color.black
+            LinearGradient(
+                colors    : [.black, .black.opacity(isShown ? 0 : 1)],
+                startPoint: .top,
+                endPoint  : .bottom
+            )
+            .frame(height: Self.scrollFadeHeight)
+        }
         .animation(
             .easeOut(duration: 0.15),
             value: isShown
         )
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 
     private var providerTiles: some View {

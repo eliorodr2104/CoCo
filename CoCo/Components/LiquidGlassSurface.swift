@@ -27,35 +27,31 @@ struct LiquidGlassSurface<Surface: InsettableShape>: ViewModifier {
         self.isInteractive = isInteractive
     }
 
+    // One branch-free chain: swapping views here would rebuild the content, dropping its focus and
+    // state, each time the setting changes.
     func body(content: Content) -> some View {
-        if #available(macOS 26, *), !reducesTransparency {
-            let glass: Glass = tint.map { .regular.tint($0) } ?? .regular
-            content
-                .glassEffect(
-                    glass.interactive(isInteractive),
-                    in: shape
-                )
-        } else {
-            let baseStyle: AnyShapeStyle = if reducesTransparency {
-                AnyShapeStyle(Color(theme.surfaceColorName))
-            } else {
-                AnyShapeStyle(.regularMaterial)
+        let glass: Glass = tint.map { .regular.tint($0) } ?? .regular
+        content
+            // In front of the base: behind it, an opaque base would hide the tint.
+            .background {
+                if reducesTransparency, let tint {
+                    shape.fill(tint)
+                }
             }
-            content
-                // In front of the base: behind it, an opaque base would hide the tint.
-                .background {
-                    if let tint {
-                        shape.fill(tint)
-                    }
+            .background {
+                if reducesTransparency {
+                    shape.fill(Color(theme.surfaceColorName))
                 }
-                .background(
-                    baseStyle,
-                    in: shape
-                )
-                .overlay {
-                    shape.strokeBorder(Color.primary.opacity(reducesTransparency ? 0.22 : 0.1))
+            }
+            .glassEffect(
+                reducesTransparency ? .identity : glass.interactive(isInteractive),
+                in: shape
+            )
+            .overlay {
+                if reducesTransparency {
+                    shape.strokeBorder(Color.primary.opacity(0.22))
                 }
-        }
+            }
     }
 }
 

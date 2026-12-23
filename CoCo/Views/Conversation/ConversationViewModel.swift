@@ -25,11 +25,17 @@ final class ConversationViewModel {
     /// Called when a live response finishes so the sidebar can update the thread's status.
     var onTurnFinished: ((_ conversationID: UUID) -> Void)?
 
+    /// Called when a response came whole, and not when it was stopped.
+    var onAnswered: ((_ conversationID: UUID) -> Void)?
+
     /// Called when a live response fails so the sidebar can mark the thread as errored.
     var onTurnFailed: ((_ conversationID: UUID) -> Void)?
 
     /// Called when a live response starts running so the sidebar can show the working status.
     var onTurnStarted: ((_ conversationID: UUID) -> Void)?
+
+    /// Called once for every turn that reached its agent, however it ended.
+    var onTurnMeasured: ((ConversationTurn, TurnMeasure) -> Void)?
 
     /// Called when an ACP agent requests or resolves user approval for a tool call.
     var onPermissionChange: ((_ conversationID: UUID, _ request: ACPPermissionRequest?) -> Void)?
@@ -64,6 +70,7 @@ final class ConversationViewModel {
     private let acpRegistry     : ACPProviderRegistry
     private let permissionBridge: ACPPermissionBridge
     private let permissionPolicy: ACPPermissionPolicy
+    private let attachmentStore : AttachmentStore
 
     private struct LiveSessionRecord: Sendable {
         let provider            : ModelProvider
@@ -114,6 +121,9 @@ final class ConversationViewModel {
         acpRegistry     : ACPProviderRegistry? = nil,
         permissionBridge: ACPPermissionBridge? = nil,
         permissionPolicy: ACPPermissionPolicy = ACPPermissionPolicy(),
+        attachmentStore : AttachmentStore = AttachmentStore(
+            folder: FileManager.default.temporaryDirectory.appending(path: "CoCo-Attachments")
+        ),
         preferences     : ConversationPreferences = ConversationPreferences()
     ) {
         let resolvedBridge = permissionBridge ?? ACPPermissionBridge()
@@ -126,6 +136,7 @@ final class ConversationViewModel {
         self.acpRegistry      = resolvedRegistry
         self.permissionBridge = resolvedBridge
         self.permissionPolicy = permissionPolicy
+        self.attachmentStore  = attachmentStore
         self.preferences      = preferences
         self.composer         = ComposerViewModel(recipient: assistantName)
         self.transcript       = TranscriptController(
@@ -136,6 +147,12 @@ final class ConversationViewModel {
         composer.onDraftChanged = { [weak self] in
             guard let self else { return }
             self.onDraftsChanged?(self.snapshotDrafts())
+        }
+        composer.onAttachmentsChanged = { [weak self] in
+            self?.readMissingPreviews()
+        }
+        composer.onDiscard = { [weak self] attachments in
+            self?.forget(attachments)
         }
 
         resolvedBridge.onChange = { [weak self] request in
@@ -410,6 +427,7 @@ final class ConversationViewModel {
     /// Replaces stored per-thread drafts and applies the active thread's draft if present.
     func restoreDrafts(_ drafts: [UUID: ThreadDraft]) {
         draftsByConversation = drafts
+        forgetAttachments(notIn: drafts)
         if let active = drafts[conversationID] {
             composer.applyDraft(active)
         }
@@ -455,6 +473,7 @@ final class ConversationViewModel {
         loadTask?.cancel()
         hasSeededSample      = true
         draftsByConversation = drafts
+        forgetAttachments(notIn: drafts)
         conversationID       = nextID
         composer.isAnswering = false
         composer.applyDraft(drafts[nextID] ?? ThreadDraft())
@@ -528,7 +547,7 @@ final class ConversationViewModel {
     }
 
     /// Steers the current draft into the active turn's subcard so it dispatches ahead of queued
-    /// messages once the current response ends (or immediately via `sendSteeredNow()`).
+    /// messages once the current response ends (or immediately via `sendNow(_:)`).
     func steer() {
         guard composer.isAnswering else {
             sendOrQueue()
@@ -537,14 +556,14 @@ final class ConversationViewModel {
         _ = composer.steerCurrentDraft()
     }
 
-    /// Interrupts the current response and immediately dispatches the shown steered draft.
-    /// Leaves the item safely in the originating thread's steered queue if interrupted or switched.
-    func sendSteeredNow() {
-        guard let item = composer.shownSteeredItem() else { return }
+    /// Interrupts the current response and immediately dispatches a waiting message, steered or queued.
+    /// Leaves it safely where it is if interrupted or switched.
+    func sendNow(_ itemID: UUID) {
+        guard let message = composer.outgoing.first(where: { $0.id == itemID }) else { return }
 
         interruptAndStart(
-            item     : item,
-            isSteered: true
+            itemID   : itemID,
+            isSteered: message.isSteered
         )
     }
 
@@ -579,26 +598,17 @@ final class ConversationViewModel {
             guard !Task.isCancelled else { return }
 
             self.stopTask = nil
-            if self.conversationID == stoppedConversationID, self.activeTurn == nil {
+            guard self.activeTurn == nil else { return }
+
+            if self.conversationID == stoppedConversationID {
                 self.transcript.refresh()
             }
             self.onTurnFinished?(stoppedConversationID)
         }
     }
 
-    /// Interrupts the current response and immediately dispatches the shown queued draft.
-    /// Leaves the item safely in the originating thread's queue if interrupted or switched.
-    func sendQueuedNow() {
-        guard let item = composer.shownQueuedItem() else { return }
-
-        interruptAndStart(
-            item     : item,
-            isSteered: false
-        )
-    }
-
     private func interruptAndStart(
-        item     : QueuedDraft,
+        itemID   : UUID,
         isSteered: Bool
     ) {
         let stoppedConversationID = conversationID
@@ -612,7 +622,7 @@ final class ConversationViewModel {
 
         guard hadRunningTurn else {
             pendingReplacement = nil
-            guard let reserved = takePendingItem(id: item.id, isSteered: isSteered) else { return }
+            guard let reserved = takePendingItem(id: itemID, isSteered: isSteered) else { return }
 
             startTurn(
                 for      : reserved,
@@ -625,7 +635,7 @@ final class ConversationViewModel {
         pendingReplacement = PendingReplacement(
             id            : transitionID,
             conversationID: stoppedConversationID,
-            itemID        : item.id,
+            itemID        : itemID,
             isSteered     : isSteered
         )
 
@@ -652,7 +662,7 @@ final class ConversationViewModel {
             self.pendingReplacement = nil
             self.transcript.refresh()
 
-            guard let reserved = self.takePendingItem(id: item.id, isSteered: isSteered) else {
+            guard let reserved = self.takePendingItem(id: itemID, isSteered: isSteered) else {
                 self.composer.isAnswering = false
                 self.onTurnFinished?(stoppedConversationID)
                 return
@@ -669,7 +679,7 @@ final class ConversationViewModel {
         isSteered: Bool
     ) -> QueuedDraft? {
         if isSteered {
-            composer.removeSteered(id: id)
+            composer.takeSteered(id: id)
         } else {
             composer.removeQueued(id: id)
         }
@@ -688,6 +698,9 @@ final class ConversationViewModel {
             }
         }
         let wasActive = previousTurn != nil || replyTask != nil || composer.isAnswering
+        if let previousTurn {
+            reportUsage(of: previousTurn)
+        }
 
         replyTask?.cancel()
         replyTask    = nil
@@ -710,20 +723,100 @@ final class ConversationViewModel {
         guard !sources.isEmpty else { return }
 
         let targetConversationID = conversationID
+        let store                = attachmentStore
+        composer.beginTakingIn(sources.count)
         Task { [weak self] in
-            let resolved = await Task.detached(priority: .userInitiated) {
-                sources.map(Self.makeAttachment(from:))
-            }.value
+            let (files, failure) = await Self.takeIn(sources, store: store)
+            // Known by the time they appear, so a card does not change under the eye.
+            await self?.composer.previews.read(files)
             guard let self else { return }
 
+            let resolved = files.map(\.attachment)
+            self.composer.endTakingIn(sources.count)
             if self.conversationID == targetConversationID {
                 self.composer.addAttachments(resolved)
+                self.composer.attachmentNotice = failure ?? self.composer.attachmentNotice
             } else {
                 var stored = self.draftsByConversation[targetConversationID] ?? ThreadDraft()
                 stored.attachments.append(contentsOf: resolved)
                 self.draftsByConversation[targetConversationID] = stored
                 self.onDraftsChanged?(self.snapshotDrafts())
             }
+        }
+    }
+
+    /// Makes an attachment of each source and keeps the bytes of the pasted ones, which are nowhere else.
+    @concurrent
+    nonisolated private static func takeIn(
+        _ sources: [AttachmentSource],
+        store    : AttachmentStore
+    ) async -> (files: [(attachment: MessageAttachment, source: AttachmentSource)], failure: String?) {
+        var files  : [(attachment: MessageAttachment, source: AttachmentSource)] = []
+        var failure: String?
+        for source in sources.map(ComposerPasteboard.encoded) {
+            let attachment = makeAttachment(from: source)
+            if case .pasted(let data, let name) = source {
+                do {
+                    try store.save(data, for: attachment)
+                } catch {
+                    failure = "Could not attach \(name): \(error.localizedDescription)"
+                    continue
+                }
+            }
+            files.append((attachment, source))
+        }
+        return (files, failure)
+    }
+
+    /// What `outgoing` becomes for the agent behind `client`, telling the person about the files it is only
+    /// pointed to.
+    private func delivery(
+        of outgoing   : QueuedDraft,
+        through client: any ACPClientProtocol
+    ) async throws(AttachmentError) -> AttachmentDelivery {
+        var capabilities = ACPAgentCapabilities()
+        if case .ready(_, let advertised) = await client.connectionState() {
+            capabilities = advertised
+        }
+        let delivery = try await AttachmentDelivery.prepare(
+            text        : outgoing.text,
+            attachments : outgoing.attachments,
+            store       : attachmentStore,
+            capabilities: capabilities
+        )
+        if !delivery.links.isEmpty, !Task.isCancelled {
+            let names = delivery.links.formatted(.list(type: .and))
+            composer.attachmentNotice = "\(names): sent as a path, not as content. The agent has to open it by itself."
+        }
+        return delivery
+    }
+
+    /// Reads again the previews of a draft that comes from an earlier launch.
+    private func readMissingPreviews() {
+        let files = composer.attachments.map {
+            (attachment: $0, source: AttachmentSource.file(attachmentStore.url(of: $0)))
+        }
+        guard !files.isEmpty else { return }
+
+        Task { [previews = composer.previews] in
+            await previews.read(files)
+        }
+    }
+
+    private func forget(_ attachments: [MessageAttachment]) {
+        guard attachments.contains(where: { $0.path == nil }) else { return }
+
+        Task.detached(priority: .utility) { [attachmentStore] in
+            attachmentStore.remove(attachments)
+        }
+    }
+
+    private func forgetAttachments(notIn drafts: [UUID: ThreadDraft]) {
+        let kept = drafts.values.flatMap { draft in
+            draft.attachments + ((draft.queue ?? []) + (draft.waitingSteered ?? [])).flatMap(\.attachments)
+        }
+        Task.detached(priority: .utility) { [attachmentStore, now = Date.now] in
+            attachmentStore.prune(keeping: kept, olderThan: now)
         }
     }
 
@@ -749,8 +842,13 @@ final class ConversationViewModel {
         onTurnStarted?(activeConversationID)
 
         replyTask?.cancel()
+        // A turn sent right after Stop waits for the stopped one to be really over.
+        let stopping = stopTask
         replyTask = Task { [weak self] in
+            await stopping?.value
             guard let self else { return }
+            // The agent has what it was given, or the message failed: a pasted image is needed no more.
+            defer { self.forget(outgoing.attachments) }
 
             _ = await source.appendMessage(
                 in         : activeConversationID,
@@ -775,12 +873,12 @@ final class ConversationViewModel {
                 guard self.owns(turn) else { return }
 
                 guard let workspaceStatus else {
-                    throw ACPError.invalidResponse(
+                    throw ACPError.notReady(
                         "Choose a project folder before sending a message. CoCo will not run agents in your home folder automatically."
                     )
                 }
                 guard case .available(let workspaceURL) = workspaceStatus else {
-                    throw ACPError.invalidResponse(workspaceStatus.message)
+                    throw ACPError.notReady(workspaceStatus.message)
                 }
                 let resolvedCWD = workspaceURL.standardizedFileURL.path
 
@@ -881,6 +979,10 @@ final class ConversationViewModel {
                     store         : self.source,
                     conversationID: activeConversationID,
                     assistantID   : assistantID,
+                    onToolStarted : { [weak self] in
+                        guard let self, self.conversationID == activeConversationID else { return }
+                        self.composer.noteToolStarted()
+                    },
                     onRefresh     : { [weak self] in
                         guard let self, self.conversationID == activeConversationID else { return }
                         self.transcript.refresh()
@@ -893,10 +995,19 @@ final class ConversationViewModel {
                     return
                 }
 
-                let blocks = Self.promptBlocks(from: outgoing)
+                let delivery = try await self.delivery(of: outgoing, through: client)
+                guard self.owns(turn) else {
+                    self.adaptersByKey.removeValue(forKey: resolvedKey)
+                    return
+                }
+
+                turn.promptedAt = .now
+                turn.model      = requestedSelection.model
+                self.activeTurn = turn
+
                 _ = try await client.prompt(
                     sessionID: sessionID,
-                    blocks   : blocks
+                    blocks   : delivery.blocks
                 )
                 guard self.owns(turn) else {
                     self.adaptersByKey.removeValue(forKey: resolvedKey)
@@ -904,6 +1015,7 @@ final class ConversationViewModel {
                 }
 
                 await adapter.finishIfNeeded()
+                let usage = await client.lastTurnUsage(for: sessionID)
                 guard self.owns(turn) else {
                     self.adaptersByKey.removeValue(forKey: resolvedKey)
                     return
@@ -938,7 +1050,9 @@ final class ConversationViewModel {
                 self.activeClient         = nil
                 self.composer.isAnswering = false
                 self.replyTask            = nil
+                self.reportUsage(of: turn, usage: usage)
                 self.onTurnFinished?(activeConversationID)
+                self.onAnswered?(activeConversationID)
 
                 if let nextSteered {
                     self.startTurn(
@@ -960,6 +1074,10 @@ final class ConversationViewModel {
                     self.adaptersByKey.removeValue(forKey: adapterKey)
                 }
                 let profile = await self.acpRegistry.profile(for: provider)
+                var usage: TurnUsage?
+                if turn.promptedAt != nil, let client = self.activeClient, let sessionID = turn.sessionID {
+                    usage = await client.lastTurnUsage(for: sessionID)
+                }
                 guard self.owns(turn) else { return }
 
                 let (detail, suggestions) = Self.formatError(error, profile: profile)
@@ -978,6 +1096,7 @@ final class ConversationViewModel {
                 self.activeClient         = nil
                 self.composer.isAnswering = false
                 self.replyTask            = nil
+                self.reportUsage(of: turn, failed: true, usage: usage)
                 self.onTurnFailed?(activeConversationID)
             }
         }
@@ -1073,6 +1192,11 @@ final class ConversationViewModel {
                     return
                 }
 
+                // It may have been withdrawn while the rules were read.
+                if self.permissionBridge.pendingRequest?.requestID == request.requestID,
+                   self.conversationID == targetConversation {
+                    self.composer.isAwaitingPermission = true
+                }
                 self.onPermissionChange?(targetConversation, request)
                 _ = await self.source.appendInteraction(
                     interaction,
@@ -1086,6 +1210,7 @@ final class ConversationViewModel {
         } else {
             let targetConversation = permissionConversation ?? conversationID
             permissionConversation = nil
+            composer.isAwaitingPermission = false
             onPermissionChange?(targetConversation, nil)
         }
     }
@@ -1303,23 +1428,6 @@ final class ConversationViewModel {
         }
     }
 
-    private static func promptBlocks(from outgoing: QueuedDraft) -> [ACPContentBlock] {
-        var blocks: [ACPContentBlock] = []
-        if !outgoing.text.isEmpty {
-            blocks.append(.text(outgoing.text))
-        }
-        for attachment in outgoing.attachments {
-            blocks.append(
-                .resourceLink(
-                    uri     : "attachment://\(attachment.file)",
-                    name    : attachment.name,
-                    mimeType: nil
-                )
-            )
-        }
-        return blocks
-    }
-
     private static func formatError(
         _ error: any Error,
         profile: ACPAgentProfile?
@@ -1392,11 +1500,16 @@ final class ConversationViewModel {
             case .pasted(let data, _):
                 data.count
         }
+        var path: String?
+        if case .file(let url) = source {
+            path = url.path
+        }
         return MessageAttachment(
             name     : fileName,
             kind     : kind,
             byteCount: byteCount,
-            file     : "\(UUID().uuidString).\(kind.fileExtension)"
+            file     : "\(UUID().uuidString).\(kind.fileExtension)",
+            path     : path
         )
     }
 

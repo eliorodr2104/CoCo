@@ -254,6 +254,8 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
     var sessionBindings : [SessionBinding]
     var selectedThreadID: UUID?
     var draftProjectID  : UUID?
+    /// The chat being written when it has no thread yet: nothing else tells whose draft that is.
+    var newThreadID     : UUID?
     var drafts          : [String: ThreadDraft]
 
     init(
@@ -265,6 +267,7 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
         sessionBindings : [SessionBinding] = [],
         selectedThreadID: UUID? = nil,
         draftProjectID  : UUID? = nil,
+        newThreadID     : UUID? = nil,
         drafts          : [UUID: ThreadDraft] = [:]
     ) {
         self.schemaVersion    = schemaVersion
@@ -275,6 +278,7 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
         self.sessionBindings  = sessionBindings
         self.selectedThreadID = selectedThreadID
         self.draftProjectID   = draftProjectID
+        self.newThreadID      = newThreadID
         self.drafts           = Dictionary(
             uniqueKeysWithValues: drafts.map { ($0.key.uuidString, $0.value) }
         )
@@ -290,7 +294,13 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
         self.sessionBindings  = try container.decodeIfPresent([SessionBinding].self, forKey: .sessionBindings) ?? []
         self.selectedThreadID = try container.decodeIfPresent(UUID.self, forKey: .selectedThreadID)
         self.draftProjectID   = try container.decodeIfPresent(UUID.self, forKey: .draftProjectID)
+        self.newThreadID      = try container.decodeIfPresent(UUID.self, forKey: .newThreadID)
         self.drafts           = try container.decodeIfPresent([String: ThreadDraft].self, forKey: .drafts) ?? [:]
+    }
+
+    /// The new chat to go back to: only one with something written or attached is worth it.
+    var unsentThreadID: UUID? {
+        newThreadID.flatMap { drafts[$0.uuidString]?.hasContent == true ? $0 : nil }
     }
 
     var typedDrafts: [UUID: ThreadDraft] {

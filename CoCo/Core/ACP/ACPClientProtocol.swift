@@ -38,6 +38,9 @@ nonisolated protocol ACPClientProtocol: Sendable {
     /// Returns the durable remote session identifier associated with a local/runtime `sessionID`,
     /// or `nil` when the backend has not yet established a remote session.
     func remoteSessionID(for sessionID: String) async -> String?
+
+    /// What the agent reported about the session's last turn, or `nil` when it reported nothing.
+    func lastTurnUsage(for sessionID: String) async -> TurnUsage?
 }
 
 nonisolated extension ACPClientProtocol {
@@ -52,6 +55,10 @@ nonisolated extension ACPClientProtocol {
     ) async throws(ACPError) {}
 
     func remoteSessionID(for sessionID: String) async -> String? {
+        nil
+    }
+
+    func lastTurnUsage(for sessionID: String) async -> TurnUsage? {
         nil
     }
 }

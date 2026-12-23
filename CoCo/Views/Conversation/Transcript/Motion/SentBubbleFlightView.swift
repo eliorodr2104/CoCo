@@ -14,6 +14,9 @@ struct SentBubbleFlightView: View {
     @State
     private var origin: CGPoint = .zero
 
+    @Environment(\.accessibilityReduceTransparency)
+    private var reducesTransparency
+
     private var shape: RoundedRectangle {
         RoundedRectangle(
             cornerRadius: BubblePath.cornerRadius,
@@ -79,7 +82,7 @@ struct SentBubbleFlightView: View {
     /// away: removed glass would dissolve where it was dropped instead of travelling with the bubble.
     @ViewBuilder
     private func onGlass(_ view: some View) -> some View {
-        if #available(macOS 26, *), !MotionPreferences.reducesTransparency {
+        if #available(macOS 26, *), !reducesTransparency {
             view.glassEffect(
                 flight.showsGlass ? .regular : .identity,
                 in: shape

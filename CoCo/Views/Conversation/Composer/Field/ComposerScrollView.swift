@@ -52,10 +52,10 @@ final class ComposerScrollView: NSScrollView {
 
         let font                         = NSFont.systemFont(ofSize: Self.pointSize)
         textView.font                    = font
-        textView.textColor               = .labelColor
+        textView.textColor               = .textColor
         textView.typingAttributes        = [
             .font           : font,
-            .foregroundColor: NSColor.labelColor,
+            .foregroundColor: NSColor.textColor,
         ]
         textView.isRichText              = false
         textView.importsGraphics         = false

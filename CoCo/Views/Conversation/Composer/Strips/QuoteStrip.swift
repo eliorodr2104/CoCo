@@ -1,61 +1,39 @@
 #if os(macOS)
 import SwiftUI
 
-/// QuoteStrip displays the message being replied to above the composer box, with jump-to-message
-/// and remove actions.
+/// The message being replied to, on the row next to the field, with jump-to-message and remove actions.
 struct QuoteStrip: View {
 
-    let title      : String
-    let text       : String
-    let hidesText  : Bool
-    let onTextFrame: (CGRect) -> Void
-    let onRemove   : () -> Void
-    var onOpen     : (() -> Void)?
+    let title   : String
+    let text    : String
+    let onRemove: () -> Void
+    var onOpen  : (() -> Void)?
 
     var body: some View {
         HStack(spacing: 10) {
-            VStack(
-                alignment: .leading,
-                spacing  : 1
-            ) {
+            HStack(spacing: 7) {
+                Image(systemName: "quote.opening")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Color(ComposerBox.quietLabel))
+                    .frame(width: 14)
+
                 Text(title)
-                    .font(
-                        .system(
-                            size  : 12,
-                            weight: .medium
-                        )
-                    )
+                    .font(.system(size: 12, weight: .medium))
+                    .fixedSize()
 
                 Text(text)
-                    .font(QueueStrip.font)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .font(ComposerTab.font)
+                    .foregroundStyle(Color(ComposerBox.quietLabel))
                     .truncationMode(.tail)
-                    .opacity(hidesText ? 0 : 1)
-                    .onGeometryChange(for: CGRect.self) { proxy in
-                        proxy.frame(in: .named(BubbleFlight.space))
-                    } action: { frame in
-                        onTextFrame(frame)
-                    }
-                    .stripAction(
-                        onOpen,
-                        help: "Show the message you’re replying to."
-                    )
             }
-            .frame(
-                maxWidth : .infinity,
-                alignment: .leading
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .stripAction(
+                onOpen,
+                help: "Show the message you’re replying to."
             )
 
-            Button(
-                "Remove Quote",
-                systemImage: "xmark",
-                action     : onRemove
-            )
-            .labelStyle(.iconOnly)
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .help("Don’t reply to this message.")
+            ComposerTabCloseButton(title: "Remove Quote", help: "Don’t reply to this message.", action: onRemove)
         }
         .modifier(ComposerTab())
         .accessibilityElement(children: .contain)

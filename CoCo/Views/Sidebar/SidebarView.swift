@@ -17,6 +17,11 @@ struct SidebarView: View {
     @Environment(\.accessibilityReduceMotion)
     private var reducesMotion
 
+    #if DEBUG && os(macOS)
+    @Environment(DebugPreviewState.self)
+    private var debugPreview: DebugPreviewState?
+    #endif
+
     var body: some View {
         let sections = SidebarSection.sections(of: viewModel)
 
@@ -33,6 +38,16 @@ struct SidebarView: View {
                         rows(section)
                     }
                 }
+                #if DEBUG && os(macOS)
+                if let sample = debugPreview?.sampleThread {
+                    SidebarThreadRow(
+                        thread    : sample,
+                        isSelected: false,
+                        replies   : viewModel.replies[sample.id] ?? 0
+                    ) {}
+                    .transition(.opacity)
+                }
+                #endif
             }
             .padding(.horizontal, SidebarMetrics.margin)
             .padding(.bottom, SidebarMetrics.margin)
@@ -40,7 +55,7 @@ struct SidebarView: View {
         .scrollIndicators(departureMarks?.isCovering == true ? .hidden : .automatic)
         .scrollBounceBehavior(.basedOnSize)
         .overlay {
-            if sections.isEmpty {
+            if sections.isEmpty, !showsSampleThread {
                 if viewModel.isSearching {
                     noMatches
                 } else {
@@ -67,6 +82,19 @@ struct SidebarView: View {
         }
         // Over the system's own sidebar glass, so the column takes the theme and stays a material.
         .background(Color(theme.surfaceColorName).opacity(0.5).ignoresSafeArea())
+        #if DEBUG && os(macOS)
+        .onChange(of: debugPreview?.sheens) {
+            debugPreview?.flashReply(in: viewModel)
+        }
+        #endif
+    }
+
+    private var showsSampleThread: Bool {
+        #if DEBUG && os(macOS)
+        debugPreview?.sampleThread != nil
+        #else
+        false
+        #endif
     }
 
     private func header(_ section: SidebarSection) -> some View {
@@ -99,7 +127,8 @@ struct SidebarView: View {
         ForEach(section.project.threads) { thread in
             SidebarThreadRow(
                 thread    : thread,
-                isSelected: viewModel.selectedThreadID == thread.id
+                isSelected: viewModel.selectedThreadID == thread.id,
+                replies   : viewModel.replies[thread.id] ?? 0
             ) {
                 viewModel.selectThread(thread.id)
             }

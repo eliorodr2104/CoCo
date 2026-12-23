@@ -186,7 +186,7 @@ final class AttachmentThumbnails {
 
     /// Quick Look's thumbnail of the file at `url`, fitting `size` with its proportions kept; nil when it has none or
     /// when the task is cancelled, which cancels Quick Look's request too.
-    private nonisolated static func make(
+    nonisolated static func make(
         _ url: URL,
         size : CGSize
     ) async -> CGImage? {

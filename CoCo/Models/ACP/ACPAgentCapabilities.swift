@@ -7,6 +7,10 @@ nonisolated struct ACPAgentCapabilities: Sendable, Hashable, Codable {
     var resumeSession  : Bool
     var forkSession    : Bool
     var imageInput     : Bool
+    /// Takes the text of a file inside the prompt.
+    var embeddedText   : Bool
+    /// Takes a PDF inside the prompt. ACP has no way to say so, so there a PDF is always a link.
+    var pdfInput       : Bool
     var supportsMCPHTTP: Bool
     var supportsMCPSSE : Bool
 
@@ -15,6 +19,8 @@ nonisolated struct ACPAgentCapabilities: Sendable, Hashable, Codable {
         case resumeSession
         case forkSession
         case imageInput
+        case embeddedText
+        case pdfInput
         case supportsMCPHTTP
         case supportsMCPSSE
     }
@@ -24,6 +30,8 @@ nonisolated struct ACPAgentCapabilities: Sendable, Hashable, Codable {
         resumeSession  : Bool = false,
         forkSession    : Bool = false,
         imageInput     : Bool = false,
+        embeddedText   : Bool = false,
+        pdfInput       : Bool = false,
         supportsMCPHTTP: Bool = false,
         supportsMCPSSE : Bool = false
     ) {
@@ -31,6 +39,8 @@ nonisolated struct ACPAgentCapabilities: Sendable, Hashable, Codable {
         self.resumeSession   = resumeSession
         self.forkSession     = forkSession
         self.imageInput      = imageInput
+        self.embeddedText    = embeddedText
+        self.pdfInput        = pdfInput
         self.supportsMCPHTTP = supportsMCPHTTP
         self.supportsMCPSSE  = supportsMCPSSE
     }
@@ -41,6 +51,8 @@ nonisolated struct ACPAgentCapabilities: Sendable, Hashable, Codable {
         self.resumeSession   = try container.decodeIfPresent(Bool.self, forKey: .resumeSession) ?? false
         self.forkSession     = try container.decodeIfPresent(Bool.self, forKey: .forkSession) ?? false
         self.imageInput      = try container.decodeIfPresent(Bool.self, forKey: .imageInput) ?? false
+        self.embeddedText    = try container.decodeIfPresent(Bool.self, forKey: .embeddedText) ?? false
+        self.pdfInput        = try container.decodeIfPresent(Bool.self, forKey: .pdfInput) ?? false
         self.supportsMCPHTTP = try container.decodeIfPresent(Bool.self, forKey: .supportsMCPHTTP) ?? false
         self.supportsMCPSSE  = try container.decodeIfPresent(Bool.self, forKey: .supportsMCPSSE) ?? false
     }
@@ -54,6 +66,8 @@ nonisolated struct ACPAgentCapabilities: Sendable, Hashable, Codable {
         self.imageInput      = json?["imageInput"]?.boolValue
             ?? json?["promptCapabilities"]?["image"]?.boolValue
             ?? false
+        self.embeddedText    = json?["promptCapabilities"]?["embeddedContext"]?.boolValue ?? false
+        self.pdfInput        = false
         self.supportsMCPHTTP = json?["mcpCapabilities"]?["http"]?.boolValue ?? false
         self.supportsMCPSSE  = json?["mcpCapabilities"]?["sse"]?.boolValue ?? false
     }

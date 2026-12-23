@@ -1,33 +1,23 @@
 #if os(macOS)
 import SwiftUI
 
-/// One strip above the composer: its paddings and the hairline that parts it from what is below.
-/// `ComposerTabStack` draws the tab all strips share.
+/// One row in the shoulder above the composer's box: its height, its paddings and the hairline that parts
+/// it from what is below. The glass behind it is the box's own.
 struct ComposerTab: ViewModifier {
 
-    static let sideRoom: CGFloat = 12
-    static let tuck    : CGFloat = 2
-    /// How far in from the strip's own width the tab stands.
-    static let inset   : CGFloat = sideRoom + ComposerBox.stripInset
+    nonisolated static let height: CGFloat = 36
+    static let font: Font = .system(size: 12.5)
 
     func body(content: Content) -> some View {
         content
-            .padding(.horizontal, ComposerBox.stripInset)
-            .padding(.vertical, 9)
+            .padding(.horizontal, 14)
+            .frame(height: Self.height)
             .overlay(alignment: .bottom) {
                 Rectangle()
-                    .fill(Color.primary.opacity(0.07))
+                    .fill(Color.primary.opacity(0.09))
                     .frame(height: 1)
             }
-            .padding(.horizontal, Self.inset)
-            .background {
-                GeometryReader { proxy in
-                    Color.clear.preference(
-                        key  : NarrowStripHeight.self,
-                        value: proxy.size.height
-                    )
-                }
-            }
+            .padding(.horizontal, ComposerBodyShape.shoulderInset)
     }
 }
 

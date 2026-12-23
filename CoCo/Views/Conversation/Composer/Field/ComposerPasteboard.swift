@@ -8,7 +8,7 @@ enum ComposerPasteboard {
     static let attachableTypes: Set<NSPasteboard.PasteboardType> = Set([.fileURL] + imageTypes)
     static let pastedImageName: String = "Pasted Image.png"
 
-    /// Returns file URLs when present, otherwise a single pasted image encoded as PNG.
+    /// Returns file URLs when present, otherwise a single pasted image, which `encoded` makes a PNG.
     static func sources(in pasteboard: NSPasteboard) -> [AttachmentSource] {
         let objects = pasteboard.readObjects(
             forClasses: [NSURL.self],
@@ -23,15 +23,24 @@ enum ComposerPasteboard {
             return [.pasted(pngData, name: pastedImageName)]
         }
 
-        if let tiffData = pasteboard.data(forType: .tiff),
-           let pngData = NSBitmapImageRep(data: tiffData)?.representation(
-               using     : .png,
-               properties: [:]
-           ) {
-            return [.pasted(pngData, name: pastedImageName)]
+        // Encoding a whole screen takes long enough to feel, so it is left to `encoded`.
+        if let tiffData = pasteboard.data(forType: .tiff) {
+            return [.pasted(tiffData, name: pastedImageName)]
         }
 
         return []
+    }
+
+    /// `source` with a pasted TIFF turned into the PNG it is named after. Call it off the main thread.
+    nonisolated static func encoded(_ source: AttachmentSource) -> AttachmentSource {
+        guard case .pasted(let data, let name) = source,
+              AttachmentKind.sniffed(data) == nil,
+              let pngData = NSBitmapImageRep(data: data)?.representation(
+                  using     : .png,
+                  properties: [:]
+              ) else { return source }
+
+        return .pasted(pngData, name: name)
     }
 }
 #endif

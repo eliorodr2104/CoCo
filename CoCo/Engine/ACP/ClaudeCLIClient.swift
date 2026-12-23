@@ -12,25 +12,35 @@ actor ClaudeCLIClient: ACPClientProtocol {
         var selection : ModelSelection?
     }
 
+    /// The stop reason of a turn that was ended on request.
+    private static let cancelled = "cancelled"
+
     let provider: ModelProvider
     let updates : AsyncStream<ACPSessionUpdate>
 
     private let profile     : ACPAgentProfile
     private let updatesYield: AsyncStream<ACPSessionUpdate>.Continuation
     private let decoder     = JSONDecoder()
+    private let launch      : @Sendable (CLICommand) throws(ACPError) -> any CLIRunning
 
     private var state        : ACPConnectionState = .disconnected
     private var resolvedPath : String?
     private var sessions     : [String: SessionConfig] = [:]
-    private var activeProcess: Process?
+    private var runs         = CLIRuns()
     private var toolKinds    : [String: (title: String, kind: ACPToolCallUpdate.Kind)] = [:]
+    private var usage        : [String: TurnUsage] = [:]
+    private var limits       : ProviderLimits?
 
     init(
         profile: ACPAgentProfile = ACPAgentProfile.defaultProfiles[.claudeCode]
-            ?? ACPAgentProfile(provider: .claudeCode, bridge: .claudeCLI, executable: "claude")
+            ?? ACPAgentProfile(provider: .claudeCode, bridge: .claudeCLI, executable: "claude"),
+        launch : @escaping @Sendable (CLICommand) throws(ACPError) -> any CLIRunning = { command throws(ACPError) in
+            try CLIProcess(command)
+        }
     ) {
         self.provider = profile.provider
         self.profile  = profile
+        self.launch   = launch
 
         var captured: AsyncStream<ACPSessionUpdate>.Continuation?
         self.updates = AsyncStream<ACPSessionUpdate> { continuation in
@@ -63,7 +73,9 @@ actor ClaudeCLIClient: ACPClientProtocol {
                     loadSession    : false,
                     resumeSession  : true,
                     forkSession    : false,
-                    imageInput     : false,
+                    imageInput     : true,
+                    embeddedText   : true,
+                    pdfInput       : true,
                     supportsMCPHTTP: true,
                     supportsMCPSSE : true
                 )
@@ -72,12 +84,16 @@ actor ClaudeCLIClient: ACPClientProtocol {
     }
 
     func disconnect() async {
-        activeProcess?.terminate()
-        activeProcess = nil
+        let running = runs.all
+        runs = CLIRuns()
         sessions.removeAll()
         toolKinds.removeAll()
+        usage.removeAll()
         setState(.disconnected)
         updatesYield.finish()
+        for tool in running {
+            await tool.stop()
+        }
     }
 
     func newSession(
@@ -104,6 +120,10 @@ actor ClaudeCLIClient: ACPClientProtocol {
         sessions[sessionID]?.remoteID
     }
 
+    func lastTurnUsage(for sessionID: String) async -> TurnUsage? {
+        usage[sessionID]
+    }
+
     func configureSession(
         sessionID: String,
         selection: ModelSelection
@@ -123,22 +143,18 @@ actor ClaudeCLIClient: ACPClientProtocol {
         blocks   : [ACPContentBlock]
     ) async throws(ACPError) -> String {
         guard let executablePath = resolvedPath,
-              var config = sessions[sessionID] else {
+              let config = sessions[sessionID] else {
             throw .processNotRunning
         }
 
-        let promptText = blocks.compactMap { block -> String? in
-            switch block {
-            case .text(let text):                 text
-            case .resourceLink(_, let name, _):   "[\(name)]"
-            case .image:                          nil
-            }
+        guard !blocks.isEmpty else {
+            throw .notReady("Write a message or attach a file first.")
         }
-        .joined(separator: "\n")
-
-        guard !promptText.isEmpty else {
-            throw .invalidResponse("Prompt contains no text content.")
+        // Words alone go as an argument; files need the structured input.
+        let words = blocks.compactMap { block in
+            if case .text(let text) = block { text } else { nil }
         }
+        let hasFiles = words.count < blocks.count
 
         var args = profile.arguments + [
             "--print",
@@ -148,6 +164,9 @@ actor ClaudeCLIClient: ACPClientProtocol {
         if let modelID = config.selection?.model.trimmingCharacters(in: .whitespacesAndNewlines),
            !modelID.isEmpty {
             args += ["--model", modelID]
+        }
+        if let effort = config.selection?.acceptedEffort {
+            args += ["--effort", effort.rawValue]
         }
         if let remoteID = config.remoteID {
             args += ["--resume", remoteID]
@@ -162,80 +181,50 @@ actor ClaudeCLIClient: ACPClientProtocol {
         if let mcpConfigFile {
             args += ["--mcp-config", mcpConfigFile.path]
         }
-        args.append(promptText)
+        let readable = hasFiles ? Self.readRules(for: blocks) : []
+        if !readable.isEmpty {
+            args += ["--allowedTools"] + readable
+        }
+        if hasFiles {
+            args.append("--input-format=stream-json")
+        } else {
+            // `--mcp-config` takes any number of values and would take the prompt for one more.
+            args += ["--", words.joined(separator: "\n")]
+        }
+        let input = hasFiles ? try Self.message(with: blocks) : nil
 
-        let proc   = Process()
-        let stdout = Pipe()
-        let stderr = Pipe()
+        // A stopped turn of this session may still be ending.
+        await runs.current(for: sessionID)?.stop()
+        guard !Task.isCancelled else { return Self.cancelled }
 
-        proc.executableURL       = URL(fileURLWithPath: executablePath)
-        proc.arguments           = args
-        proc.currentDirectoryURL = URL(fileURLWithPath: config.cwd)
-        proc.environment         = StdioACPTransport.mergedEnvironment(with: profile.environment)
-        proc.standardOutput      = stdout
-        proc.standardError       = stderr
-
-        var buffer     = Data()
-        var stderrData = Data()
+        usage[sessionID] = nil
+        let tool = try launch(
+            CLICommand(
+                executable : executablePath,
+                arguments  : args,
+                directory  : config.cwd,
+                environment: StdioACPTransport.mergedEnvironment(with: profile.environment),
+                input      : input
+            )
+        )
+        let runID     = runs.begin(tool, for: sessionID)
+        var failure   : String?
         var stopReason = "end_turn"
-        var remoteID   = config.remoteID
-        var failedMsg  : String?
 
-        let outHandle = stdout.fileHandleForReading
-        let errHandle = stderr.fileHandleForReading
-
-        activeProcess = proc
-        defer {
-            outHandle.readabilityHandler = nil
-            errHandle.readabilityHandler = nil
-            activeProcess = nil
+        for await line in tool.lines {
+            failure = parseLine(line, sessionID: sessionID, stop: &stopReason) ?? failure
+        }
+        let (status, diagnostics) = await tool.result()
+        guard !runs.end(runID, for: sessionID) else { return Self.cancelled }
+        if let limits {
+            usage[sessionID, default: TurnUsage()].limits = limits
         }
 
-        do {
-            try proc.run()
-        } catch {
-            throw .transportFailed(error.localizedDescription)
+        if let failure {
+            throw .rpcError(code: ACPError.toolFailure, message: failure)
         }
-
-        while true {
-            let chunk = outHandle.availableData
-            if chunk.isEmpty { break }
-            buffer.append(chunk)
-            while let newline = buffer.firstIndex(of: 0x0A) {
-                let line = buffer.subdata(in: buffer.startIndex..<newline)
-                buffer.removeSubrange(buffer.startIndex...newline)
-                if let event = parseLine(
-                    line,
-                    sessionID: sessionID,
-                    remoteID : &remoteID,
-                    stop     : &stopReason
-                ) {
-                    failedMsg = event
-                }
-            }
-        }
-        if !buffer.isEmpty,
-           let event = parseLine(
-               buffer,
-               sessionID: sessionID,
-               remoteID : &remoteID,
-               stop     : &stopReason
-           ) {
-            failedMsg = event
-        }
-        stderrData = errHandle.readDataToEndOfFile()
-        proc.waitUntilExit()
-
-        config.remoteID     = remoteID
-        sessions[sessionID] = config
-
-        if let failedMsg {
-            throw .rpcError(code: -1, message: failedMsg)
-        }
-        if proc.terminationStatus != 0 {
-            let diag = String(data: stderrData, encoding: .utf8)?
-                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            throw .transportFailed(diag.isEmpty ? "claude exited with status \(proc.terminationStatus)" : diag)
+        if status != 0 {
+            throw .transportFailed(diagnostics.isEmpty ? "claude exited with status \(status)" : diagnostics)
         }
 
         updatesYield.yield(
@@ -247,9 +236,9 @@ actor ClaudeCLIClient: ACPClientProtocol {
         return stopReason
     }
 
+    /// Returns once the tool is gone, so nobody says it stopped while it still works.
     func cancel(sessionID: String) async throws(ACPError) {
-        activeProcess?.terminate()
-        activeProcess = nil
+        await runs.markStopped(sessionID)?.stop()
     }
 
     func respondToPermission(
@@ -257,12 +246,66 @@ actor ClaudeCLIClient: ACPClientProtocol {
         optionID : String?
     ) async throws(ACPError) {}
 
+    // MARK: - Prompt
+
+    /// One line of `--input-format=stream-json`: a user message in the shape of Anthropic's API.
+    private static func message(with blocks: [ACPContentBlock]) throws(ACPError) -> Data {
+        let content = blocks.compactMap { block -> JSONValue? in
+            switch block {
+            case .image(let data, let mimeType):
+                return .object([
+                    "type"  : .string("image"),
+                    "source": source(data, mimeType),
+                ])
+            case .resource(_, let name, let mimeType, .blob(let data)):
+                return .object([
+                    "type"  : .string("document"),
+                    "title" : .string(name),
+                    "source": source(data, mimeType),
+                ])
+            case .text, .resource, .resourceLink:
+                return block.plainText.map { .object(["type": .string("text"), "text": .string($0)]) }
+            }
+        }
+        let message: JSONValue = .object([
+            "type"   : .string("user"),
+            "message": .object([
+                "role"   : .string("user"),
+                "content": .array(content),
+            ]),
+        ])
+        do {
+            return try JSONEncoder().encode(message) + Data([0x0A])
+        } catch {
+            throw .encodingFailed(error.localizedDescription)
+        }
+    }
+
+    private static func source(_ data: String, _ mimeType: String) -> JSONValue {
+        .object([
+            "type"      : .string("base64"),
+            "media_type": .string(mimeType),
+            "data"      : .string(data),
+        ])
+    }
+
+    /// Lets Claude read the very files the person attached, and nothing beside them: outside the project it
+    /// would have to ask, and nobody can answer it here.
+    private static func readRules(for blocks: [ACPContentBlock]) -> [String] {
+        blocks.compactMap { block in
+            guard case .resourceLink(let uri, _, _) = block else { return nil }
+
+            // The rule is a pattern, as in `.gitignore`.
+            let path = ACPContentBlock.path(uri).replacing(#/[\\*?\[\]()!]/#) { "\\" + $0.output }
+            return "Read(/\(path)\(path.hasSuffix("/") ? "**" : ""))"
+        }
+    }
+
     // MARK: - Stream Parsing
 
     private func parseLine(
         _ data   : Data,
         sessionID: String,
-        remoteID : inout String?,
         stop     : inout String
     ) -> String? {
         guard let json = try? decoder.decode(JSONValue.self, from: data),
@@ -271,7 +314,7 @@ actor ClaudeCLIClient: ACPClientProtocol {
         }
 
         if let sid = json["session_id"]?.stringValue, !sid.isEmpty {
-            remoteID = sid
+            sessions[sessionID]?.remoteID = sid
         }
 
         switch type {
@@ -329,7 +372,11 @@ actor ClaudeCLIClient: ACPClientProtocol {
                 )
             }
 
+        case "rate_limit_event":
+            limits = ProviderLimits(claudeEvent: json) ?? limits
+
         case "result":
+            usage[sessionID] = TurnUsage(claudeResult: json)
             if let reason = json["stop_reason"]?.stringValue {
                 stop = reason
             }

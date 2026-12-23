@@ -61,8 +61,10 @@ struct GeneralSettingsView: View {
             } header: {
                 Text("New Chat")
             } footer: {
-                Text("Lists your agents and their status in an empty chat.")
+                Text("Shown once an agent is ready and there are \(UsageDigest.minimumTurns) turns over \(UsageDigest.minimumDays) days to look at.")
             }
+
+            UsageSettingsSection(services: services)
 
             Section("Onboarding") {
                 LabeledContent("Guided setup") {

@@ -15,14 +15,23 @@ final class ComposerViewModel {
 
     var draft                : String = ""
     var draftQuote           : MessageQuote?
-    var attachments          : [MessageAttachment] = []
+    var attachments          : [MessageAttachment] = [] {
+        didSet { onAttachmentsChanged?() }
+    }
     var attachmentNotice     : String?
+    #if os(macOS)
+    let previews = AttachmentPreviews()
+    #endif
     var queue                : [QueuedDraft] = []
-    var shownQueuedIndex     : Int = 0
     var waitingSteered       : [QueuedDraft] = []
-    var shownSteeredIndex    : Int = 0
     var canAnswer            : Bool = true
     var isAnswering          : Bool = false
+    /// The agent of this chat waits for a yes or a no.
+    var isAwaitingPermission : Bool = false
+    /// Tools started so far in the chats shown here.
+    private(set) var toolsStarted : Int = 0
+    /// The last steered message that joined the conversation, rather than being removed or edited.
+    private(set) var acceptedSteer: ComposerSteerIntake?
     var focusRequest         : Int = 0
     var height               : CGFloat = 104
     var isFileImporterVisible: Bool = false
@@ -50,9 +59,34 @@ final class ComposerViewModel {
     }
     var projectButtonFrame   : CGRect = .zero
 
+    /// The browser open above the composer. Setting nil closes whichever it is.
+    var openPanel: ComposerPanel.ID? {
+        get {
+            if isBrowsingModels { return .models }
+            return isBrowsingProjects ? .projects : nil
+        }
+        set {
+            isBrowsingModels   = newValue == .models
+            isBrowsingProjects = newValue == .projects
+        }
+    }
+
     /// Called when pending queues or editable drafts are mutated by user/dispatch actions.
     /// Never called during `applyDraft(_:)` restoration.
     var onDraftChanged: (() -> Void)?
+
+    /// Called whenever the draft shows other files, a restored draft's included.
+    var onAttachmentsChanged: (() -> Void)?
+
+    /// Called with files that left the composer without being sent.
+    var onDiscard: (([MessageAttachment]) -> Void)?
+
+    /// Files being read whose cards are not here yet.
+    private var filesOnTheirWay = 0
+
+    var isTakingInFiles: Bool {
+        filesOnTheirWay > 0
+    }
 
     init(
         recipient       : String,
@@ -140,8 +174,6 @@ final class ComposerViewModel {
         modelSelection     = saved.modelSelection ?? defaultModelSelection
         queue              = saved.queue ?? []
         waitingSteered     = saved.waitingSteered ?? []
-        shownQueuedIndex   = 0
-        shownSteeredIndex  = 0
         liveOptionsByProvider.removeAll()
         waitingProviders.removeAll()
         catalogueErrorByProvider.removeAll()
@@ -341,16 +373,10 @@ final class ComposerViewModel {
         return taken
     }
 
-    /// Returns the queued draft currently shown in the queue strip without removing it.
-    func shownQueuedItem() -> QueuedDraft? {
-        guard queue.indices.contains(shownQueuedIndex) else { return nil }
-        return queue[shownQueuedIndex]
-    }
-
-    /// Returns the steered draft currently shown in the steer strip without removing it.
-    func shownSteeredItem() -> QueuedDraft? {
-        guard waitingSteered.indices.contains(shownSteeredIndex) else { return nil }
-        return waitingSteered[shownSteeredIndex]
+    /// Everything waiting to leave, in the order it will: steered messages first.
+    var outgoing: [OutgoingMessage] {
+        waitingSteered.map { OutgoingMessage($0, isSteered: true) }
+            + queue.map { OutgoingMessage($0, isSteered: false) }
     }
 
     /// Appends the current draft to the pending queue and clears the editing fields.
@@ -359,60 +385,66 @@ final class ComposerViewModel {
         guard let queued = consumeEditableDraft() else { return nil }
 
         queue.append(queued)
-        clampQueuedIndex()
         onDraftChanged?()
         return queued
     }
 
     /// Removes and returns the oldest queued draft for automatic dispatch after a turn ends.
     func takeFirstQueued() -> QueuedDraft? {
-        guard let next = removeQueued(at: 0) else { return nil }
-
-        onDraftChanged?()
-        return next
-    }
-
-    /// Removes and returns the queued draft currently shown in the queue strip.
-    func takeShownQueued() -> QueuedDraft? {
-        guard let removed = removeQueued(at: shownQueuedIndex) else { return nil }
-
-        onDraftChanged?()
-        return removed
+        queue.first.flatMap { removeQueued(id: $0.id) }
     }
 
     /// Removes and returns the queued draft matching `id`, if still present.
     @discardableResult
     func removeQueued(id: UUID) -> QueuedDraft? {
-        guard let index = queue.firstIndex(where: { $0.id == id }),
-              let removed = removeQueued(at: index) else { return nil }
+        guard let index = queue.firstIndex(where: { $0.id == id }) else { return nil }
 
+        let removed = queue.remove(at: index)
         onDraftChanged?()
         return removed
     }
 
-    /// Moves the currently shown queued draft back into the editor and focuses the field.
-    func editShownQueued() {
-        guard let item = removeQueued(at: shownQueuedIndex) else { return }
+    /// Moves a queued draft to another place in the queue. Steered ones always go first.
+    func moveQueued(
+        id      : UUID,
+        to index: Int
+    ) {
+        guard queue.indices.contains(index),
+              let current = queue.firstIndex(where: { $0.id == id }), current != index else { return }
 
+        queue.insert(queue.remove(at: current), at: index)
+        onDraftChanged?()
+    }
+
+    /// Moves a waiting message back into the editor and focuses the field. What was being written is not
+    /// lost: it waits in its place.
+    func editOutgoing(id: UUID) {
+        let place = queue.firstIndex { $0.id == id } ?? 0
+        guard let item = withdraw(id) else { return }
+
+        if let current = consumeEditableDraft() {
+            queue.insert(current, at: place)
+        }
         draft       = item.text
-        draftQuote  = item.quote
+        draftQuote  = item.quote ?? draftQuote
         attachments = item.attachments
         requestFocus()
         onDraftChanged?()
     }
 
-    /// Discards the queued draft currently shown in the queue strip.
-    func dropShownQueued() {
-        guard removeQueued(at: shownQueuedIndex) != nil else { return }
+    /// Discards a waiting message.
+    func dropOutgoing(id: UUID) {
+        guard let dropped = withdraw(id) else { return }
 
+        onDiscard?(dropped.attachments)
         onDraftChanged?()
     }
 
-    /// Selects a valid page index inside the queue strip.
-    func selectQueuedPage(_ page: Int) {
-        guard queue.indices.contains(page) else { return }
-
-        shownQueuedIndex = page
+    private func withdraw(_ id: UUID) -> QueuedDraft? {
+        if let index = queue.firstIndex(where: { $0.id == id }) {
+            return queue.remove(at: index)
+        }
+        return waitingSteered.firstIndex { $0.id == id }.map { waitingSteered.remove(at: $0) }
     }
 
     /// Moves the current text-only draft into the steering strip so it runs ahead of queued drafts.
@@ -421,76 +453,29 @@ final class ComposerViewModel {
         guard canSteer, let steered = consumeEditableDraft() else { return nil }
 
         waitingSteered.append(steered)
-        shownSteeredIndex = max(0, waitingSteered.count - 1)
         onDraftChanged?()
         return steered
     }
 
     /// Removes and returns the oldest steered draft waiting to join next.
     func takeFirstSteered() -> QueuedDraft? {
-        guard let next = removeSteered(at: 0) else { return nil }
-
-        onDraftChanged?()
-        return next
+        waitingSteered.first.flatMap { takeSteered(id: $0.id) }
     }
 
-    /// Removes and returns the steered draft currently shown in the steer strip.
-    func takeShownSteered() -> QueuedDraft? {
-        guard let removed = removeSteered(at: shownSteeredIndex) else { return nil }
-
-        onDraftChanged?()
-        return removed
-    }
-
-    /// Removes and returns the steered draft matching `id`, if still present.
+    /// Removes and returns the steered draft matching `id` as it joins the conversation.
     @discardableResult
-    func removeSteered(id: UUID) -> QueuedDraft? {
-        guard let index = waitingSteered.firstIndex(where: { $0.id == id }),
-              let removed = removeSteered(at: index) else { return nil }
+    func takeSteered(id: UUID) -> QueuedDraft? {
+        guard let index = waitingSteered.firstIndex(where: { $0.id == id }) else { return nil }
 
+        let taken     = waitingSteered.remove(at: index)
+        acceptedSteer = ComposerSteerIntake(message: OutgoingMessage(taken, isSteered: true), row: index)
         onDraftChanged?()
-        return removed
+        return taken
     }
 
-    /// Moves the currently shown steered draft back into the editor and focuses the field.
-    func editShownSteered() {
-        guard let item = removeSteered(at: shownSteeredIndex) else { return }
-
-        draft       = item.text
-        draftQuote  = item.quote
-        attachments = item.attachments
-        requestFocus()
-        onDraftChanged?()
-    }
-
-    /// Discards the steered draft currently shown in the steer strip.
-    func dropShownSteered() {
-        guard removeSteered(at: shownSteeredIndex) != nil else { return }
-
-        onDraftChanged?()
-    }
-
-    /// Selects a valid page index inside the steer strip.
-    func selectSteeredPage(_ page: Int) {
-        guard waitingSteered.indices.contains(page) else { return }
-
-        shownSteeredIndex = page
-    }
-
-    private func removeQueued(at index: Int) -> QueuedDraft? {
-        guard queue.indices.contains(index) else { return nil }
-
-        let removed = queue.remove(at: index)
-        clampQueuedIndex()
-        return removed
-    }
-
-    private func removeSteered(at index: Int) -> QueuedDraft? {
-        guard waitingSteered.indices.contains(index) else { return nil }
-
-        let removed = waitingSteered.remove(at: index)
-        clampSteeredIndex()
-        return removed
+    /// The agent began using a tool.
+    func noteToolStarted() {
+        toolsStarted += 1
     }
 
     /// Stores the message being replied to and requests keyboard focus in the field.
@@ -509,37 +494,35 @@ final class ComposerViewModel {
         focusRequest += 1
     }
 
+    /// Files were let go on the composer and are being read.
+    func beginTakingIn(_ count: Int) {
+        filesOnTheirWay += count
+    }
+
+    /// They are read, whichever draft they went to. Call it together with `addAttachments`, so the composer
+    /// lets go of them as their cards appear.
+    func endTakingIn(_ count: Int) {
+        filesOnTheirWay = max(filesOnTheirWay - count, 0)
+    }
+
     /// Appends resolved attachments to the draft.
     func addAttachments(_ newAttachments: [MessageAttachment]) {
         guard !newAttachments.isEmpty else { return }
 
         attachments.append(contentsOf: newAttachments)
         attachmentNotice = nil
+        onDraftChanged?()
     }
 
     /// Removes one attachment from the draft.
     func removeAttachment(_ attachment: MessageAttachment) {
         attachments.removeAll { $0.id == attachment.id }
+        onDiscard?([attachment])
+        onDraftChanged?()
     }
 
     /// Clears the visible attachment warning notice.
     func dismissAttachmentNotice() {
         attachmentNotice = nil
-    }
-
-    private func clampQueuedIndex() {
-        if queue.isEmpty {
-            shownQueuedIndex = 0
-        } else if shownQueuedIndex >= queue.count {
-            shownQueuedIndex = queue.count - 1
-        }
-    }
-
-    private func clampSteeredIndex() {
-        if waitingSteered.isEmpty {
-            shownSteeredIndex = 0
-        } else if shownSteeredIndex >= waitingSteered.count {
-            shownSteeredIndex = waitingSteered.count - 1
-        }
     }
 }
