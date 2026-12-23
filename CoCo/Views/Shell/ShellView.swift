@@ -237,8 +237,9 @@ struct ShellView: View {
         NavigationSplitView {
             #if os(macOS)
             SidebarView(
-                viewModel: sidebar,
-                onNewChat: startNewThread
+                viewModel     : sidebar,
+                onNewChat     : startNewThread,
+                onDeleteThread: deleteThread
             )
             .toolbar(removing: .sidebarToggle)
             .navigationSplitViewColumnWidth(
@@ -645,6 +646,19 @@ struct ShellView: View {
         sidebar.beginNewThread()
         conversation.openConversation(newID)
         applyPreferredProvider()
+    }
+
+    /// Stops what the thread is doing and forgets it, on disk too. The one on screen gives way to a new chat first,
+    /// so its composer is not saved as a draft of it.
+    private func deleteThread(_ id: UUID) {
+        if sidebar.selectedThreadID == id {
+            startNewThread()
+        }
+        conversation.discardConversation(id)
+        sidebar.removeThread(id)
+        Task {
+            await conversationSource.removeConversation(id)
+        }
     }
 
     private func restoreConversations() async {

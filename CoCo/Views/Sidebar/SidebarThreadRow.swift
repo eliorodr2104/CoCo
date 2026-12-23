@@ -10,6 +10,8 @@ struct SidebarThreadRow: View {
     let isSelected: Bool
     /// Answers that arrived while another chat was on screen.
     var replies   : Int = 0
+    /// Asks to delete the thread; nil offers no such thing.
+    var onDelete  : (() -> Void)? = nil
     let action    : () -> Void
 
     @Environment(\.cocoTheme)
@@ -76,6 +78,15 @@ struct SidebarThreadRow: View {
         .accessibilityValue("\(thread.status.title), \(Self.timestamp(thread.lastMessageAt))")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction(.default, action)
+        .accessibilityActions { deleteButton }
+        .contextMenu { deleteButton }
+    }
+
+    @ViewBuilder
+    private var deleteButton: some View {
+        if let onDelete {
+            Button("Delete…", systemImage: "trash", role: .destructive, action: onDelete)
+        }
     }
 
     private var caption: Text {

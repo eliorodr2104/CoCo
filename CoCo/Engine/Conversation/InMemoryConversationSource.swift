@@ -5,6 +5,8 @@ actor InMemoryConversationSource: ConversationWindowSource, ConversationWriting 
 
     private var messagesByConversation: [UUID: [MessageSnapshot]] = [:]
     private var eventsByConversation: [UUID: [ConversationEvent]] = [:]
+    /// Deleted conversations: a turn that was stopped with one may still write its last event.
+    private var removed: Set<UUID> = []
     private var onMutation: (@Sendable () -> Void)?
 
     init(
@@ -22,7 +24,18 @@ actor InMemoryConversationSource: ConversationWindowSource, ConversationWriting 
     }
 
     func exportState() -> (messages: [UUID: [MessageSnapshot]], events: [UUID: [ConversationEvent]]) {
-        (messagesByConversation, eventsByConversation)
+        (
+            messagesByConversation.filter { !removed.contains($0.key) },
+            eventsByConversation.filter { !removed.contains($0.key) }
+        )
+    }
+
+    /// Forgets `conversation` for good; what is written to it later is never exported.
+    func removeConversation(_ conversation: UUID) {
+        removed.insert(conversation)
+        messagesByConversation[conversation] = nil
+        eventsByConversation[conversation]   = nil
+        onMutation?()
     }
 
     func restoreState(
@@ -57,6 +70,10 @@ actor InMemoryConversationSource: ConversationWindowSource, ConversationWriting 
             }
         }
         return nil
+    }
+
+    func messageAttachments() async -> [MessageAttachment] {
+        messagesByConversation.values.joined().flatMap(\.attachments)
     }
 
     func events(

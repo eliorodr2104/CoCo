@@ -12,6 +12,9 @@ nonisolated protocol ConversationWindowSource: Sendable {
 
     func message(_ id: UUID) async throws -> MessageSnapshot?
 
+    /// The files of every message, in every conversation.
+    func messageAttachments() async -> [MessageAttachment]
+
     func events(
         inConversation conversation: UUID,
         from start: Date,

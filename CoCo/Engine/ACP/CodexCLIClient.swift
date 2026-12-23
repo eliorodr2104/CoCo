@@ -169,10 +169,11 @@ actor CodexCLIClient: ACPClientProtocol {
         if let effort = config.selection?.acceptedEffort {
             options += ["-c", "model_reasoning_effort=\"\(effort.rawValue)\""]
         }
+        // After `--` a message that starts with `-`, or reads like `resume`, stays a message.
         if let threadID = config.threadID {
-            args += ["exec", "resume"] + imageFlags + ["--json", "--skip-git-repo-check"] + options + [threadID, prompt]
+            args += ["exec", "resume"] + imageFlags + ["--json", "--skip-git-repo-check"] + options + ["--", threadID, prompt]
         } else {
-            args += ["exec"] + imageFlags + ["--json", "--skip-git-repo-check", "-C", config.cwd] + options + [prompt]
+            args += ["exec"] + imageFlags + ["--json", "--skip-git-repo-check", "-C", config.cwd] + options + ["--", prompt]
         }
 
         // A stopped turn of this session may still be ending.

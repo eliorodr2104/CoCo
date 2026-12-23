@@ -219,6 +219,19 @@ final class SidebarViewModel {
         )
     }
 
+    /// Drops a deleted thread. The selected one leaves its project ready for a new chat.
+    func removeThread(_ threadID: UUID) {
+        guard let index = projects.firstIndex(where: { $0.threads.contains { $0.id == threadID } }) else { return }
+
+        projects[index].threads.removeAll { $0.id == threadID }
+        replies[threadID] = nil
+        if selectedThreadID == threadID {
+            selectedThreadID = nil
+            draftProjectID   = projects[index].id
+        }
+        onStateChanged?()
+    }
+
     func updateStatus(
         _ status: SidebarThreadStatus,
         for threadID: UUID

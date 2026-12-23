@@ -7,6 +7,11 @@ struct SidebarView: View {
     var viewModel: SidebarViewModel
 
     var onNewChat: (() -> Void)? = nil
+    /// Deletes a thread, once the person has confirmed it.
+    var onDeleteThread: ((UUID) -> Void)? = nil
+
+    @State
+    private var threadToDelete: SidebarThread?
 
     @Environment(\.cocoTheme)
     private var theme
@@ -80,6 +85,18 @@ struct SidebarView: View {
             .padding(.top, 8)
             .padding(.bottom, 14)
         }
+        .confirmationDialog(
+            "Delete “\(threadToDelete?.title ?? "")”?",
+            isPresented: Binding(get: { threadToDelete != nil }, set: { if !$0 { threadToDelete = nil } }),
+            presenting : threadToDelete
+        ) { thread in
+            Button("Delete", role: .destructive) {
+                onDeleteThread?(thread.id)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Its messages are removed from CoCo and can’t be recovered. If the agent is still working, it is stopped.")
+        }
         // Over the system's own sidebar glass, so the column takes the theme and stays a material.
         .background(Color(theme.surfaceColorName).opacity(0.5).ignoresSafeArea())
         #if DEBUG && os(macOS)
@@ -128,7 +145,8 @@ struct SidebarView: View {
             SidebarThreadRow(
                 thread    : thread,
                 isSelected: viewModel.selectedThreadID == thread.id,
-                replies   : viewModel.replies[thread.id] ?? 0
+                replies   : viewModel.replies[thread.id] ?? 0,
+                onDelete  : onDeleteThread == nil ? nil : { threadToDelete = thread }
             ) {
                 viewModel.selectThread(thread.id)
             }

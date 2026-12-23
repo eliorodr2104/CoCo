@@ -102,14 +102,15 @@ extension TranscriptController {
         }
     }
 
-    /// Opens the file in its own app. One that could run is only shown in the Finder: an agent wrote the link.
+    /// Opens the file in its own app, at the line the link names if that app can. One that could run is only
+    /// shown in the Finder: an agent wrote the link.
     private func open(_ file: FileReference) {
         guard let url = url(of: file) else { return NSSound.beep() }
 
         if FileReference.runs(url) {
             workspace.reveal(url)
         } else {
-            workspace.open(url)
+            workspace.open(url, line: file.line)
         }
     }
 

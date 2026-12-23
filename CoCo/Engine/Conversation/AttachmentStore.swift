@@ -1,7 +1,7 @@
 import Foundation
 
 /// Knows where an attached file is. A file from the disk stays where it was; a pasted image has no other
-/// home, so its bytes are kept in `folder` until its message is sent or it is taken out of the draft.
+/// home, so its bytes are kept in `folder` until its message reaches the agent or it is taken out of the draft.
 ///
 /// Every call but `url(of:)` touches the disk: make them off the main thread.
 nonisolated struct AttachmentStore: Sendable {
@@ -32,7 +32,7 @@ nonisolated struct AttachmentStore: Sendable {
         }
     }
 
-    /// Deletes what no draft mentions any more, such as an image pasted in a chat that was deleted.
+    /// Deletes what no draft or message mentions any more, such as an image pasted in a chat that was deleted.
     /// Files newer than `date` are left alone: their draft may be on its way.
     func prune(
         keeping attachments: [MessageAttachment],

@@ -616,8 +616,10 @@ final class ConversationViewModel {
         Task { [weak self] in
             guard let self, let asked = await self.question(behind: messageID, in: id), self.conversationID == id else { return }
 
-            // The bytes of a pasted image are gone once it was sent.
-            let attachments = asked.attachments.filter { $0.path.map(FileManager.default.fileExists(atPath:)) ?? false }
+            // The bytes of a pasted image are gone once it was delivered, and kept while it was not.
+            let attachments = asked.attachments.filter {
+                FileManager.default.fileExists(atPath: self.attachmentStore.url(of: $0).path)
+            }
             if attachments.count < asked.attachments.count {
                 self.composer.attachmentNotice = "Asked again without the attachments that are no longer there."
             }
@@ -761,10 +763,7 @@ final class ConversationViewModel {
             interactionConversation[interactionID] = nil
         }
 
-        if let draft = draft(for: id) {
-            let waiting = (draft.queue ?? []) + (draft.waitingSteered ?? [])
-            forget(draft.attachments + waiting.flatMap(\.attachments))
-        }
+        let dropped = draft(for: id)
         draftsByConversation[id]   = nil
         sessionsByConversation[id] = nil
         awaitingHistory.remove(id)
@@ -773,6 +772,10 @@ final class ConversationViewModel {
             composer.applyDraft(ThreadDraft())
             composer.isAnswering          = false
             composer.isAwaitingPermission = false
+        }
+        // Once the draft is gone, as `forget` keeps what a draft still holds.
+        if let dropped {
+            forget(Self.attachments(in: [id: dropped]))
         }
         onDraftsChanged?(snapshotDrafts())
         onSessionBindingsChanged?(snapshotSessionBindings())
@@ -995,20 +998,32 @@ final class ConversationViewModel {
         }
     }
 
+    /// Deletes the pasted bytes of `attachments`, unless a draft still holds them, as a message asked again does.
     private func forget(_ attachments: [MessageAttachment]) {
         guard attachments.contains(where: { $0.path == nil }) else { return }
 
+        let held = Set(Self.attachments(in: snapshotDrafts()).map(\.file))
+        let gone = attachments.filter { !held.contains($0.file) }
+        guard !gone.isEmpty else { return }
+
         Task.detached(priority: .utility) { [attachmentStore] in
-            attachmentStore.remove(attachments)
+            attachmentStore.remove(gone)
         }
     }
 
     private func forgetAttachments(notIn drafts: [UUID: ThreadDraft]) {
-        let kept = drafts.values.flatMap { draft in
-            draft.attachments + ((draft.queue ?? []) + (draft.waitingSteered ?? [])).flatMap(\.attachments)
+        let held = Self.attachments(in: drafts)
+        Task.detached(priority: .utility) { [attachmentStore, source, now = Date.now] in
+            // A delivered message has no bytes left, so those of a message still here are waiting to be asked again.
+            let sent = await source.messageAttachments()
+            attachmentStore.prune(keeping: held + sent, olderThan: now)
         }
-        Task.detached(priority: .utility) { [attachmentStore, now = Date.now] in
-            attachmentStore.prune(keeping: kept, olderThan: now)
+    }
+
+    /// Everything the drafts hold: in the editor and waiting to be sent.
+    private static func attachments(in drafts: [UUID: ThreadDraft]) -> [MessageAttachment] {
+        drafts.values.flatMap { draft in
+            draft.attachments + ((draft.queue ?? []) + (draft.waitingSteered ?? [])).flatMap(\.attachments)
         }
     }
 
@@ -1044,9 +1059,6 @@ final class ConversationViewModel {
         runs[activeConversationID]?.replyTask = Task { [weak self] in
             await stopping?.value
             guard let self else { return }
-            // The agent has what it was given, or the message failed: a pasted image is needed no more.
-            defer { self.forget(outgoing.attachments) }
-
             _ = await source.appendMessage(
                 in         : activeConversationID,
                 authorID   : nil,
@@ -1221,6 +1233,8 @@ final class ConversationViewModel {
                     self.adaptersByKey.removeValue(forKey: resolvedKey)
                     return
                 }
+                // Only now the agent has them: a message that failed or was stopped keeps its pasted images.
+                self.forget(outgoing.attachments)
 
                 await adapter.finishIfNeeded()
                 let usage = await client.lastTurnUsage(for: sessionID)
