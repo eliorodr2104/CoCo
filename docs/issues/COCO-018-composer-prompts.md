@@ -35,7 +35,7 @@ Use the existing popup presenter with compact grouped rows. Keep local templates
 
 ## Files
 
-- Inspect [ComposerViewModel.swift](../../CoCo/Views/Conversation/Composer/ComposerViewModel.swift), [ComposerTextView.swift](../../CoCo/Views/Conversation/Composer/Field/ComposerTextView.swift), [ComposerField.swift](../../CoCo/Views/Conversation/Composer/Field/ComposerField.swift), [ComposerPopupPresenter.swift](../../CoCo/Views/Conversation/Composer/Popups/ComposerPopupPresenter.swift), [ComposerDroplet.swift](../../CoCo/Views/Conversation/Composer/Popups/ComposerDroplet.swift), [QueueStrip.swift](../../CoCo/Views/Conversation/Composer/Strips/QueueStrip.swift), [QueuedDraft.swift](../../CoCo/Models/Conversation/QueuedDraft.swift), [ACPSessionUpdate.swift](../../CoCo/Models/ACP/ACPSessionUpdate.swift).
+- Inspect [ComposerViewModel.swift](../../CoCo/Views/Conversation/Composer/ComposerViewModel.swift), [ComposerTextView.swift](../../CoCo/Views/Conversation/Composer/Field/ComposerTextView.swift), [ComposerField.swift](../../CoCo/Views/Conversation/Composer/Field/ComposerField.swift), [ComposerPanelHost.swift](../../CoCo/Views/Conversation/Composer/Popups/ComposerPanelHost.swift), [ComposerDroplet.swift](../../CoCo/Views/Conversation/Composer/Popups/ComposerDroplet.swift), [OutgoingStrip.swift](../../CoCo/Views/Conversation/Composer/Strips/OutgoingStrip.swift), [QueuedDraft.swift](../../CoCo/Models/Conversation/QueuedDraft.swift), [ACPSessionUpdate.swift](../../CoCo/Models/ACP/ACPSessionUpdate.swift).
 - Proposed additions include `CoCo/Models/Conversation/PromptTemplate.swift`, `CoCo/Views/Conversation/Composer/Popups/PromptMenu.swift`.
 
 ## Verification

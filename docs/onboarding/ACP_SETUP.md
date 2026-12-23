@@ -62,8 +62,8 @@ Verified live through CoCo's `ACPProviderRegistry` (`ClaudeCLIClient`, `CodexCLI
 
 | Provider | Binary & Version | Bridge State & Capabilities | Live Turn / Session Result |
 |---|---|---|---|
-| `claudeCode` | `~/.local/bin/claude` (`2.1.353`) | `ready("Claude Code CLI", loadSession: true, imageInput: false, supportsMCPHTTP: true, supportsMCPSSE: true)` | **PASS**: `stopReason: end_turn`, response `["OK"]` (`LIVE_CLAUDE_PASS`) |
-| `codex` | `/opt/homebrew/bin/codex` (`0.179.0`) | `ready("Codex CLI", loadSession: true, imageInput: false, supportsMCPHTTP: false, supportsMCPSSE: false)` | **PASS**: `stopReason: end_turn`, response `["OK"]` (`LIVE_CODEX_PASS`) |
+| `claudeCode` | `~/.local/bin/claude` (`2.1.353`) | `ready("Claude Code CLI", loadSession: true, imageInput: true, supportsMCPHTTP: true, supportsMCPSSE: true)` | **PASS**: `stopReason: end_turn`, response `["OK"]` (`LIVE_CLAUDE_PASS`) |
+| `codex` | `/opt/homebrew/bin/codex` (`0.179.0`) | `ready("Codex CLI", loadSession: true, imageInput: true, supportsMCPHTTP: false, supportsMCPSSE: false)` | **PASS**: `stopReason: end_turn`, response `["OK"]` (`LIVE_CODEX_PASS`) |
 | `antigravity` | `/opt/homebrew/bin/agy` (`1.5.30`) | `ready("Antigravity ACP Server", loadSession: true, imageInput: true, supportsMCPHTTP: true, supportsMCPSSE: false)` | **HANDSHAKE PASS / AUTH REQUIRED**: `session/new` returned `rpcError(code: -32000, message: "Authentication required")` until `agy acp --login` is completed (`LIVE_AGY_HANDSHAKE_PASS`) |
 | `gemini` | Not installed | - | Skipped (executable not found) |
 
