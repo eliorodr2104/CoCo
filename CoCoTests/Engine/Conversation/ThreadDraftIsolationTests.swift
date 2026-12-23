@@ -155,5 +155,28 @@ struct ThreadDraftIsolationTests {
         #expect(sidebar.draftProjectID == projectID)
         #expect(sidebar.workspaceStatus(for: projectID) == .missing(URL(fileURLWithPath: movedPath).standardizedFileURL))
     }
+
+    @Test("A chat left before its first message is found again, unless nothing was in it", arguments: [true, false])
+    func returnsToAnUnsentChat(hasFile: Bool) throws {
+        let projectID = UUID()
+        let threadID  = UUID()
+        let newID     = UUID()
+        let file      = MessageAttachment(name: "a.png", kind: .png, byteCount: 1, file: "a.png")
+        let saved     = PersistedConversationSnapshot(
+            projects   : [.init(id: projectID, name: "App", folderPath: "/nowhere", isExpanded: true)],
+            threads    : [.init(id: threadID, projectID: projectID, title: "Old", status: .idle, updatedAt: Date())],
+            newThreadID: newID,
+            drafts     : [newID: ThreadDraft(attachments: hasFile ? [file] : [])]
+        )
+        let snapshot = try JSONDecoder().decode(
+            PersistedConversationSnapshot.self,
+            from: JSONEncoder().encode(saved)
+        )
+
+        let sidebar = SidebarViewModel()
+        sidebar.restore(from: snapshot)
+        #expect(sidebar.selectedThreadID == (hasFile ? nil : threadID))
+        #expect(snapshot.unsentThreadID == (hasFile ? newID : nil))
+    }
 }
 #endif

@@ -163,5 +163,49 @@ struct NativeSessionContinuityTests {
         await client.disconnect()
         #expect(await client.remoteSessionID(for: sessionID) == nil)
     }
+
+    @Test("Both CLIs report one turn's usage, and Codex keeps counting from the thread's last total")
+    func cliTurnUsage() async throws {
+        let claudeStub = try makeStubScript(outputLines: [
+            #"{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":0.11}}}}"#,
+            #"{"type":"result","session_id":"c","is_error":false,"usage":{"input_tokens":2,"output_tokens":4},"modelUsage":{"claude-haiku-5-5":{"inputTokens":1211}}}"#,
+        ])
+        defer { try? FileManager.default.removeItem(at: claudeStub.deletingLastPathComponent()) }
+        let claude = ClaudeCLIClient(
+            profile: ACPAgentProfile(provider: .claudeCode, bridge: .claudeCLI, executable: claudeStub.path)
+        )
+        try await claude.connect()
+        let claudeSession = try await claude.newSession(cwd: claudeStub.deletingLastPathComponent().path, mcpServers: [])
+        #expect(await claude.lastTurnUsage(for: claudeSession) == nil)
+        for _ in 1...2 {
+            _ = try await claude.prompt(sessionID: claudeSession, blocks: [.text("hello")])
+            let usage = await claude.lastTurnUsage(for: claudeSession)
+            #expect(usage?.outputTokens == 4)
+            #expect(usage?.limits?.windows.first?.used == 0.11)
+        }
+
+        // The totals grow with every run, as they do on a real thread.
+        let codexStub = try makeStubScript(outputLines: [])
+        defer { try? FileManager.default.removeItem(at: codexStub.deletingLastPathComponent()) }
+        try Data("""
+        #!/bin/sh
+        echo x >> runs
+        n=$(($(wc -l < runs)))
+        echo '{"type":"thread.started","thread_id":"t"}'
+        echo "{\\"type\\":\\"turn.completed\\",\\"usage\\":{\\"input_tokens\\":$((n * 100)),\\"output_tokens\\":$((n * 7))}}"
+        """.utf8).write(to: codexStub)
+        let codex = CodexCLIClient(
+            profile: ACPAgentProfile(provider: .codex, bridge: .codexCLI, executable: codexStub.path)
+        )
+        try await codex.connect()
+        let codexSession = try await codex.newSession(cwd: codexStub.deletingLastPathComponent().path, mcpServers: [])
+        for _ in 1...3 {
+            _ = try await codex.prompt(sessionID: codexSession, blocks: [.text("hello")])
+            let usage = await codex.lastTurnUsage(for: codexSession)
+            #expect(usage?.inputTokens == 100)
+            #expect(usage?.cachedTokens == nil)
+            #expect(usage?.outputTokens == 7)
+        }
+    }
 }
 #endif

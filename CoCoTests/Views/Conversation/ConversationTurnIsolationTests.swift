@@ -75,6 +75,10 @@ struct ConversationTurnIsolationTests {
             remoteIDBySess[sessionID]
         }
 
+        func lastTurnUsage(for sessionID: String) async -> TurnUsage? {
+            TurnUsage(outputTokens: 7)
+        }
+
         func prompt(
             sessionID: String,
             blocks   : [ACPContentBlock]
@@ -154,7 +158,7 @@ struct ConversationTurnIsolationTests {
         return predicate()
     }
 
-    @Test("Switching threads isolates queue and waitingSteered arrays, resets page indices, and clears live model state")
+    @Test("Switching threads isolates queue and waitingSteered arrays and clears live model state")
     func isolatesQueuesAndResetsLiveModelState() {
         let threadA = UUID()
         let threadB = UUID()
@@ -178,13 +182,11 @@ struct ConversationTurnIsolationTests {
         let q1 = vm.composer.enqueueCurrentDraft()
         vm.composer.draft = "Q2"
         let q2 = vm.composer.enqueueCurrentDraft()
-        vm.composer.selectQueuedPage(1)
 
         vm.composer.draft = "S1"
         let s1 = vm.composer.steerCurrentDraft()
         vm.composer.draft = "S2"
         let s2 = vm.composer.steerCurrentDraft()
-        vm.composer.selectSteeredPage(1)
 
         vm.composer.activeSessionSelection = ModelSelection(provider: .codex, model: "live", effort: .high)
         vm.composer.catalogueErrorByProvider[.codex] = "Rejected"
@@ -208,8 +210,6 @@ struct ConversationTurnIsolationTests {
 
         #expect(vm.composer.queue.isEmpty)
         #expect(vm.composer.waitingSteered.isEmpty)
-        #expect(vm.composer.shownQueuedIndex == 0)
-        #expect(vm.composer.shownSteeredIndex == 0)
         #expect(vm.composer.liveOptionsByProvider.isEmpty)
         #expect(vm.composer.waitingProviders.isEmpty)
         #expect(vm.composer.catalogueErrorByProvider.isEmpty)
@@ -221,22 +221,20 @@ struct ConversationTurnIsolationTests {
         let bq1 = vm.composer.enqueueCurrentDraft()
         #expect(draftChangedCalls == countBeforeSwitch + 1)
 
-        // Switch back to thread A: queues restored, page indices reset to 0, no onDraftChanged from applyDraft
+        // Switch back to thread A: queues restored, no onDraftChanged from applyDraft
         let countBeforeReturn = draftChangedCalls
         vm.openConversation(threadA)
         #expect(draftChangedCalls == countBeforeReturn)
         #expect(vm.composer.queue == [q1!, q2!])
         #expect(vm.composer.waitingSteered == [s1!, s2!])
-        #expect(vm.composer.shownQueuedIndex == 0)
-        #expect(vm.composer.shownSteeredIndex == 0)
 
         // Edit and drop fire onDraftChanged
-        vm.composer.editShownQueued()
+        vm.composer.editOutgoing(id: q1!.id)
         #expect(vm.composer.draft == "Q1")
         #expect(vm.composer.queue == [q2!])
         #expect(draftChangedCalls == countBeforeReturn + 1)
 
-        vm.composer.dropShownSteered()
+        vm.composer.dropOutgoing(id: s1!.id)
         #expect(vm.composer.waitingSteered == [s2!])
         #expect(draftChangedCalls == countBeforeReturn + 2)
 
@@ -365,7 +363,7 @@ struct ConversationTurnIsolationTests {
         let urgent = try #require(vm.composer.enqueueCurrentDraft())
 
         // Trigger Send now; cancel pauses on cancelGate
-        vm.sendQueuedNow()
+        vm.sendNow(urgent.id)
         await cancelGate.waitUntilEntered()
 
         // Switch to thread B mid-transition
@@ -625,6 +623,111 @@ struct ConversationTurnIsolationTests {
         #expect(vm.composer.attachments.isEmpty)
         #expect(vm.draft(for: threadA)?.attachments.first?.name == "note.txt")
         #expect(vm.draft(for: threadA)?.attachments.first?.byteCount == 11)
+    }
+
+    @Test("Every turn that reaches its agent is measured once: finished, failed, or stopped without tokens")
+    func measuresEachTurnOnce() async throws {
+        let workspaceDir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: workspaceDir) }
+
+        let gate   = AsyncGate()
+        let client = ScriptedFakeACPClient(provider: .codex, promptHandler: { _, blocks in
+            switch blocks.first {
+            case .text("fail"): return .failure(.rpcError(code: -1, message: "No"))
+            case .text("wait"): await gate.enterAndWait()
+            default:            break
+            }
+            return .success("end_turn")
+        })
+        let vm = ConversationViewModel(
+            conversationID: UUID(),
+            source        : InMemoryConversationSource(),
+            workspace     : NoopWorkspaceOpening(),
+            acpRegistry   : ACPProviderRegistry(
+                profiles     : [.codex: ACPAgentProfile(provider: .codex, bridge: .acp, executable: "codex")],
+                profileStore : ProviderProfileStore(fileURL: nil),
+                mcpStore     : MCPServerStore(fileURL: nil),
+                clientFactory: { _, _, _ in client }
+            )
+        )
+        var measures: [TurnMeasure] = []
+        vm.onTurnMeasured = { turn, measure in
+            #expect(turn.provider == .codex)
+            measures.append(measure)
+        }
+        func send(_ text: String) {
+            vm.composer.draft = text
+            vm.sendOrQueue()
+        }
+
+        // No folder: the agent never hears about it.
+        send("nowhere")
+        #expect(await waitUntil { !vm.composer.isAnswering })
+        #expect(measures.isEmpty)
+
+        vm.workingDirectoryProvider = { _ in workspaceDir }
+        send("ok")
+        #expect(await waitUntil { measures.count == 1 && !vm.composer.isAnswering })
+        send("fail")
+        #expect(await waitUntil { measures.count == 2 && !vm.composer.isAnswering })
+        send("wait")
+        await gate.waitUntilEntered()
+        vm.stop()
+        await gate.release()
+        try? await Task.sleep(for: .milliseconds(80))
+
+        #expect(measures.map(\.failed) == [false, true, false])
+        #expect(measures.map { $0.usage?.outputTokens } == [7, 7, nil])
+        #expect(measures.allSatisfy { $0.seconds >= 0 })
+    }
+
+    @Test("“Stopped” is written only once the agent is gone, and a message sent meanwhile waits its turn")
+    func stoppedIsToldAfterTheAgentIsGone() async throws {
+        let workspaceDir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: workspaceDir) }
+
+        let work   = AsyncGate()
+        let ending = AsyncGate()
+        let client = ScriptedFakeACPClient(
+            provider     : .codex,
+            promptHandler: { _, blocks in
+                if blocks.first == .text("long") { await work.enterAndWait() }
+                return .success("end_turn")
+            },
+            cancelHandler: { _ in await ending.enterAndWait() }
+        )
+        let source         = InMemoryConversationSource()
+        let conversationID = UUID()
+        let vm = ConversationViewModel(
+            conversationID: conversationID,
+            source        : source,
+            workspace     : NoopWorkspaceOpening(),
+            acpRegistry   : ACPProviderRegistry(
+                profiles     : [.codex: ACPAgentProfile(provider: .codex, bridge: .acp, executable: "codex")],
+                profileStore : ProviderProfileStore(fileURL: nil),
+                mcpStore     : MCPServerStore(fileURL: nil),
+                clientFactory: { _, _, _ in client }
+            )
+        )
+        vm.workingDirectoryProvider = { _ in workspaceDir }
+        var finished = 0
+        vm.onTurnFinished = { _ in finished += 1 }
+
+        vm.composer.draft = "long"
+        vm.sendOrQueue()
+        await work.waitUntilEntered()
+        vm.stop()
+        await ending.waitUntilEntered()
+        vm.composer.draft = "next"
+        vm.sendOrQueue()
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(await client.stats().prompts.map(\.text) == ["long"])
+        #expect(finished == 0)
+
+        await ending.release()
+        #expect(await waitUntil { finished == 1 })
+        #expect(await client.stats().prompts.map(\.text) == ["long", "next"])
+        await work.release()
     }
 }
 #endif

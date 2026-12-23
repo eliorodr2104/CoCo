@@ -1,0 +1,78 @@
+import Foundation
+import Testing
+@testable import CoCo
+
+struct TurnUsageTests {
+
+    private func json(_ text: String) throws -> JSONValue {
+        try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+    }
+
+    @Test("A resumed Claude turn counts its own tokens, not the session's running totals")
+    func claudeResumeCountsOneTurn() throws {
+        let usage = TurnUsage(claudeResult: try json("""
+        {"type":"result","total_cost_usd":0.0048,
+         "usage":{"input_tokens":2,"cache_creation_input_tokens":41,"cache_read_input_tokens":34059,"output_tokens":4},
+         "modelUsage":{"claude-haiku-5-5":{"inputTokens":1211,"outputTokens":22,"cacheReadInputTokens":46819}}}
+        """))
+        #expect(usage.inputTokens == 43)
+        #expect(usage.cachedTokens == 34_059)
+        #expect(usage.outputTokens == 4)
+        #expect(usage.model == "claude-haiku-5-5")
+    }
+
+    @Test("Fields an agent leaves out stay unknown", arguments: [
+        #"{"type":"result"}"#,
+        #"{"usage":{}}"#,
+        #"{"usage":{"input_tokens":"12","output_tokens":-3}}"#,
+        #"{"usage":{"input_tokens":1e300,"output_tokens":1.5}}"#,
+    ])
+    func missingFieldsAreNil(_ text: String) throws {
+        let value = try json(text)
+        #expect(!TurnUsage(claudeResult: value).hasTokens)
+        #expect(!TurnUsage(codexTotal: value["usage"]).hasTokens)
+        #expect(TurnUsage(acpUpdate: value).contextTokens == nil)
+    }
+
+    @Test("Codex thread totals become one turn")
+    func codexTotalsBecomeOneTurn() throws {
+        let first  = TurnUsage(codexTotal: try json(#"{"input_tokens":22758,"cached_input_tokens":9472,"output_tokens":5}"#))
+        let second = TurnUsage(codexTotal: try json(#"{"input_tokens":46177,"cached_input_tokens":32227,"output_tokens":10}"#))
+
+        #expect(first.since(nil) == first)
+        let turn = second.since(first)
+        #expect(turn.inputTokens == 664)
+        #expect(turn.cachedTokens == 22_755)
+        #expect(turn.outputTokens == 5)
+        #expect(first.since(second).outputTokens == nil)
+    }
+
+    @Test("ACP usage_update fills the context and claims no tokens")
+    func acpUpdateIsContextOnly() throws {
+        let usage = TurnUsage(acpUpdate: try json(#"{"sessionUpdate":"usage_update","used":53000,"size":200000}"#))
+        #expect(usage.contextTokens == 53_000)
+        #expect(usage.contextWindow == 200_000)
+        #expect(!usage.hasTokens)
+    }
+
+    @Test("Plan limits read both providers' shapes and ignore incomplete windows")
+    func planLimits() throws {
+        let claude = ProviderLimits(claudeEvent: try json("""
+        {"rate_limit_info":{"unifiedWindows":{
+          "seven_day":{"utilization":0.23,"resetsAt":1798369200},
+          "five_hour":{"utilization":0.11,"resetsAt":1798024200}}}}
+        """))
+        #expect(claude?.windows.map(\.minutes) == [300, 10_080])
+        #expect(claude?.windows.first?.used == 0.11)
+        #expect(claude?.windows.first?.resetsAt == Date(timeIntervalSince1970: 1_798_024_200))
+
+        let codex = ProviderLimits(codexResult: try json("""
+        {"rateLimits":{"primary":{"usedPercent":3,"windowDurationMins":10080,"resetsAt":1798000000},"secondary":null}}
+        """))
+        #expect(codex?.windows.count == 1)
+        #expect(codex?.windows.first?.used == 0.03)
+
+        #expect(ProviderLimits(claudeEvent: try json(#"{"rate_limit_info":{"status":"allowed"}}"#)) == nil)
+        #expect(ProviderLimits(codexResult: try json(#"{"rateLimits":{"primary":{"usedPercent":3}}}"#)) == nil)
+    }
+}

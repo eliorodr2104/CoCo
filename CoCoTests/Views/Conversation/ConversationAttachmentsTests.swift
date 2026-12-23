@@ -1,0 +1,168 @@
+#if os(macOS)
+import AppKit
+import Foundation
+import Testing
+@testable import CoCo
+
+/// Follows a pasted image from the composer to the agent, and across a relaunch.
+@MainActor
+@Suite("Conversation attachments")
+final class ConversationAttachmentsTests {
+
+    private actor RecordingClient: ACPClientProtocol {
+
+        nonisolated let provider = ModelProvider.codex
+        nonisolated let updates  = AsyncStream<ACPSessionUpdate> { $0.finish() }
+        private(set) var blocks: [ACPContentBlock] = []
+        let capabilities: ACPAgentCapabilities
+
+        init(_ capabilities: ACPAgentCapabilities) {
+            self.capabilities = capabilities
+        }
+
+        func connectionState() async -> ACPConnectionState { .ready(agentName: nil, capabilities: capabilities) }
+        func connect() async throws(ACPError) {}
+        func disconnect() async {}
+        func newSession(cwd: String, mcpServers: [MCPServerConfig]) async throws(ACPError) -> String { "s" }
+        func cancel(sessionID: String) async throws(ACPError) {}
+        func respondToPermission(requestID: Int, optionID: String?) async throws(ACPError) {}
+
+        func prompt(sessionID: String, blocks: [ACPContentBlock]) async throws(ACPError) -> String {
+            self.blocks = blocks
+            return "end_turn"
+        }
+    }
+
+    private let folder = FileManager.default.temporaryDirectory.appending(path: "coco-attach-\(UUID().uuidString)")
+    private var store: AttachmentStore { AttachmentStore(folder: folder.appending(path: "Attachments")) }
+
+    init() throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    private func conversation(
+        _ client : RecordingClient = RecordingClient(ACPAgentCapabilities(imageInput: true)),
+        _ source : InMemoryConversationSource = InMemoryConversationSource()
+    ) -> ConversationViewModel {
+        let conversation = ConversationViewModel(
+            conversationID  : UUID(),
+            source          : source,
+            workspace       : SystemWorkspaceOpening(),
+            acpRegistry     : ACPProviderRegistry(
+                profiles     : [.codex: ACPAgentProfile(provider: .codex, executable: "codex")],
+                profileStore : ProviderProfileStore(fileURL: nil),
+                mcpStore     : MCPServerStore(fileURL: nil),
+                clientFactory: { _, _, _ in client }
+            ),
+            permissionPolicy: ACPPermissionPolicy(storageURL: nil),
+            attachmentStore : store
+        )
+        conversation.composer.selectModel(ModelSelection(provider: .codex, model: "m", effort: .low))
+        return conversation
+    }
+
+    private func wait(for predicate: () async -> Bool) async -> Bool {
+        for _ in 0..<400 {
+            if await predicate() { return true }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return false
+    }
+
+    private func image() throws -> Data {
+        let image = NSImage(size: NSSize(width: 20, height: 20), flipped: false) { NSColor.red.setFill(); $0.fill(); return true }
+        return try #require(image.tiffRepresentation)
+    }
+
+    private func isPicture(_ preview: AttachmentPreview) -> Bool {
+        if case .picture = preview.look { true } else { false }
+    }
+
+    private var kept: [String] {
+        (try? FileManager.default.contentsOfDirectory(atPath: store.folder.path)) ?? []
+    }
+
+    @Test("The composer holds the file until its card is there")
+    func takesIn() async throws {
+        let conversation = conversation()
+        conversation.attach([.pasted(try image(), name: "Pasted Image.png")])
+        #expect(conversation.composer.isTakingInFiles)
+        #expect(await wait { !conversation.composer.isTakingInFiles })
+        #expect(conversation.composer.attachments.count == 1)
+    }
+
+    @Test("A pasted image has its preview again after a relaunch, and its bytes go when it is removed")
+    func survivesARelaunch() async throws {
+        let first = conversation()
+        first.attach([.pasted(try image(), name: "Pasted Image.png")])
+        #expect(await wait { !first.composer.attachments.isEmpty })
+        #expect(kept.count == 1)
+
+        let saved  = try JSONEncoder().encode(first.snapshotDrafts())
+        let second = conversation()
+        second.restoreInitialConversation(
+            first.conversationID,
+            drafts: try JSONDecoder().decode([UUID: ThreadDraft].self, from: saved)
+        )
+        let attachment = try #require(second.composer.attachments.first)
+        #expect(await wait { self.isPicture(second.composer.previews[attachment]) })
+        #expect(kept.count == 1)
+
+        second.composer.removeAttachment(attachment)
+        #expect(await wait { self.kept.isEmpty })
+    }
+
+    @Test("The agent receives the picture itself, and then CoCo forgets it")
+    func delivers() async throws {
+        let client = RecordingClient(ACPAgentCapabilities(imageInput: true))
+        let conversation = conversation(client)
+        conversation.workingDirectoryProvider = { [folder] _ in folder }
+        conversation.attach([.pasted(try image(), name: "Pasted Image.png")])
+        #expect(await wait { !conversation.composer.attachments.isEmpty })
+        conversation.composer.draft = "What is this?"
+        conversation.sendOrQueue()
+
+        // The words, the name of the picture and the picture.
+        #expect(await wait { await client.blocks.count == 3 })
+        guard case .image(let base64, "image/png") = await client.blocks.last else {
+            Issue.record("No picture was sent")
+            return
+        }
+        #expect(AttachmentKind.sniffed(try #require(Data(base64Encoded: base64))) == .png)
+        #expect(conversation.composer.attachmentNotice == nil)
+        #expect(await wait { self.kept.isEmpty })
+    }
+
+    @Test("A file the agent is only pointed to is said to be so")
+    func tellsAboutLinks() async throws {
+        let archive = folder.appending(path: "backup.zip")
+        try Data([0x50, 0x4B, 0x00]).write(to: archive)
+        let client = RecordingClient(ACPAgentCapabilities())
+        let conversation = conversation(client)
+        conversation.workingDirectoryProvider = { [folder] _ in folder }
+        conversation.attach([.file(archive)])
+        #expect(await wait { !conversation.composer.attachments.isEmpty })
+        conversation.sendOrQueue()
+
+        #expect(await wait { await !client.blocks.isEmpty })
+        #expect(conversation.composer.attachmentNotice?.contains("backup.zip") == true)
+        #expect(FileManager.default.fileExists(atPath: archive.path))
+    }
+
+    @Test("Without a folder the message fails in plain words")
+    func explainsAMissingFolder() async throws {
+        let source = InMemoryConversationSource()
+        let conversation = conversation(RecordingClient(ACPAgentCapabilities()), source)
+        conversation.composer.draft = "Hello"
+        conversation.sendOrQueue()
+
+        #expect(await wait { await source.exportState().events.values.joined().contains { $0.type == .executionFailed } })
+        let failure = try #require(await source.exportState().events.values.joined().first { $0.type == .executionFailed })
+        #expect(failure.detail?.hasPrefix("Choose a project folder") == true)
+    }
+}
+#endif
