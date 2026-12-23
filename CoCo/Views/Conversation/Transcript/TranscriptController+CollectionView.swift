@@ -117,7 +117,7 @@ extension TranscriptController {
             style: style,
             assistantName: assistantName,
             avatar: row.item.authorID == nil ? nil : avatar,
-            selection: selectedRange(ofRow: index)
+            selection: drawnSelection(ofRow: index)
         )
         cell.rowView.focusedAction = focusedAction?.id == id ? focusedAction?.action : nil
         cell.rowView.showsFocusRing = showsFocusRing

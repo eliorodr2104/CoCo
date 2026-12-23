@@ -7,6 +7,8 @@ nonisolated struct OutgoingMessage: Equatable, Sendable, Identifiable {
     let text     : String
     /// Goes before everything queued.
     let isSteered: Bool
+    /// How many quotes go with it.
+    let quotes   : Int
 
     init(
         _ draft  : QueuedDraft,
@@ -15,6 +17,7 @@ nonisolated struct OutgoingMessage: Equatable, Sendable, Identifiable {
         id             = draft.id
         text           = draft.stripExcerpt
         self.isSteered = isSteered
+        quotes         = draft.quotes.count
     }
 
     var title: String {

@@ -58,7 +58,7 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
         let createdAt     : Date
         let sequence      : Int
         var delivery      : MessageDelivery
-        let quote         : MessageQuote?
+        let quotes        : [MessageQuote]
         let attachments   : [MessageAttachment]
         let isSteered     : Bool
 
@@ -70,7 +70,7 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
             createdAt     : Date,
             sequence      : Int,
             delivery      : MessageDelivery = .completed,
-            quote         : MessageQuote? = nil,
+            quotes        : [MessageQuote] = [],
             attachments   : [MessageAttachment] = [],
             isSteered     : Bool = false
         ) {
@@ -81,9 +81,23 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
             self.createdAt      = createdAt
             self.sequence       = sequence
             self.delivery       = delivery
-            self.quote          = quote
+            self.quotes         = quotes
             self.attachments    = attachments
             self.isSteered      = isSteered
+        }
+
+        init(from decoder: any Decoder) throws {
+            let container       = try decoder.container(keyedBy: CodingKeys.self)
+            self.id             = try container.decode(UUID.self, forKey: .id)
+            self.conversationID = try container.decode(UUID.self, forKey: .conversationID)
+            self.authorID       = try container.decodeIfPresent(UUID.self, forKey: .authorID)
+            self.text           = try container.decode(String.self, forKey: .text)
+            self.createdAt      = try container.decode(Date.self, forKey: .createdAt)
+            self.sequence       = try container.decode(Int.self, forKey: .sequence)
+            self.delivery       = try container.decode(MessageDelivery.self, forKey: .delivery)
+            self.quotes         = try MessageQuote.saved(in: decoder)
+            self.attachments    = try container.decode([MessageAttachment].self, forKey: .attachments)
+            self.isSteered      = try container.decode(Bool.self, forKey: .isSteered)
         }
 
         init(from snapshot: MessageSnapshot) {
@@ -94,7 +108,7 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
             self.createdAt      = snapshot.createdAt
             self.sequence       = snapshot.sequence
             self.delivery       = snapshot.delivery
-            self.quote          = snapshot.quote
+            self.quotes         = snapshot.quotes
             self.attachments    = snapshot.attachments
             self.isSteered      = snapshot.isSteered
         }
@@ -108,7 +122,7 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
                 createdAt     : createdAt,
                 sequence      : sequence,
                 delivery      : delivery,
-                quote         : quote,
+                quotes        : quotes,
                 attachments   : attachments,
                 isSteered     : isSteered
             )

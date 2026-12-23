@@ -14,10 +14,8 @@ import SwiftUI
 /// zero frames. With Reduce Motion the new text replaces the old one at once.
 struct MetalBlurText: NSViewRepresentable {
 
-    let text     : String
-    let font     : NSFont
-    let textColor: Color
-    let duration : CFTimeInterval
+    let runs    : [MetalBlurTextRun]
+    let duration: CFTimeInterval
     /// Takes all the width it is offered, so what is next to it stays where it is.
     let fillsWidth: Bool
 
@@ -28,9 +26,20 @@ struct MetalBlurText: NSViewRepresentable {
         duration  : CFTimeInterval = 0.56,
         fillsWidth: Bool = false
     ) {
-        self.text       = text
-        self.font       = font
-        self.textColor  = textColor
+        self.init(
+            [MetalBlurTextRun(text: text, font: font, color: textColor)],
+            duration  : duration,
+            fillsWidth: fillsWidth
+        )
+    }
+
+    /// One line of several `runs`, or of none yet. When they do not fit, each long one is cut at its end.
+    init(
+        _ runs    : [MetalBlurTextRun],
+        duration  : CFTimeInterval = 0.56,
+        fillsWidth: Bool = false
+    ) {
+        self.runs       = runs
         self.duration   = duration
         self.fillsWidth = fillsWidth
     }
@@ -65,10 +74,8 @@ struct MetalBlurText: NSViewRepresentable {
     private func apply(to view: RenderView) {
         view.fillsWidth = fillsWidth
         view.configure(
-            text     : text,
-            font     : font,
-            textColor: NSColor(textColor),
-            duration : duration
+            runs    : runs,
+            duration: duration
         )
     }
 
@@ -94,9 +101,19 @@ struct MetalBlurText: NSViewRepresentable {
         var scale    : Float
     }
 
+    /// What a label says, with its colors as they are in the current appearance.
+    private struct Content: Equatable {
+
+        var runs  : [MetalBlurTextRun] = []
+        var colors: [NSColor] = []
+    }
+
     /// A text as it is drawn at rest, and where its glyphs are.
     private struct Line {
 
+        let content: Content
+        /// Width it is truncated to, or `nil` while it fits.
+        let limit  : CGFloat?
         let texture: any MTLTexture
         let glyphs : [MetalBlurTextGlyph]
     }
@@ -137,21 +154,17 @@ struct MetalBlurText: NSViewRepresentable {
         private var transitionStart    : CFTimeInterval = 0
         private var transitionDuration : CFTimeInterval = 0
         private var lastDrawableSize   : CGSize = .zero
-        private var currentText     : String = ""
-        private var currentFont     : NSFont = .systemFont(ofSize: 13, weight: .medium)
-        private var currentColor    : NSColor = .labelColor
-        /// The color as given, which may differ between Light and Dark; `currentColor` is resolved.
-        private var requestedColor  : NSColor = .labelColor
+        private var content         = Content()
         private var currentAppearance: NSAppearance.Name?
         private var currentScale    : CGFloat = 2
         /// Size of the whole text, even while it is truncated.
         private var measuredSize    : CGSize = .zero
-        /// Width the text is truncated to, or `nil` while it fits.
-        private var renderedLimit   : CGFloat?
         /// A label only changes from something that was on screen.
         private var hasPresented    = false
 
         private var line  : Line?
+        /// The text on its way out.
+        private var oldLine: Line?
         /// What is drawn: the resting text alone, or the old one and the new one while it changes.
         private var layers: [Layer] = []
 
@@ -196,46 +209,37 @@ struct MetalBlurText: NSViewRepresentable {
         }
 
         func configure(
-            text     : String,
-            font     : NSFont,
-            textColor: NSColor,
-            duration : CFTimeInterval
+            runs    : [MetalBlurTextRun],
+            duration: CFTimeInterval
         ) {
             let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
             let appearanceName = effectiveAppearance.bestMatch(
                 from: [.aqua, .darkAqua, .vibrantLight, .vibrantDark]
             )
 
-            var resolvedColor = textColor
+            var next = Content(runs: runs)
             effectiveAppearance.performAsCurrentDrawingAppearance {
-                resolvedColor = textColor.usingColorSpace(.sRGB) ?? textColor
+                next.colors = runs.map { run in
+                    let color = NSColor(run.color)
+                    return color.usingColorSpace(.sRGB) ?? color
+                }
             }
 
-            let isFirstRender = line == nil && currentText.isEmpty
-            let textChanged   = text != currentText
-            let styleChanged  = font != currentFont
-                || resolvedColor != currentColor
-                || appearanceName != currentAppearance
-                || scale != currentScale
-
-            guard isFirstRender || textChanged || styleChanged else { return }
+            let isFirstRender = line == nil && content.runs.isEmpty
+            guard isFirstRender || next != content || appearanceName != currentAppearance || scale != currentScale
+            else { return }
 
             // Pixels of another scale would not line up with the new ones.
             let previousLine = scale == currentScale ? line : nil
 
-            currentText       = text
-            currentFont       = font
-            currentColor      = resolvedColor
-            requestedColor    = textColor
+            content           = next
             currentAppearance = appearanceName
             currentScale      = scale
 
-            setAccessibilityLabel(text)
+            setAccessibilityLabel(runs.map(\.text).joined(separator: " "))
 
             if pipelineState == nil {
-                fallbackView.stringValue = text
-                fallbackView.font        = font
-                fallbackView.textColor   = resolvedColor
+                fallbackView.attributedStringValue = attributed(content, limit: nil)
                 fallbackView.sizeToFit()
                 let nextSize = CGSize(
                     width : ceil(fallbackView.frame.width),
@@ -254,18 +258,14 @@ struct MetalBlurText: NSViewRepresentable {
                 return
             }
 
-            let nextSize = naturalSize(
-                of  : text,
-                font: font
-            )
+            let nextSize = naturalSize(of: content)
             if nextSize != measuredSize {
                 measuredSize = nextSize
                 invalidateIntrinsicContentSize()
             }
             // A label that takes the width of its text is still about to be resized to it.
-            renderedLimit = fillsWidth ? widthLimit : nil
-            line          = renderLine(limit: renderedLimit)
-            needsLayout   = true
+            line        = renderLine(content, limit: fillsWidth ? widthLimit(of: content) : nil)
+            needsLayout = true
 
             if let previousLine, let line, !isFirstRender, hasPresented, !MotionPreferences.reducesMotion {
                 startTransition(
@@ -294,6 +294,12 @@ struct MetalBlurText: NSViewRepresentable {
             if displayLink == nil, line != nil {
                 fitLine()
                 rest()
+            } else if fillsWidth, let line, let oldLine,
+                      [line, oldLine].contains(where: { $0.limit != widthLimit(of: $0.content) }) {
+                // What is next to it came or went with the change: both texts go on in the room there is now.
+                fitLine()
+                self.oldLine = renderLine(oldLine.content, limit: widthLimit(of: oldLine.content))
+                layerTransition()
             }
         }
 
@@ -323,35 +329,33 @@ struct MetalBlurText: NSViewRepresentable {
 
         /// Draws the same text again for the scale and appearance it is now shown in, if they changed.
         private func restyle() {
-            guard !currentText.isEmpty else { return }
+            guard line != nil else { return }
 
             configure(
-                text     : currentText,
-                font     : currentFont,
-                textColor: requestedColor,
-                duration : 0
+                runs    : content.runs,
+                duration: 0
             )
         }
 
-        private var widthLimit: CGFloat? {
-            guard bounds.width > 1, measuredSize.width > bounds.width + 0.5 else { return nil }
+        private func widthLimit(of content: Content) -> CGFloat? {
+            guard bounds.width > 1, naturalSize(of: content).width > bounds.width + 0.5 else { return nil }
             return bounds.width
         }
 
         /// Truncates the resting text to the current width, or brings it back whole.
         private func fitLine() {
-            let limit = widthLimit
-            guard limit != renderedLimit else { return }
+            let limit = widthLimit(of: content)
+            guard limit != line?.limit else { return }
 
-            renderedLimit = limit
-            line          = renderLine(limit: limit)
+            line = renderLine(content, limit: limit)
         }
 
         /// Draws the current text once, as it stays until the next change.
         private func rest() {
             guard let line else { return }
 
-            layers = [layer(line, isNew: true)].compactMap { $0 }
+            oldLine = nil
+            layers  = [layer(line, isNew: true)].compactMap { $0 }
             drawFrame(progress: 1)
         }
 
@@ -427,16 +431,8 @@ struct MetalBlurText: NSViewRepresentable {
         ) {
             stopDisplayLink()
 
-            let shared     = MetalBlurTextGlyph.shared(old.glyphs, new.glyphs)
-            let totalWidth = max(old.texture.width, new.texture.width)
-            layers = [(old, false), (new, true)].compactMap { line, isNew in
-                layer(
-                    line,
-                    isNew     : isNew,
-                    shared    : shared,
-                    totalWidth: totalWidth
-                )
-            }
+            oldLine = old
+            layerTransition()
             transitionStart    = CACurrentMediaTime()
             transitionDuration = max(duration, 0.12)
             let link           = displayLink(
@@ -449,6 +445,21 @@ struct MetalBlurText: NSViewRepresentable {
             )
             displayLink = link
             drawFrame(progress: 0)
+        }
+
+        private func layerTransition() {
+            guard let oldLine, let line else { return }
+
+            let shared     = MetalBlurTextGlyph.shared(oldLine.glyphs, line.glyphs)
+            let totalWidth = max(oldLine.texture.width, line.texture.width)
+            layers = [(oldLine, false), (line, true)].compactMap { line, isNew in
+                layer(
+                    line,
+                    isNew     : isNew,
+                    shared    : shared,
+                    totalWidth: totalWidth
+                )
+            }
         }
 
         private func stopDisplayLink() {
@@ -521,38 +532,62 @@ struct MetalBlurText: NSViewRepresentable {
             hasPresented = window != nil
         }
 
-        private func naturalSize(
-            of text: String,
-            font   : NSFont
-        ) -> CGSize {
-            let size = NSAttributedString(
-                string    : text,
-                attributes: [.font: font]
-            )
-            .size()
+        private func naturalSize(of content: Content) -> CGSize {
+            let size   = attributed(content, limit: nil).size()
+            let height = content.runs.map { $0.font.ascender - $0.font.descender }.max() ?? 0
             return CGSize(
                 width : ceil(size.width + Self.horizontalBleed),
-                height: ceil(max(size.height, font.ascender - font.descender) + Self.verticalBleed)
+                height: ceil(max(size.height, height) + Self.verticalBleed)
             )
         }
 
-        /// The current text, truncated in the middle when it is wider than `limit`.
-        private func renderLine(limit: CGFloat?) -> Line? {
-            let scale     = currentScale
+        /// What is drawn within `limit`. A run by itself is left to be truncated in the middle.
+        private func attributed(
+            _ content: Content,
+            limit    : CGFloat?
+        ) -> NSAttributedString {
+            let runs      = content.runs
             let paragraph = NSMutableParagraphStyle()
-            paragraph.lineBreakMode = limit == nil ? .byClipping : .byTruncatingMiddle
-            let attributed = NSAttributedString(
-                string    : currentText,
-                attributes: [
-                    .font           : currentFont,
-                    .foregroundColor: currentColor,
-                    .paragraphStyle : paragraph,
-                ]
-            )
+            paragraph.lineBreakMode = limit == nil || runs.count > 1 ? .byClipping : .byTruncatingMiddle
+            var texts = runs.map(\.text)
+            if let limit, runs.count > 1 {
+                texts = MetalBlurTextRun.texts(of: runs, in: limit - Self.horizontalBleed)
+            }
+
+            let line = NSMutableAttributedString()
+            for (index, text) in texts.enumerated() {
+                if runs[index].gap > 0, line.length > 0 {
+                    line.addAttribute(
+                        .kern,
+                        value: runs[index].gap,
+                        range: (line.string as NSString).rangeOfComposedCharacterSequence(at: line.length - 1)
+                    )
+                }
+                line.append(
+                    NSAttributedString(
+                        string    : text,
+                        attributes: [
+                            .font           : runs[index].font,
+                            .foregroundColor: content.colors[index],
+                            .paragraphStyle : paragraph,
+                        ]
+                    )
+                )
+            }
+            return line
+        }
+
+        private func renderLine(
+            _ content: Content,
+            limit    : CGFloat?
+        ) -> Line? {
+            let scale       = currentScale
+            let attributed  = attributed(content, limit: limit)
+            let naturalSize = naturalSize(of: content)
             let rawHeight   = attributed.size().height
             let logicalSize = CGSize(
-                width : limit ?? measuredSize.width,
-                height: measuredSize.height
+                width : limit ?? naturalSize.width,
+                height: naturalSize.height
             )
             let pixelWidth  = max(1, Int((logicalSize.width * scale).rounded(.up)))
             let pixelHeight = max(1, Int((logicalSize.height * scale).rounded(.up)))
@@ -623,9 +658,11 @@ struct MetalBlurText: NSViewRepresentable {
                 bytesPerRow: pixelWidth * 4
             )
             return Line(
+                content: content,
+                limit  : limit,
                 texture: texture,
                 glyphs : MetalBlurTextGlyph.glyphs(
-                    of   : typesetLine(attributed, limit: limit),
+                    of   : typesetLine(attributed, limit: content.runs.count > 1 ? nil : limit),
                     scale: scale,
                     width: pixelWidth
                 )

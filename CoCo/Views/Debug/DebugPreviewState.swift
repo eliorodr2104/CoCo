@@ -26,6 +26,9 @@ final class DebugPreviewState {
     /// A row for the reflection to cross while the sidebar has none of its own.
     private(set) var sampleThread: SidebarThread?
 
+    /// Cards for a new quote asked for so far.
+    private(set) var cards = 0
+
     let composer = ComposerViewModel(recipient: "CoCo")
 
     // Read from the sample itself, so closing a strip from its own button unticks the menu.
@@ -45,8 +48,13 @@ final class DebugPreviewState {
     }
 
     var showsQuote: Bool {
-        get { composer.draftQuote != nil }
-        set { composer.draftQuote = newValue ? DebugSamples.quote : nil }
+        get { !composer.draftQuotes.isEmpty }
+        set { composer.draftQuotes = newValue ? [DebugSamples.quotes[0]] : [] }
+    }
+
+    var showsQuotes: Bool {
+        get { composer.draftQuotes.count > 1 }
+        set { composer.draftQuotes = newValue ? DebugSamples.quotes : [] }
     }
 
     var showsAttachments: Bool {
@@ -76,6 +84,10 @@ final class DebugPreviewState {
 
     func clearStrips() {
         showsStackedQueue = false
+    }
+
+    func writeQuote() {
+        cards += 1
     }
 
     func sendWave() {

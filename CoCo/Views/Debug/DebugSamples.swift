@@ -16,11 +16,34 @@ enum DebugSamples {
         [QueuedDraft(text: "Keep the public API as it is")]
     }
 
-    static let quote = MessageQuote(
-        messageID: UUID(),
-        authorID : UUID(),
-        text     : "The token store keeps one entry per account and never evicts."
-    )
+    static let quotes = [
+        MessageQuote(
+            messageID: UUID(),
+            authorID : UUID(),
+            text     : "The token store keeps one entry per account and never evicts.",
+            note     : "Is that safe with a thousand accounts?"
+        ),
+        MessageQuote(
+            messageID: UUID(),
+            authorID : nil,
+            text     : "Keep the public API as it is.",
+            note     : "This still holds, whatever we do to the store"
+        ),
+        MessageQuote(
+            messageID: UUID(),
+            authorID : UUID(),
+            text     : "tokens.removeValue(forKey: account.id)\nawait refresh(account)"
+        ),
+    ]
+
+    /// Another one each time, as a passage just selected is.
+    static var quote: MessageQuote {
+        MessageQuote(
+            messageID: UUID(),
+            authorID : UUID(),
+            text     : "Expired tokens are dropped the next time they are asked for, not when they expire."
+        )
+    }
 
     static let thread = SidebarThread(title: "Sample chat", lastMessageAt: .now, status: .finished)
 

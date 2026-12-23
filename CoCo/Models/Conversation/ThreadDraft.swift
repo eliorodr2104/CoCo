@@ -6,7 +6,7 @@ import Foundation
 nonisolated struct ThreadDraft: Sendable, Hashable, Codable {
 
     var text          : String
-    var quote         : MessageQuote?
+    var quotes        : [MessageQuote]
     var attachments   : [MessageAttachment]
     var modelSelection: ModelSelection?
     var queue         : [QueuedDraft]?
@@ -14,7 +14,7 @@ nonisolated struct ThreadDraft: Sendable, Hashable, Codable {
 
     private enum CodingKeys: String, CodingKey {
         case text
-        case quote
+        case quotes
         case attachments
         case modelSelection
         case queue
@@ -23,14 +23,14 @@ nonisolated struct ThreadDraft: Sendable, Hashable, Codable {
 
     init(
         text          : String = "",
-        quote         : MessageQuote? = nil,
+        quotes        : [MessageQuote] = [],
         attachments   : [MessageAttachment] = [],
         modelSelection: ModelSelection? = nil,
         queue         : [QueuedDraft]? = nil,
         waitingSteered: [QueuedDraft]? = nil
     ) {
         self.text           = text
-        self.quote          = quote
+        self.quotes         = quotes
         self.attachments    = attachments
         self.modelSelection = modelSelection
         self.queue          = (queue?.isEmpty == false) ? queue : nil
@@ -40,7 +40,7 @@ nonisolated struct ThreadDraft: Sendable, Hashable, Codable {
     init(from decoder: any Decoder) throws {
         let container       = try decoder.container(keyedBy: CodingKeys.self)
         self.text           = try container.decodeIfPresent(String.self, forKey: .text) ?? ""
-        self.quote          = try container.decodeIfPresent(MessageQuote.self, forKey: .quote)
+        self.quotes         = try MessageQuote.saved(in: decoder)
         self.attachments    = try container.decodeIfPresent([MessageAttachment].self, forKey: .attachments) ?? []
         self.modelSelection = try container.decodeIfPresent(ModelSelection.self, forKey: .modelSelection)
         let decodedQueue    = try container.decodeIfPresent([QueuedDraft].self, forKey: .queue)
@@ -52,7 +52,7 @@ nonisolated struct ThreadDraft: Sendable, Hashable, Codable {
     func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(text, forKey: .text)
-        try container.encodeIfPresent(quote, forKey: .quote)
+        try container.encode(quotes, forKey: .quotes)
         try container.encode(attachments, forKey: .attachments)
         try container.encodeIfPresent(modelSelection, forKey: .modelSelection)
         if let queue, !queue.isEmpty {
@@ -65,7 +65,7 @@ nonisolated struct ThreadDraft: Sendable, Hashable, Codable {
 
     var hasContent: Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || quote != nil
+            || !quotes.isEmpty
             || !attachments.isEmpty
     }
 

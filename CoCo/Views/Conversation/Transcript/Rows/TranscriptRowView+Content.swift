@@ -20,7 +20,7 @@ extension TranscriptRowView {
         if previousRow == nil { endReveals() }
         if previousRow == nil { endBlurMorph() }
         let oldLine     = self.row.flatMap(Self.lineFrame(of:))
-        let oldQuote    = self.row?.geometry.quote
+        let oldQuotes   = self.row?.geometry.quotes ?? []
         if previousRow == nil { flashAmount = 0 }
         self.row        = row
         self.style      = style
@@ -36,11 +36,7 @@ extension TranscriptRowView {
             }
             return block.kind == .rule ? nil : RowPreparation.textStack(block.attributed(style), width: frame.width)
         }
-        quoteStacks     = Self.quoteStacks(
-            of        : row,
-            assistantName: assistantName,
-            style     : style
-        )
+        quoteStacks     = Self.quoteStacks(of: row, style: style)
         showThinking(row)
         showInteraction(row)
         showErrorSuggestions(row)
@@ -51,8 +47,8 @@ extension TranscriptRowView {
         showAttachments(row)
         showChevron(row, wasExpanded: Self.isExpanded(previousRow))
         configureAccessibility(row)
-        // Only when the summary or the quote moved or came and went: every other update keeps the same cursor.
-        if Self.lineFrame(of: row) != oldLine || row.geometry.quote != oldQuote {
+        // Only when the summary or a quote moved or came and went: every other update keeps the same cursor.
+        if Self.lineFrame(of: row) != oldLine || row.geometry.quotes != oldQuotes {
             window?.invalidateCursorRects(for: self)
         }
         needsDisplay = true

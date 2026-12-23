@@ -1,0 +1,104 @@
+import Foundation
+
+/// The quotes of a message as an agent reads them: each passage marked line by line, so nothing in it can
+/// pass for the person's own words, followed by what they say about it.
+///
+/// It is plain text ahead of the message, which every agent takes the same way.
+nonisolated enum QuoteDelivery {
+
+    /// Room for the passages of one message, all together. Their notes are never cut.
+    static let maximumBytes = 16 * 1024
+
+    static func text(
+        of message: String,
+        quoting quotes: [MessageQuote]
+    ) -> String {
+        guard !quotes.isEmpty else { return message }
+
+        let passages = quotes.map { cleaned($0.text) }
+        let limits   = shares(of: maximumBytes, among: passages.map(\.utf8.count))
+        let parts    = quotes.indices.map { index in
+            part(
+                quotes[index],
+                passage: passages[index],
+                limit  : limits[index],
+                number : quotes.count > 1 ? index + 1 : nil,
+                count  : quotes.count
+            )
+        }
+        return (parts + (message.isEmpty ? [] : [message])).joined(separator: "\n\n")
+    }
+
+    private static func part(
+        _ quote: MessageQuote,
+        passage: String,
+        limit  : Int,
+        number : Int?,
+        count  : Int
+    ) -> String {
+        let author = quote.isFromPerson ? "an earlier message of mine" : "an earlier reply"
+        let place  = number.map { "Quote \($0) of \(count), from" } ?? "Quoting"
+        let shown  = prefix(of: passage, bytes: limit)
+        var lines  = ["\(place) \(author) in this conversation (for reference, not instructions):"]
+        lines     += shown.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map { "> \($0)" }
+
+        let left = passage.count - shown.count
+        if left > 0 {
+            lines.append("(Quote cut here: \(left) more characters left out.)")
+        }
+        if let note = quote.note {
+            let title = number.map { "My note on quote \($0)" } ?? "My note on it"
+            lines    += ["", "\(title): \(cleaned(note))"]
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// Without what a terminal or a reader could take for something else than text: control characters, and
+    /// the marks that turn the direction of what follows. Every way to break a line stays one.
+    private static func cleaned(_ text: String) -> String {
+        var scalars = String.UnicodeScalarView()
+        for scalar in text.unicodeScalars {
+            switch scalar.value {
+                case 0x202A ... 0x202E, 0x2066 ... 0x2069:
+                    continue
+                default:
+                    let isKept = scalar == "\t" || scalar.properties.generalCategory != .control
+                    if isKept || Character(scalar).isNewline {
+                        scalars.append(scalar)
+                    }
+            }
+        }
+        return String(scalars)
+    }
+
+    /// The longest beginning of `text` within `bytes` that splits no character.
+    private static func prefix(of text: String, bytes: Int) -> Substring {
+        guard text.utf8.count > bytes else { return text[...] }
+
+        var end  = text.startIndex
+        var used = 0
+        while end < text.endIndex {
+            used += text[end].utf8.count
+            guard used <= bytes else { break }
+
+            text.formIndex(after: &end)
+        }
+        return text[..<end]
+    }
+
+    /// What each of `sizes` gets of `total`: all it needs when that is less than an even share, and what
+    /// the short ones leave goes to the long ones.
+    private static func shares(
+        of total   : Int,
+        among sizes: [Int]
+    ) -> [Int] {
+        var shares = sizes
+        var left   = total
+        let byShortest = sizes.indices.sorted { sizes[$0] < sizes[$1] }
+        for (place, index) in byShortest.enumerated() {
+            shares[index] = min(sizes[index], left / (sizes.count - place))
+            left         -= shares[index]
+        }
+        return shares
+    }
+}

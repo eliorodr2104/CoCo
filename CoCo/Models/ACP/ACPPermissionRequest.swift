@@ -7,6 +7,8 @@ nonisolated struct ACPPermissionRequest: Sendable, Hashable, Identifiable {
     let sessionID: String
     let toolCall : ACPToolCallUpdate?
     let options  : [ACPPermissionOption]
+    /// Which agent asked, so that equal session IDs of two providers are told apart.
+    let provider : ModelProvider?
 
     var id: Int { requestID }
 
@@ -14,11 +16,13 @@ nonisolated struct ACPPermissionRequest: Sendable, Hashable, Identifiable {
         requestID: Int,
         sessionID: String,
         toolCall : ACPToolCallUpdate?,
-        options  : [ACPPermissionOption]
+        options  : [ACPPermissionOption],
+        provider : ModelProvider? = nil
     ) {
         self.requestID = requestID
         self.sessionID = sessionID
         self.toolCall  = toolCall
         self.options   = options
+        self.provider  = provider
     }
 }

@@ -2,13 +2,14 @@
 import SwiftUI
 
 /// A steered message sinking from its row into the composer's glass, as a dropped file does: it softens and
-/// shrinks on its way down while a ring of light closes where it goes under.
+/// shrinks on its way down while a ring of light closes where it goes under. A quote's card, which brings
+/// its own glass, has only the ring.
 struct ComposerMelt: View, Animatable {
 
     /// Where the row was and where it goes, over the body's bottom edge.
     struct Path {
 
-        let message: OutgoingMessage
+        let message: OutgoingMessage?
         let from   : CGFloat
         let to     : CGFloat
     }
@@ -39,13 +40,15 @@ struct ComposerMelt: View, Animatable {
             pull : 0.6 * sin(Double(done) * Double.pi)
         )
         .overlay(alignment: .bottomLeading) {
-            OutgoingLabel(message: path.message)
-                .frame(width: 2 * (Self.x - ComposerBodyShape.shoulderInset - 14))
-                .scaleEffect(x: 1 - 0.6 * done, y: 1 - 0.4 * done)
-                .blur(radius: 7 * done)
-                .opacity(1 - pow(done, 2))
-                .frame(height: 0)
-                .offset(x: ComposerBodyShape.shoulderInset + 14, y: -rise)
+            if let message = path.message {
+                OutgoingLabel(message: message)
+                    .frame(width: 2 * (Self.x - ComposerBodyShape.shoulderInset - 14))
+                    .scaleEffect(x: 1 - 0.6 * done, y: 1 - 0.4 * done)
+                    .blur(radius: 7 * done)
+                    .opacity(1 - pow(done, 2))
+                    .frame(height: 0)
+                    .offset(x: ComposerBodyShape.shoulderInset + 14, y: -rise)
+            }
         }
         .clipShape(shape)
         .allowsHitTesting(false)

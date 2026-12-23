@@ -23,19 +23,8 @@ nonisolated struct RowGeometry: Sendable, Hashable {
     let blocks: [CGRect]
     let blockTexts: [CGRect]
     let badge: CGRect?
-    let quote: CGRect?
-    let quoteName: CGRect?
-    let quoteText: CGRect?
+    let quotes: [RowQuote]
 
-    struct QuoteSize: Sendable, Hashable {
-        let text: CGSize
-        let width: CGFloat
-        let name: CGFloat?
-    }
-
-    static let quoteInset: CGFloat = 6
-    static let quoteBar: CGFloat = 2
-    static let quotePadding = NSEdgeInsets(top: 5, left: 11, bottom: 5, right: 8)
     static let quoteLines = 2
     static let footerInset: CGFloat = 8
     static let footerActionHeight: CGFloat = 20
@@ -102,8 +91,7 @@ nonisolated struct RowGeometry: Sendable, Hashable {
         rowWidth: CGFloat,
         style: TranscriptStyle
     ) -> CGFloat {
-        let block = surfaceLimit(for: kind, rowWidth: rowWidth, isWide: false) - 2 * quoteInset
-        return max(40, block - quotePadding.left - quotePadding.right).rounded(.down)
+        max(40, textWidthLimit(for: kind, rowWidth: rowWidth, style: style) - RowQuote.indent).rounded(.down)
     }
 
     static func copyControl(in block: CGRect, style: TranscriptStyle) -> CGRect {
@@ -123,7 +111,7 @@ nonisolated struct RowGeometry: Sendable, Hashable {
         style: TranscriptStyle,
         blocks: [PreparedBlock.Kind],
         sizes: [CGSize],
-        quote: QuoteSize? = nil,
+        quotes: [RowQuote.Size] = [],
         interactionSize: CGSize? = nil,
         errorSuggestionSize: CGSize? = nil
     ) {
@@ -165,7 +153,7 @@ nonisolated struct RowGeometry: Sendable, Hashable {
         let isPerson: Bool
         if case .personMessage = item.kind { isPerson = true } else { isPerson = false }
 
-        var placedQuote: (block: CGRect, name: CGRect?, text: CGRect)?
+        var placedQuotes: [RowQuote] = []
         var placedInteractionCard: CGRect?
         var placedErrorSuggestions: CGRect?
 
@@ -177,18 +165,13 @@ nonisolated struct RowGeometry: Sendable, Hashable {
             let long = Self.isLong(item.kind) && !isWide
             let inside = Self.bubblePadding
             let column = Self.column(rowWidth: rowWidth)
-            let padding = Self.quotePadding
-            let measured = quote.map { quote in
-                (
-                    width: max(quote.text.width, quote.name ?? 0) + padding.left + padding.right,
-                    height: padding.top + (quote.name == nil ? 0 : caption + 1) + quote.text.height + padding.bottom
-                )
-            }
-            let room = measured.map { $0.height + 2 * Self.quoteInset - inside.height } ?? 0
+            // A message that says it all in its quotes ends with them.
+            let isBare = textSize.height == 0 && !quotes.isEmpty
+            let room = quotes.reduce(0) { $0 + $1.height } - (isBare ? 2 * inside.height : 0)
             let content = max(
-                textSize.width + 2 * inside.width,
-                (measured?.width ?? 0) + 2 * Self.quoteInset
-            )
+                textSize.width,
+                (quotes.map { max($0.text.width, $0.note?.width ?? 0) }.max() ?? 0) + RowQuote.indent
+            ) + 2 * inside.width
             let width = long ? limit : min(limit, content)
             let bubbleX = isPerson ? column.start + column.width - width : column.start
             let surface = CGRect(
@@ -206,29 +189,7 @@ nonisolated struct RowGeometry: Sendable, Hashable {
                 width: surface.width - 2 * inside.width,
                 height: textSize.height
             )
-            if let quote, let measured {
-                let block = CGRect(
-                    x: surface.minX + Self.quoteInset,
-                    y: surface.minY + Self.quoteInset,
-                    width: surface.width - 2 * Self.quoteInset,
-                    height: measured.height
-                )
-                let name = quote.name.map { _ in
-                    CGRect(
-                        x: block.minX + padding.left,
-                        y: block.minY + padding.top,
-                        width: max(0, block.width - padding.left - padding.right),
-                        height: caption
-                    )
-                }
-                let text = CGRect(
-                    x: block.minX + padding.left,
-                    y: name.map { $0.maxY + 1 } ?? block.minY + padding.top,
-                    width: quote.width,
-                    height: quote.text.height
-                )
-                placedQuote = (block, name, text)
-            }
+            placedQuotes = RowQuote.placed(quotes, in: surface, inset: inside.width)
             self.header = hasName
                 ? CGRect(x: bubbleX, y: 0, width: width, height: caption)
                 : nil
@@ -253,14 +214,9 @@ nonisolated struct RowGeometry: Sendable, Hashable {
             let top = hasName ? caption + 2 : 0
             let inside = Self.documentPadding
             let column = Self.column(rowWidth: rowWidth)
-            let padding = Self.quotePadding
-            let measured = quote.map { quote in
-                (
-                    width: max(quote.text.width, quote.name ?? 0) + padding.left + padding.right,
-                    height: padding.top + (quote.name == nil ? 0 : caption + 1) + quote.text.height + padding.bottom
-                )
-            }
-            let room = measured.map { $0.height + 2 * Self.quoteInset - inside.height } ?? 0
+            // A message that says it all in its quotes ends with them.
+            let isBare = textSize.height == 0 && !quotes.isEmpty
+            let room = quotes.reduce(0) { $0 + $1.height } - (isBare ? 2 * inside.height : 0)
             let surface = CGRect(
                 x: column.start,
                 y: top,
@@ -276,29 +232,7 @@ nonisolated struct RowGeometry: Sendable, Hashable {
                 width: surface.width,
                 height: textSize.height
             )
-            if let quote, let measured {
-                let block = CGRect(
-                    x: surface.minX,
-                    y: surface.minY + Self.quoteInset,
-                    width: min(surface.width, measured.width),
-                    height: measured.height
-                )
-                let name = quote.name.map { _ in
-                    CGRect(
-                        x: block.minX + padding.left,
-                        y: block.minY + padding.top,
-                        width: max(0, block.width - padding.left - padding.right),
-                        height: caption
-                    )
-                }
-                let text = CGRect(
-                    x: block.minX + padding.left,
-                    y: name.map { $0.maxY + 1 } ?? block.minY + padding.top,
-                    width: quote.width,
-                    height: quote.text.height
-                )
-                placedQuote = (block, name, text)
-            }
+            placedQuotes = RowQuote.placed(quotes, in: surface, inset: inside.width)
             self.header = hasName
                 ? CGRect(x: surface.minX, y: 0, width: surface.width, height: caption)
                 : nil
@@ -441,11 +375,9 @@ nonisolated struct RowGeometry: Sendable, Hashable {
             self.height = surface.maxY.rounded(.up)
         }
 
+        self.quotes = placedQuotes
         self.interactionCard = placedInteractionCard
         self.errorSuggestions = placedErrorSuggestions
-        self.quote = placedQuote?.block
-        self.quoteName = placedQuote?.name
-        self.quoteText = placedQuote?.text
 
         let origin = self.text.origin
         var frames: [CGRect] = []

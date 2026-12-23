@@ -8,7 +8,6 @@ nonisolated struct PreparedText: Sendable, Hashable {
         case body
         case bodyOnAccent
         case caption
-        case captionStrong
         case monospaced
         case alert
         case heading(level: Int)
@@ -84,11 +83,6 @@ nonisolated struct PreparedText: Sendable, Hashable {
         case .caption:
             attributes = [
                 .font: style.textFont(ofSize: style.captionPointSize),
-                .foregroundColor: NSColor.secondaryLabelColor,
-            ]
-        case .captionStrong:
-            attributes = [
-                .font: style.textFont(ofSize: style.captionPointSize, weight: .bold),
                 .foregroundColor: NSColor.secondaryLabelColor,
             ]
         case .monospaced:

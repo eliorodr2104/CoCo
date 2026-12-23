@@ -17,6 +17,8 @@ struct DebugCommands: Commands {
             Toggle("Show Sample Queue Strip", isOn: $state.showsQueue)
             Toggle("Show Sample Steer Strip", isOn: $state.showsSteer)
             Toggle("Show Sample Quote Strip", isOn: $state.showsQuote)
+            Toggle("Show Sample Quotes (3, with Notes)", isOn: $state.showsQuotes)
+            Button("Write Sample Quote…", action: state.writeQuote)
             Button("Clear Sample Strips", action: state.clearStrips)
                 .disabled(!state.hasStrips)
 

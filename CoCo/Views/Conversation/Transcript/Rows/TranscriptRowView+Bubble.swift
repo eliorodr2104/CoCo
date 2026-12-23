@@ -44,8 +44,8 @@ extension TranscriptRowView {
             context.strokePath()
         }
         context.restoreGState()
+        drawQuotes(of: row, in: path)
         if isOutlined, !isBubbleSelected { strokeFocus(NSBezierPath(cgPath: path)) }
-        drawQuote(of: row)
     }
 
     /// Draws borderless assistant replies without bubble chrome or box selection, keeping flash, focus and quotes.
@@ -62,7 +62,7 @@ extension TranscriptRowView {
         if isOutlined {
             strokeFocus(path)
         }
-        drawQuote(of: row)
+        drawQuotes(of: row, in: nil)
     }
 }
 #endif

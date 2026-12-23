@@ -128,7 +128,7 @@ struct ShellView: View {
                     .waiting,
                     for: id
                 )
-            } else if conversation?.composer.isAnswering == true {
+            } else if conversation?.isAnswering(in: id) == true {
                 sidebar?.updateStatus(
                     .working,
                     for: id
@@ -449,6 +449,7 @@ struct ShellView: View {
                 onRevealQuote         : { messageID in
                     conversation.revealQuote(messageID)
                 },
+                quoteCard             : conversation.quoteCard,
                 onSteer               : {
                     conversation.steer()
                 },

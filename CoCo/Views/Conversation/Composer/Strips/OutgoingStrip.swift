@@ -5,8 +5,6 @@ import SwiftUI
 /// uncovered by the composer's glass as its shoulder rises, and the rest by scrolling.
 struct OutgoingStrip: View {
 
-    nonisolated static let visibleRows = 5
-
     let messages: [OutgoingMessage]
     /// Steered messages already in the glass, whose row may still be here while the shoulder closes.
     let takenIDs: [UUID]
@@ -55,10 +53,10 @@ struct OutgoingStrip: View {
             .coordinateSpace(.named(Self.space))
         }
         .scrollPosition($scroll)
-        .scrollDisabled(!isExpanded || messages.count <= Self.visibleRows)
+        .scrollDisabled(!isExpanded || messages.count <= ComposerTabShade.visibleRows)
         .scrollIndicators(isExpanded ? .automatic : .hidden)
         .scrollBounceBehavior(.basedOnSize)
-        .modifier(Shade(height: Self.height(of: messages.count, isExpanded: isExpanded)))
+        .modifier(ComposerTabShade(height: ComposerTabShade.height(of: messages.count, isExpanded: isExpanded)))
         .background {
             OutsideDismissal(isActive: isExpanded) {
                 isOpen = false
@@ -83,13 +81,6 @@ struct OutgoingStrip: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Waiting messages")
-    }
-
-    nonisolated static func height(
-        of count  : Int,
-        isExpanded: Bool
-    ) -> CGFloat {
-        CGFloat(isExpanded ? min(count, visibleRows) : min(count, 1)) * ComposerTab.height
     }
 
     private func row(
@@ -183,23 +174,6 @@ struct OutgoingStrip: View {
         }
         Divider()
         Button("Remove", role: .destructive) { onDrop(message.id) }
-    }
-
-    /// Uncovers the list from the top, frame by frame, so the glass can follow its height.
-    private struct Shade: ViewModifier, Animatable {
-
-        var height: CGFloat
-
-        nonisolated var animatableData: CGFloat {
-            get { height }
-            set { height = newValue }
-        }
-
-        func body(content: Content) -> some View {
-            content
-                .frame(height: max(height, 0), alignment: .top)
-                .clipped()
-        }
     }
 }
 #endif

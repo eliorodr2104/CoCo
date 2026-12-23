@@ -55,7 +55,7 @@ extension TranscriptRowView {
         }
         guard let (_, manager, container) = stacks[index] else { return }
         // A code block in the person's bubble has its own light surface, so it selects as any text does.
-        drawSelection(in: text, block: index, clip: frame)
+        drawSelection(inBlock: index)
         let glyphs = manager.glyphRange(for: container)
         manager.drawBackground(forGlyphRange: glyphs, at: text.origin)
         manager.drawGlyphs(forGlyphRange: unveiledGlyphs(of: index, in: glyphs), at: text.origin)
@@ -108,30 +108,58 @@ extension TranscriptRowView {
         }
     }
 
-    /// The quote at the bubble's top: a card a shade darker than the bubble, its top corners concentric
-    /// with the bubble's (`BubblePath.quotePath`), its bar along its leading edge in the colour of whoever
-    /// wrote the quoted message, the worker's name when it was theirs, and at most two lines of the excerpt.
-    func drawQuote(of row: PreparedRow) {
-        guard let quote = row.item.quote, let block = row.geometry.quote else { return }
+    /// The quotes, which are the top of the message's own bubble: one tone over it up to where the message
+    /// starts, with a hairline under each and a bar in the colour of whoever wrote the quoted words. A bubble
+    /// of nothing but quotes keeps its own tone, and a row without a bubble has only the bars.
+    func drawQuotes(
+        of row   : PreparedRow,
+        in bubble: CGPath?
+    ) {
+        let quotes = row.geometry.quotes
+        guard let first = quotes.first, let last = quotes.last,
+              let context = NSGraphicsContext.current?.cgContext
+        else { return }
 
-        let path = NSBezierPath(cgPath: BubblePath.quotePath(block: block))
-        TranscriptColors.quoteSurface.setFill()
-        path.fill()
-        TranscriptColors.quoteBar(
-            quotesPerson: quote.isFromPerson,
-            theme       : style.theme
-        ).setFill()
-        NSBezierPath(cgPath: BubblePath.quoteBarPath(block: block)).fill()
-
-        let placed = [(quoteStacks.name, row.geometry.quoteName), (quoteStacks.text, row.geometry.quoteText)]
-        for case let ((_, manager, container)?, frame?) in placed {
-            let glyphs = manager.glyphRange(for: container)
-            manager.drawGlyphs(
-                forGlyphRange: glyphs,
-                at           : frame.origin
-            )
+        if let bubble {
+            let surface = row.geometry.surface
+            let isBare  = last.band.maxY >= surface.maxY
+            context.saveGState()
+            context.addPath(bubble)
+            context.clip()
+            if !isBare {
+                TranscriptColors.quoteSurface.setFill()
+                first.band.union(last.band).fill(using: .sourceOver)
+            }
+            TranscriptColors.quoteDivider.setFill()
+            for quote in quotes where quote != last || !isBare {
+                // Between two quotes it starts at their text, and before the message it goes all the way.
+                let start = quote == last ? quote.band.minX : quote.text.minX
+                NSRect(x: start, y: quote.band.maxY - 1, width: quote.band.maxX - start, height: 1)
+                    .fill(using: .sourceOver)
+            }
+            context.restoreGState()
         }
-        if focusedAction == .openQuote { strokeFocus(path) }
+
+        for (index, place) in quotes.enumerated()
+        where row.item.quotes.indices.contains(index) && quoteStacks.indices.contains(index) {
+            TranscriptColors.quoteBar(
+                quotesPerson: row.item.quotes[index].isFromPerson,
+                theme       : style.theme
+            ).setFill()
+            NSBezierPath(roundedRect: place.bar, xRadius: place.bar.width / 2, yRadius: place.bar.width / 2).fill()
+
+            let stacks = quoteStacks[index]
+            for case let ((_, manager, container)?, frame?) in [(stacks.text, place.text), (stacks.note, place.note)] {
+                manager.drawGlyphs(
+                    forGlyphRange: manager.glyphRange(for: container),
+                    at           : frame.origin
+                )
+            }
+            if focusedAction == .openQuote(index: index) {
+                let band = CGPath(rect: place.band.insetBy(dx: 1, dy: 1), transform: nil)
+                strokeFocus(NSBezierPath(cgPath: bubble.map { band.intersection($0) } ?? band))
+            }
+        }
     }
 
     /// Focus is an outline, so it reads without colour (§3.3).
@@ -336,25 +364,15 @@ extension TranscriptRowView {
         symbol.draw(in: frame)
     }
 
-    /// The part of the row's selection inside `block`, kept within its frame, in the system's colour.
-    private func drawSelection(in frame: CGRect, block: Int, clip: CGRect) {
-        guard let (storage, manager, container) = stacks[block] else { return }
+    /// The part of the row's selection inside `block`, in the system's colour.
+    private func drawSelection(inBlock block: Int) {
+        guard let (storage, manager, _) = stacks[block] else { return }
         // The stack outlives a selection change when its block is unchanged, so an old inversion is cleared first.
         manager.removeTemporaryAttribute(.foregroundColor,
                                          forCharacterRange: NSRange(location: 0, length: storage.length))
-        guard let selection, selection.length > 0 else { return }
-        let local = NSIntersectionRange(selection, ranges[block])
-        guard local.length > 0 else { return }
-        let characters = NSRange(location: local.location - ranges[block].location, length: local.length)
-        let glyphs     = manager.glyphRange(forCharacterRange: characters, actualCharacterRange: nil)
+        guard let selection else { return }
         NSColor.selectedTextBackgroundColor.setFill()
-        manager.enumerateEnclosingRects(
-            forGlyphRange             : glyphs,
-            withinSelectedGlyphRange  : NSRange(location: NSNotFound, length: 0),
-            in                        : container
-        ) { rect, _ in
-            rect.offsetBy(dx: frame.minX, dy: frame.minY).intersection(clip).fill()
-        }
+        selectionRects(of: selection, inBlock: block).forEach { $0.fill() }
     }
 }
 #endif

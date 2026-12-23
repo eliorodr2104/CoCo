@@ -159,6 +159,10 @@ nonisolated enum TranscriptWording {
         case .personMessage(_, let delivery, let badge):
             var parts = [person]
             if let status = self.delivery(delivery, badge: badge) { parts.append(status) }
+            for quote in item.quotes {
+                parts.append("quoting \(quote.excerpt)")
+                if let note = quote.note { parts.append(note) }
+            }
             if let content, !content.isEmpty { parts.append(content) }
             return parts.joined(separator: ", ")
         case .assistantReply(_, let isInterrupted):
@@ -205,6 +209,8 @@ nonisolated enum TranscriptWording {
             "Copy code"
         case .openLink(let destination, _, _):
             "Open link \(destination)"
+        case .openQuote(let index) where index > 0:
+            "Go to quoted message \(index + 1)"
         case .openQuote:
             "Go to quoted message"
         case .openAttachment(let block, let tile):

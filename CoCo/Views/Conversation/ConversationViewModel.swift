@@ -55,13 +55,26 @@ final class ConversationViewModel {
     /// Called whenever a provider-scoped remote session binding is recorded or updated.
     var onSessionBindingsChanged: (([PersistedConversationSnapshot.SessionBinding]) -> Void)?
 
-    /// Pending approval request emitted by the active ACP agent, when any.
+    /// The approval the chat on screen waits for, when any.
     var pendingPermission: ACPPermissionRequest? {
-        permissionBridge.pendingRequest
+        awaitingPermission[conversationID]
+    }
+
+    /// Threads that still hold a turn or a stop in progress.
+    var runningConversationIDs: Set<UUID> {
+        Set(runs.keys)
+    }
+
+    /// Whether `id` is being answered, on screen or not.
+    func isAnswering(in id: UUID) -> Bool {
+        runs[id].map { $0.turn != nil || $0.replacement != nil } ?? false
     }
 
     /// Carries each sent message from the composer to its bubble in the transcript.
     let flight = SentBubbleFlight()
+
+    /// Where the person writes about a passage they quote.
+    let quoteCard = QuoteCardModel()
 
     var preferences: ConversationPreferences
 
@@ -81,27 +94,25 @@ final class ConversationViewModel {
         let profileID           : UUID?
     }
 
-    private struct PendingReplacement: Sendable {
-        let id            : UUID
-        let conversationID: UUID
-        let itemID        : UUID
-        let isSteered     : Bool
+    /// What one thread is doing. It lives on whether or not the thread is on screen.
+    private struct ThreadRun {
+        var turn       : ConversationTurn?
+        var client     : (any ACPClientProtocol)?
+        var replyTask  : Task<Void, Never>?
+        var stopTask   : Task<Void, Never>?
+        /// The "send now" waiting for the turn it interrupted to end.
+        var replacement: UUID?
+
+        var isIdle: Bool {
+            turn == nil && replyTask == nil && stopTask == nil && replacement == nil
+        }
     }
 
-    private struct DetachedTurn {
-        let turn      : ConversationTurn?
-        let client    : (any ACPClientProtocol)?
-        let adapterKey: SessionAdapterKey?
-        let wasActive : Bool
-    }
+    private typealias Cancellation = (client: any ACPClientProtocol, sessionID: String)
 
     private var hasSeededSample          = false
     private var loadTask                 : Task<Void, Never>?
-    private var replyTask                : Task<Void, Never>?
-    private var stopTask                 : Task<Void, Never>?
-    private var activeTurn               : ConversationTurn?
-    private var activeClient             : (any ACPClientProtocol)?
-    private var pendingReplacement       : PendingReplacement?
+    private var runs                     : [UUID: ThreadRun] = [:]
     private var activeClientByProvider   : [ModelProvider: (client: any ACPClientProtocol, generation: UUID)] = [:]
     private var sessionsByConversation   : [UUID: LiveSessionRecord] = [:]
     private var sessionBindingCandidates : [SessionBindingKey: PersistedConversationSnapshot.SessionBinding] = [:]
@@ -109,9 +120,10 @@ final class ConversationViewModel {
     private var adaptersByKey            : [SessionAdapterKey: ACPTurnAdapter] = [:]
     private var providerListeners        : [ModelProvider: (generation: UUID, task: Task<Void, Never>)] = [:]
     private var interactionsByID         : [UUID: AgentInteraction] = [:]
-    private var interactionIDByRequest   : [Int: UUID] = [:]
+    private var interactionConversation  : [UUID: UUID] = [:]
+    private var requestsByInteraction    : [UUID: ACPPermissionRequest] = [:]
+    private var awaitingPermission       : [UUID: ACPPermissionRequest] = [:]
     private var questionContinuations    : [UUID: CheckedContinuation<AgentInteraction.Resolution, Never>] = [:]
-    private var permissionConversation   : UUID?
 
     init(
         conversationID  : UUID,
@@ -155,10 +167,11 @@ final class ConversationViewModel {
             self?.forget(attachments)
         }
 
-        resolvedBridge.onChange = { [weak self] request in
-            guard let self else { return }
-
-            self.handlePermissionBridgeChange(request)
+        resolvedBridge.onRequest = { [weak self] request in
+            self?.handlePermissionRequest(request)
+        }
+        resolvedBridge.onSettled = { [weak self] request in
+            self?.handlePermissionSettled(request)
         }
 
         transcript.onInteractionAction = { [weak self] action in
@@ -175,6 +188,16 @@ final class ConversationViewModel {
 
         transcript.onReply = { [weak self] quote in
             self?.composer.beginReply(to: quote)
+        }
+        transcript.onQuote = { [weak self] quote, origin in
+            guard let self else { return }
+
+            self.quoteCard.open(quote, from: origin, in: self.composer) { [weak self] in
+                self?.transcript.quoteOrigin(of: quote.messageID)
+            }
+        }
+        quoteCard.onEnd = { [weak self] isSaved in
+            self?.transcript.returnSelection(isQuoted: isSaved)
         }
         transcript.onOpenAttachment = { [weak self] tile in
             self?.workspace.open(tile.url)
@@ -200,8 +223,15 @@ final class ConversationViewModel {
 
     isolated deinit {
         loadTask?.cancel()
-        replyTask?.cancel()
-        stopTask?.cancel()
+        for run in runs.values {
+            run.replyTask?.cancel()
+            run.stopTask?.cancel()
+            if let client = run.client, let sessionID = run.turn?.sessionID {
+                Task {
+                    try? await client.cancel(sessionID: sessionID)
+                }
+            }
+        }
         for listener in providerListeners.values {
             listener.task.cancel()
         }
@@ -213,15 +243,16 @@ final class ConversationViewModel {
     }
 
     func respondToPermission(optionID: String?) {
-        if let pending = permissionBridge.pendingRequest,
-           let interactionID = interactionIDByRequest[pending.requestID] {
+        guard let pending = pendingPermission else { return }
+
+        if let interactionID = requestsByInteraction.first(where: { $0.value == pending })?.key {
             resolvePermissionInteraction(
                 interactionID: interactionID,
                 optionID     : optionID
             )
             return
         }
-        permissionBridge.respond(optionID: optionID)
+        permissionBridge.respond(to: pending, optionID: optionID)
     }
 
     /// Presents a multiple-choice question as a tailless agent-side bubble in the transcript and
@@ -243,7 +274,8 @@ final class ConversationViewModel {
             )
         )
         let targetConversation = conversationID
-        interactionsByID[interaction.id] = interaction
+        interactionsByID[interaction.id]        = interaction
+        interactionConversation[interaction.id] = targetConversation
         _ = await source.appendInteraction(
             interaction,
             in      : targetConversation,
@@ -433,11 +465,10 @@ final class ConversationViewModel {
         }
     }
 
-    /// Returns `true` when `turn` is still the active turn owned by the currently visible conversation
-    /// and the current task has not been cancelled.
+    /// Returns `true` when `turn` is still the turn its thread is running and the current task has not been
+    /// cancelled.
     func owns(_ turn: ConversationTurn) -> Bool {
-        activeTurn?.id == turn.id
-            && conversationID == turn.conversationID
+        runs[turn.conversationID]?.turn?.id == turn.id
             && !Task.isCancelled
     }
 
@@ -474,6 +505,8 @@ final class ConversationViewModel {
         hasSeededSample      = true
         draftsByConversation = drafts
         forgetAttachments(notIn: drafts)
+        // Before the draft changes under it.
+        quoteCard.close()
         conversationID       = nextID
         composer.isAnswering = false
         composer.applyDraft(drafts[nextID] ?? ThreadDraft())
@@ -484,7 +517,7 @@ final class ConversationViewModel {
     }
 
     /// Switches the active transcript and composer to another conversation ID, isolating drafts and
-    /// safely cancelling any in-flight turn on the outgoing thread.
+    /// leaving the turns of the other threads running.
     func openConversation(_ nextID: UUID) {
         guard nextID != conversationID else { return }
 
@@ -492,28 +525,13 @@ final class ConversationViewModel {
         draftsByConversation[outgoingID] = composer.captureDraft()
 
         loadTask?.cancel()
-        let hadPendingStop = stopTask != nil
-        stopTask?.cancel()
-        stopTask = nil
-        pendingReplacement = nil
 
-        let detached = detachActiveTurn()
-        cancelPendingInteractions(in: outgoingID)
-        permissionBridge.cancelPending()
-
-        if detached.wasActive || hadPendingStop {
-            onTurnFinished?(outgoingID)
-        }
-        if let cancelledClient = detached.client,
-           let sessionID = detached.turn?.sessionID {
-            Task {
-                try? await cancelledClient.cancel(sessionID: sessionID)
-            }
-        }
-
+        // Before the draft changes under it.
+        quoteCard.close()
         conversationID       = nextID
-        composer.isAnswering = false
         composer.applyDraft(draftsByConversation[nextID] ?? ThreadDraft())
+        composer.isAnswering          = isAnswering(in: nextID)
+        composer.isAwaitingPermission = awaitingPermission[nextID] != nil
         transcript.open(
             nextID,
             assistantName: assistantName
@@ -543,7 +561,7 @@ final class ConversationViewModel {
         if wasEmpty {
             onFirstMessage?(conversationID, outgoing.text)
         }
-        startTurn(for: outgoing)
+        startTurn(for: outgoing, in: conversationID)
     }
 
     /// Steers the current draft into the active turn's subcard so it dispatches ahead of queued
@@ -567,154 +585,206 @@ final class ConversationViewModel {
         )
     }
 
-    /// Cancels the active response turn, notifies the captured ACP client, and records a stopped event.
+    /// Cancels the response of the thread on screen, notifies the captured ACP client, and records a
+    /// stopped event.
     func stop() {
-        guard composer.isAnswering || replyTask != nil || activeTurn != nil || pendingReplacement != nil else {
+        let id  = conversationID
+        let run = runs[id]
+        guard composer.isAnswering || run?.replyTask != nil || run?.turn != nil || run?.replacement != nil else {
             return
         }
 
-        let stoppedConversationID = conversationID
-        pendingReplacement        = nil
-        stopTask?.cancel()
-        stopTask = nil
+        runs[id]?.replacement = nil
+        runs[id]?.stopTask?.cancel()
 
-        let detached = detachActiveTurn()
+        let cancellation = detachTurn(in: id)
         composer.isAnswering = false
-        cancelPendingInteractions(in: stoppedConversationID)
-        permissionBridge.cancelPending()
+        cancelPendingInteractions(in: id)
 
-        stopTask = Task { [weak self] in
-            if let cancelledClient = detached.client,
-               let sessionID = detached.turn?.sessionID {
-                try? await cancelledClient.cancel(sessionID: sessionID)
+        runs[id, default: ThreadRun()].stopTask = Task { [weak self] in
+            if let cancellation {
+                try? await cancellation.client.cancel(sessionID: cancellation.sessionID)
             }
             guard let self else { return }
 
             _ = await source.appendEvent(
-                in     : stoppedConversationID,
+                in     : id,
                 type   : .executionStopped,
                 summary: "Stopped"
             )
             guard !Task.isCancelled else { return }
 
-            self.stopTask = nil
-            guard self.activeTurn == nil else { return }
+            self.runs[id]?.stopTask = nil
+            guard self.runs[id]?.turn == nil else { return }
 
-            if self.conversationID == stoppedConversationID {
+            self.forgetRunIfIdle(id)
+            if self.conversationID == id {
                 self.transcript.refresh()
             }
-            self.onTurnFinished?(stoppedConversationID)
+            self.onTurnFinished?(id)
         }
+    }
+
+    /// Stops what `id` is doing and drops everything held for it; for a thread that is being deleted.
+    func discardConversation(_ id: UUID) {
+        runs[id]?.stopTask?.cancel()
+        let cancellation = detachTurn(in: id)
+        runs[id] = nil
+        cancelPendingInteractions(in: id)
+        if let cancellation {
+            Task {
+                try? await cancellation.client.cancel(sessionID: cancellation.sessionID)
+            }
+        }
+
+        for (interactionID, owner) in interactionConversation where owner == id {
+            questionContinuations.removeValue(forKey: interactionID)?.resume(returning: .cancelled)
+            interactionsByID[interactionID]        = nil
+            interactionConversation[interactionID] = nil
+        }
+
+        if let draft = draft(for: id) {
+            let waiting = (draft.queue ?? []) + (draft.waitingSteered ?? [])
+            forget(draft.attachments + waiting.flatMap(\.attachments))
+        }
+        draftsByConversation[id]   = nil
+        sessionsByConversation[id] = nil
+        sessionBindingCandidates   = sessionBindingCandidates.filter { $0.value.conversationID != id }
+        if conversationID == id {
+            composer.applyDraft(ThreadDraft())
+            composer.isAnswering          = false
+            composer.isAwaitingPermission = false
+        }
+        onDraftsChanged?(snapshotDrafts())
+        onSessionBindingsChanged?(snapshotSessionBindings())
     }
 
     private func interruptAndStart(
         itemID   : UUID,
         isSteered: Bool
     ) {
-        let stoppedConversationID = conversationID
-        let hadRunningTurn        = composer.isAnswering || replyTask != nil || activeTurn != nil || stopTask != nil
+        let id             = conversationID
+        let hadRunningTurn = composer.isAnswering || runs[id] != nil
 
-        stopTask?.cancel()
-        stopTask = nil
-        let detached = detachActiveTurn()
-        cancelPendingInteractions(in: stoppedConversationID)
-        permissionBridge.cancelPending()
+        runs[id]?.stopTask?.cancel()
+        runs[id]?.stopTask = nil
+        let cancellation = detachTurn(in: id)
+        cancelPendingInteractions(in: id)
 
         guard hadRunningTurn else {
-            pendingReplacement = nil
-            guard let reserved = takePendingItem(id: itemID, isSteered: isSteered) else { return }
+            guard let reserved = takePendingItem(itemID, isSteered: isSteered, in: id) else { return }
 
             startTurn(
                 for      : reserved,
+                in       : id,
                 isSteered: isSteered
             )
             return
         }
 
         let transitionID = UUID()
-        pendingReplacement = PendingReplacement(
-            id            : transitionID,
-            conversationID: stoppedConversationID,
-            itemID        : itemID,
-            isSteered     : isSteered
-        )
-
-        stopTask = Task { [weak self] in
-            if let cancelledClient = detached.client,
-               let sessionID = detached.turn?.sessionID {
-                try? await cancelledClient.cancel(sessionID: sessionID)
+        runs[id, default: ThreadRun()].replacement = transitionID
+        runs[id, default: ThreadRun()].stopTask = Task { [weak self] in
+            if let cancellation {
+                try? await cancellation.client.cancel(sessionID: cancellation.sessionID)
             }
             guard let self else { return }
 
             _ = await source.appendEvent(
-                in     : stoppedConversationID,
+                in     : id,
                 type   : .executionStopped,
                 summary: "Stopped"
             )
             guard !Task.isCancelled,
-                  self.conversationID == stoppedConversationID,
-                  self.activeTurn == nil,
-                  self.pendingReplacement?.id == transitionID else {
+                  self.runs[id]?.turn == nil,
+                  self.runs[id]?.replacement == transitionID else {
                 return
             }
 
-            self.stopTask           = nil
-            self.pendingReplacement = nil
-            self.transcript.refresh()
+            self.runs[id]?.stopTask    = nil
+            self.runs[id]?.replacement = nil
+            if self.conversationID == id {
+                self.transcript.refresh()
+            }
 
-            guard let reserved = self.takePendingItem(id: itemID, isSteered: isSteered) else {
-                self.composer.isAnswering = false
-                self.onTurnFinished?(stoppedConversationID)
+            guard let reserved = self.takePendingItem(itemID, isSteered: isSteered, in: id) else {
+                self.forgetRunIfIdle(id)
+                if self.conversationID == id {
+                    self.composer.isAnswering = false
+                }
+                self.onTurnFinished?(id)
                 return
             }
             self.startTurn(
                 for      : reserved,
+                in       : id,
                 isSteered: isSteered
             )
         }
     }
 
+    /// Takes a waiting message out of `id`: from the composer when on screen, from its draft when not.
     private func takePendingItem(
-        id       : UUID,
-        isSteered: Bool
+        _ itemID : UUID,
+        isSteered: Bool,
+        in id    : UUID
     ) -> QueuedDraft? {
-        if isSteered {
-            composer.takeSteered(id: id)
-        } else {
-            composer.removeQueued(id: id)
+        if id == conversationID {
+            return isSteered ? composer.takeSteered(id: itemID) : composer.removeQueued(id: itemID)
         }
+        let list: WritableKeyPath<ThreadDraft, [QueuedDraft]?> = isSteered ? \.waitingSteered : \.queue
+        guard var draft = draftsByConversation[id],
+              var waiting = draft[keyPath: list],
+              let index = waiting.firstIndex(where: { $0.id == itemID }) else { return nil }
+
+        let taken = waiting.remove(at: index)
+        draft[keyPath: list]     = waiting.isEmpty ? nil : waiting
+        draftsByConversation[id] = draft
+        onDraftsChanged?(snapshotDrafts())
+        return taken
     }
 
-    private func detachActiveTurn() -> DetachedTurn {
-        let previousTurn   = activeTurn
-        let previousClient = activeClient
-        let adapterKey     = previousTurn.flatMap { turn in
-            turn.sessionID.map {
-                SessionAdapterKey(
+    /// The message that follows a finished answer in `id`, steered ones first.
+    private func takeNextItem(in id: UUID) -> (message: QueuedDraft, isSteered: Bool)? {
+        let draft   = id == conversationID ? composer.captureDraft() : draftsByConversation[id]
+        let steered = draft?.waitingSteered?.first
+        guard let next = steered ?? draft?.queue?.first,
+              let taken = takePendingItem(next.id, isSteered: steered != nil, in: id) else { return nil }
+
+        return (taken, steered != nil)
+    }
+
+    /// Cuts the turn of `id` loose, so nothing it still reports is applied. Returns what to tell its agent.
+    private func detachTurn(in id: UUID) -> Cancellation? {
+        guard let run = runs[id] else { return nil }
+
+        run.replyTask?.cancel()
+        runs[id]?.replyTask = nil
+        runs[id]?.turn      = nil
+        runs[id]?.client    = nil
+
+        var cancellation: Cancellation?
+        if let turn = run.turn {
+            reportUsage(of: turn)
+            if let sessionID = turn.sessionID {
+                adaptersByKey.removeValue(forKey: SessionAdapterKey(
                     provider            : turn.provider,
-                    sessionID           : $0,
+                    sessionID           : sessionID,
                     connectionGeneration: turn.connectionGeneration
-                )
+                ))
+                if let client = run.client {
+                    cancellation = (client, sessionID)
+                }
             }
         }
-        let wasActive = previousTurn != nil || replyTask != nil || composer.isAnswering
-        if let previousTurn {
-            reportUsage(of: previousTurn)
-        }
+        forgetRunIfIdle(id)
+        return cancellation
+    }
 
-        replyTask?.cancel()
-        replyTask    = nil
-        activeTurn   = nil
-        activeClient = nil
-        if let adapterKey {
-            adaptersByKey.removeValue(forKey: adapterKey)
+    private func forgetRunIfIdle(_ id: UUID) {
+        if runs[id]?.isIdle == true {
+            runs[id] = nil
         }
-        return DetachedTurn(
-            turn      : previousTurn,
-            client    : previousClient,
-            adapterKey: adapterKey,
-            wasActive : wasActive
-        )
     }
 
     /// Resolves pasted, dropped, or chosen attachment sources off the main actor and delivers them
@@ -772,19 +842,20 @@ final class ConversationViewModel {
     /// pointed to.
     private func delivery(
         of outgoing   : QueuedDraft,
-        through client: any ACPClientProtocol
+        through client: any ACPClientProtocol,
+        in id         : UUID
     ) async throws(AttachmentError) -> AttachmentDelivery {
         var capabilities = ACPAgentCapabilities()
         if case .ready(_, let advertised) = await client.connectionState() {
             capabilities = advertised
         }
         let delivery = try await AttachmentDelivery.prepare(
-            text        : outgoing.text,
+            text        : QuoteDelivery.text(of: outgoing.text, quoting: outgoing.quotes),
             attachments : outgoing.attachments,
             store       : attachmentStore,
             capabilities: capabilities
         )
-        if !delivery.links.isEmpty, !Task.isCancelled {
+        if !delivery.links.isEmpty, !Task.isCancelled, conversationID == id {
             let names = delivery.links.formatted(.list(type: .and))
             composer.attachmentNotice = "\(names): sent as a path, not as content. The agent has to open it by itself."
         }
@@ -826,25 +897,30 @@ final class ConversationViewModel {
     }
 
     private func startTurn(
-        for outgoing: QueuedDraft,
-        isSteered   : Bool = false
+        for outgoing           : QueuedDraft,
+        in activeConversationID: UUID,
+        isSteered              : Bool = false
     ) {
-        let activeConversationID = conversationID
-        let requestedSelection   = outgoing.modelSelection ?? composer.modelSelection
-        let provider             = requestedSelection.provider
+        let isShown            = activeConversationID == conversationID
+        let requestedSelection = outgoing.modelSelection
+            ?? (isShown ? nil : draftsByConversation[activeConversationID]?.modelSelection)
+            ?? (isShown ? composer.modelSelection : composer.defaultModelSelection)
+        let provider           = requestedSelection.provider
         var turn = ConversationTurn(
             conversationID: activeConversationID,
             provider      : provider
         )
-        activeTurn           = turn
-        activeClient         = nil
-        composer.isAnswering = true
+        runs[activeConversationID, default: ThreadRun()].turn = turn
+        runs[activeConversationID]?.client = nil
+        if isShown {
+            composer.isAnswering = true
+        }
         onTurnStarted?(activeConversationID)
 
-        replyTask?.cancel()
+        runs[activeConversationID]?.replyTask?.cancel()
         // A turn sent right after Stop waits for the stopped one to be really over.
-        let stopping = stopTask
-        replyTask = Task { [weak self] in
+        let stopping = runs[activeConversationID]?.stopTask
+        runs[activeConversationID]?.replyTask = Task { [weak self] in
             await stopping?.value
             guard let self else { return }
             // The agent has what it was given, or the message failed: a pasted image is needed no more.
@@ -855,7 +931,7 @@ final class ConversationViewModel {
                 authorID   : nil,
                 text       : outgoing.text,
                 delivery   : .completed,
-                quote      : outgoing.quote,
+                quotes     : outgoing.quotes,
                 attachments: outgoing.attachments,
                 isSteered  : isSteered
             )
@@ -893,8 +969,8 @@ final class ConversationViewModel {
                     connectionGeneration: generation,
                     sessionID           : nil
                 )
-                self.activeTurn   = turn
-                self.activeClient = client
+                self.runs[activeConversationID]?.turn   = turn
+                self.runs[activeConversationID]?.client = client
                 self.ensureListener(for: provider, client: client, generation: generation)
 
                 let profile = await self.acpRegistry.profile(for: provider)
@@ -951,7 +1027,9 @@ final class ConversationViewModel {
                 // silently swapping models on rejection (`COCO-009`).
                 let advertised = await client.sessionOptions(sessionID: sessionID)
                 guard self.owns(turn) else { return }
-                self.composer.applyLiveSessionOptions(advertised, for: provider)
+                if self.conversationID == activeConversationID {
+                    self.composer.applyLiveSessionOptions(advertised, for: provider)
+                }
 
                 do {
                     try await client.configureSession(
@@ -959,15 +1037,19 @@ final class ConversationViewModel {
                         selection: requestedSelection
                     )
                     guard self.owns(turn) else { return }
-                    self.composer.activeSessionSelection = requestedSelection
+                    if self.conversationID == activeConversationID {
+                        self.composer.activeSessionSelection = requestedSelection
+                    }
                 } catch {
                     guard self.owns(turn) else { return }
-                    self.composer.catalogueErrorByProvider[provider] = "Model option rejected: \(error.localizedDescription)"
+                    if self.conversationID == activeConversationID {
+                        self.composer.catalogueErrorByProvider[provider] = "Model option rejected: \(error.localizedDescription)"
+                    }
                     throw error
                 }
 
-                turn.sessionID  = sessionID
-                self.activeTurn = turn
+                turn.sessionID = sessionID
+                self.runs[activeConversationID]?.turn = turn
                 let resolvedKey = SessionAdapterKey(
                     provider            : provider,
                     sessionID           : sessionID,
@@ -995,7 +1077,7 @@ final class ConversationViewModel {
                     return
                 }
 
-                let delivery = try await self.delivery(of: outgoing, through: client)
+                let delivery = try await self.delivery(of: outgoing, through: client, in: activeConversationID)
                 guard self.owns(turn) else {
                     self.adaptersByKey.removeValue(forKey: resolvedKey)
                     return
@@ -1003,7 +1085,7 @@ final class ConversationViewModel {
 
                 turn.promptedAt = .now
                 turn.model      = requestedSelection.model
-                self.activeTurn = turn
+                self.runs[activeConversationID]?.turn = turn
 
                 _ = try await client.prompt(
                     sessionID: sessionID,
@@ -1043,24 +1125,19 @@ final class ConversationViewModel {
                 }
 
                 self.adaptersByKey.removeValue(forKey: resolvedKey)
-                let nextSteered = self.composer.takeFirstSteered()
-                let nextQueued  = nextSteered == nil ? self.composer.takeFirstQueued() : nil
+                let next = self.takeNextItem(in: activeConversationID)
 
-                self.activeTurn           = nil
-                self.activeClient         = nil
-                self.composer.isAnswering = false
-                self.replyTask            = nil
+                self.endTurn(in: activeConversationID)
                 self.reportUsage(of: turn, usage: usage)
                 self.onTurnFinished?(activeConversationID)
                 self.onAnswered?(activeConversationID)
 
-                if let nextSteered {
+                if let next {
                     self.startTurn(
-                        for      : nextSteered,
-                        isSteered: true
+                        for      : next.message,
+                        in       : activeConversationID,
+                        isSteered: next.isSteered
                     )
-                } else if let nextQueued {
-                    self.startTurn(for: nextQueued)
                 }
             } catch {
                 guard self.owns(turn) else {
@@ -1075,7 +1152,9 @@ final class ConversationViewModel {
                 }
                 let profile = await self.acpRegistry.profile(for: provider)
                 var usage: TurnUsage?
-                if turn.promptedAt != nil, let client = self.activeClient, let sessionID = turn.sessionID {
+                if turn.promptedAt != nil,
+                   let client = self.runs[activeConversationID]?.client,
+                   let sessionID = turn.sessionID {
                     usage = await client.lastTurnUsage(for: sessionID)
                 }
                 guard self.owns(turn) else { return }
@@ -1092,13 +1171,23 @@ final class ConversationViewModel {
                 guard self.owns(turn) else { return }
 
                 self.transcript.refresh()
-                self.activeTurn           = nil
-                self.activeClient         = nil
-                self.composer.isAnswering = false
-                self.replyTask            = nil
+                self.endTurn(in: activeConversationID)
                 self.reportUsage(of: turn, failed: true, usage: usage)
                 self.onTurnFailed?(activeConversationID)
             }
+        }
+    }
+
+    /// Clears a turn that came to its own end, answered or failed.
+    private func endTurn(in id: UUID) {
+        runs[id]?.turn      = nil
+        runs[id]?.client    = nil
+        runs[id]?.replyTask = nil
+        forgetRunIfIdle(id)
+        // An agent that died while asking is no longer waiting.
+        cancelPendingInteractions(in: id)
+        if conversationID == id {
+            composer.isAnswering = false
         }
     }
 
@@ -1148,71 +1237,80 @@ final class ConversationViewModel {
         return generation
     }
 
-    private func handlePermissionBridgeChange(_ request: ACPPermissionRequest?) {
-        if let request {
-            let targetConversation = conversationID
-            let activeProv         = activeTurn?.provider ?? composer.modelSelection.provider
-            let projectPath        = workingDirectoryProvider?(targetConversation)?.path
-            permissionConversation = targetConversation
-            let toolTitle = request.toolCall?.title?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let resolvedTitle = (toolTitle?.isEmpty == false ? toolTitle : nil) ?? "Permission requested"
-            let interaction = AgentInteraction(
-                kind: .permission(
-                    requestID: request.requestID,
-                    toolKind : request.toolCall?.kind,
-                    toolTitle: resolvedTitle,
-                    detail   : request.toolCall?.locations.first,
-                    options  : request.options
-                )
+    private func handlePermissionRequest(_ request: ACPPermissionRequest) {
+        let owner = sessionsByConversation.first { _, session in
+            session.sessionID == request.sessionID
+                && (request.provider == nil || session.provider == request.provider)
+        }?.key
+        // A thread that has stopped has nobody waiting for the answer.
+        if let owner, runs[owner]?.turn == nil {
+            permissionBridge.respond(to: request, optionID: nil)
+            return
+        }
+
+        let targetConversation = owner ?? conversationID
+        let activeProv         = request.provider
+            ?? runs[targetConversation]?.turn?.provider
+            ?? composer.modelSelection.provider
+        let projectPath        = workingDirectoryProvider?(targetConversation)?.path
+        let toolTitle          = request.toolCall?.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedTitle      = (toolTitle?.isEmpty == false ? toolTitle : nil) ?? "Permission requested"
+        let interaction        = AgentInteraction(
+            kind: .permission(
+                requestID: request.requestID,
+                toolKind : request.toolCall?.kind,
+                toolTitle: resolvedTitle,
+                detail   : request.toolCall?.locations.first,
+                options  : request.options
             )
-            interactionsByID[interaction.id]          = interaction
-            interactionIDByRequest[request.requestID] = interaction.id
-            Task { [weak self] in
-                guard let self else { return }
+        )
+        interactionsByID[interaction.id]        = interaction
+        interactionConversation[interaction.id] = targetConversation
+        requestsByInteraction[interaction.id]   = request
 
-                // Check strictly scoped saved rules before prompting the user.
-                if let matchedOptionID = await self.permissionPolicy.evaluate(
-                    provider   : activeProv,
-                    projectPath: projectPath,
-                    request    : request
-                ) {
-                    _ = await self.source.appendInteraction(
-                        interaction,
-                        in      : targetConversation,
-                        authorID: UUID()
-                    )
-                    if self.conversationID == targetConversation {
-                        self.transcript.refresh()
-                    }
-                    self.resolvePermissionInteraction(
-                        interactionID: interaction.id,
-                        optionID     : matchedOptionID,
-                        persistRule  : false
-                    )
-                    return
-                }
+        Task { [weak self] in
+            guard let self else { return }
 
-                // It may have been withdrawn while the rules were read.
-                if self.permissionBridge.pendingRequest?.requestID == request.requestID,
-                   self.conversationID == targetConversation {
+            // Check strictly scoped saved rules before prompting the user.
+            let matchedOptionID = await self.permissionPolicy.evaluate(
+                provider   : activeProv,
+                projectPath: projectPath,
+                request    : request
+            )
+            // It may have been withdrawn while the rules were read.
+            if matchedOptionID == nil, self.permissionBridge.isPending(request) {
+                self.awaitingPermission[targetConversation] = request
+                if self.conversationID == targetConversation {
                     self.composer.isAwaitingPermission = true
                 }
                 self.onPermissionChange?(targetConversation, request)
-                _ = await self.source.appendInteraction(
-                    interaction,
-                    in      : targetConversation,
-                    authorID: UUID()
-                )
-                if self.conversationID == targetConversation {
-                    self.transcript.refresh()
-                }
             }
-        } else {
-            let targetConversation = permissionConversation ?? conversationID
-            permissionConversation = nil
-            composer.isAwaitingPermission = false
-            onPermissionChange?(targetConversation, nil)
+            _ = await self.source.appendInteraction(
+                self.interactionsByID[interaction.id] ?? interaction,
+                in      : targetConversation,
+                authorID: UUID()
+            )
+            if self.conversationID == targetConversation {
+                self.transcript.refresh()
+            }
+            if let matchedOptionID {
+                self.resolvePermissionInteraction(
+                    interactionID: interaction.id,
+                    optionID     : matchedOptionID,
+                    persistRule  : false
+                )
+            }
         }
+    }
+
+    private func handlePermissionSettled(_ request: ACPPermissionRequest) {
+        guard let id = awaitingPermission.first(where: { $0.value == request })?.key else { return }
+
+        awaitingPermission[id] = nil
+        if conversationID == id {
+            composer.isAwaitingPermission = false
+        }
+        onPermissionChange?(id, nil)
     }
 
     private func handleInteractionAction(_ action: AgentInteractionAction) {
@@ -1247,7 +1345,7 @@ final class ConversationViewModel {
 
             existing.isCollapsed.toggle()
             interactionsByID[interactionID] = existing
-            let targetConversation = conversationID
+            let targetConversation = interactionConversation[interactionID] ?? conversationID
             Task { [weak self] in
                 guard let self else { return }
 
@@ -1266,7 +1364,7 @@ final class ConversationViewModel {
         persistRule  : Bool = true
     ) {
         guard let existing = interactionsByID[interactionID],
-              case .permission(let requestID, let toolKind, let toolTitle, _, let options) = existing.kind,
+              case .permission(_, let toolKind, let toolTitle, _, let options) = existing.kind,
               existing.isPending else { return }
 
         let resolution: AgentInteraction.Resolution
@@ -1285,12 +1383,13 @@ final class ConversationViewModel {
             resolution = .cancelled
         }
 
+        let owner = interactionConversation[interactionID] ?? conversationID
         if persistRule,
            let ruleDecision,
-           let projectPath = workingDirectoryProvider?(conversationID)?.path,
+           let projectPath = workingDirectoryProvider?(owner)?.path,
            !projectPath.isEmpty,
            !toolTitle.isEmpty {
-            let provider = activeTurn?.provider ?? composer.modelSelection.provider
+            let provider = runs[owner]?.turn?.provider ?? composer.modelSelection.provider
             let rule = ACPPermissionRule(
                 provider   : provider,
                 projectPath: projectPath,
@@ -1307,9 +1406,8 @@ final class ConversationViewModel {
             resolution,
             to: existing
         )
-        interactionIDByRequest.removeValue(forKey: requestID)
-        if permissionBridge.pendingRequest?.requestID == requestID {
-            permissionBridge.respond(optionID: optionID)
+        if let request = requestsByInteraction.removeValue(forKey: interactionID) {
+            permissionBridge.respond(to: request, optionID: optionID)
         }
     }
 
@@ -1346,7 +1444,7 @@ final class ConversationViewModel {
         updated.isCollapsed = false
         interactionsByID[updated.id] = updated
 
-        let targetConversation = conversationID
+        let targetConversation = interactionConversation[updated.id] ?? conversationID
         Task { [weak self] in
             guard let self else { return }
 
@@ -1362,7 +1460,9 @@ final class ConversationViewModel {
     }
 
     private func cancelPendingInteractions(in conversationID: UUID) {
-        let pending = interactionsByID.values.filter { $0.isPending && $0.isPermission }
+        let pending = interactionsByID.values.filter {
+            $0.isPending && $0.isPermission && interactionConversation[$0.id] == conversationID
+        }
         for existing in pending {
             var updated         = existing
             updated.resolution  = .cancelled
@@ -1378,8 +1478,10 @@ final class ConversationViewModel {
                 )
                 self.transcript.interactionUpdated(updated)
             }
+            if let request = requestsByInteraction.removeValue(forKey: updated.id) {
+                permissionBridge.respond(to: request, optionID: nil)
+            }
         }
-        interactionIDByRequest.removeAll()
     }
 
     private func ensureListener(

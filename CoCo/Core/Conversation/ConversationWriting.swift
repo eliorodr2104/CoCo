@@ -13,7 +13,7 @@ nonisolated protocol ConversationWriting: Sendable {
         text           : String,
         createdAt      : Date,
         delivery       : MessageDelivery,
-        quote          : MessageQuote?,
+        quotes         : [MessageQuote],
         attachments    : [MessageAttachment],
         isSteered      : Bool
     ) async -> MessageSnapshot
@@ -58,7 +58,7 @@ extension ConversationWriting {
         text           : String,
         createdAt      : Date = Date(),
         delivery       : MessageDelivery = .completed,
-        quote          : MessageQuote? = nil,
+        quotes         : [MessageQuote] = [],
         attachments    : [MessageAttachment] = [],
         isSteered      : Bool = false
     ) async -> MessageSnapshot {
@@ -68,7 +68,7 @@ extension ConversationWriting {
             text       : text,
             createdAt  : createdAt,
             delivery   : delivery,
-            quote      : quote,
+            quotes     : quotes,
             attachments: attachments,
             isSteered  : isSteered
         )

@@ -101,8 +101,8 @@ final class TranscriptRowView: NSView {
     var workspace   : (any WorkspaceOpening)?
     var thinkingBlob: ThinkingBlobView?
 
-    /// The quote's name and excerpt, laid out as `RowPreparation` measured them.
-    var quoteStacks: (name: TextStack?, text: TextStack?) = (nil, nil)
+    /// Each quote's excerpt and note, laid out as `RowPreparation` measured them.
+    var quoteStacks: [(text: TextStack, note: TextStack?)] = []
 
     /// Each finished code block's copy capsule control, by block, which turns into a check once copied.
     var copyIcons  : [Int: NSButton] = [:]

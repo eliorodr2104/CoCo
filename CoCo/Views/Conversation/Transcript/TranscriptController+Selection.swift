@@ -26,7 +26,7 @@ extension TranscriptController {
         for indexPath in collectionView.indexPathsForVisibleItems() where rows.indices.contains(indexPath.item) {
             guard let cell = collectionView.item(at: indexPath) as? TranscriptCell else { continue }
             let row = rows[indexPath.item]
-            cell.rowView.show(selection: selectedRange(ofRow: indexPath.item))
+            cell.rowView.show(selection: drawnSelection(ofRow: indexPath.item))
             let isBubble = RowGeometry.shape(of: row.item.kind) == .bubble
             cell.rowView.isBubbleSelected = isBubble
                 && (row.item.messageID.map(bubbleSelection.contains) ?? false)

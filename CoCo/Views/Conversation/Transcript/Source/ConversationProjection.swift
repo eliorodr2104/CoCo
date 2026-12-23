@@ -259,7 +259,7 @@ nonisolated enum ConversationProjection {
                             date: message.createdAt,
                             authorID: message.authorID,
                             continuesGroup: continues,
-                            quote: message.quote,
+                            quotes: message.quotes,
                             attachments: message.attachments
                         )
                     )
@@ -277,7 +277,7 @@ nonisolated enum ConversationProjection {
                             date: message.createdAt,
                             authorID: nil,
                             continuesGroup: continues,
-                            quote: message.quote,
+                            quotes: message.quotes,
                             attachments: message.attachments
                         )
                     )

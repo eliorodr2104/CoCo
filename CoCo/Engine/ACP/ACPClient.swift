@@ -608,7 +608,8 @@ actor ACPClient: ACPClientProtocol {
                 requestID: id,
                 sessionID: sessionID,
                 toolCall : toolCall,
-                options  : options
+                options  : options,
+                provider : provider
             )
             updatesYield.yield(.permissionRequested(request))
 

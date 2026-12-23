@@ -36,8 +36,10 @@ extension TranscriptController {
         if textSelection?.isEmpty == false {
             add("Copy") { [weak self] in self?.copySelection() }
         }
-        if let quote = quote(ofRow: index) {
-            add("Reply") { [weak self] in self?.onReply?(quote) }
+        if let passage = passage(ofRow: index) {
+            add("Quote…") { [weak self] in self?.quote(passage) }
+        } else if row.item.isQuotable {
+            add("Reply") { [weak self] in self?.reply(toRow: index) }
         }
         if bubbles.count > 1 {
             add("Copy \(bubbles.count) Messages") { [weak self] in self?.copySelection() }
@@ -67,25 +69,18 @@ extension TranscriptController {
 
     // MARK: Replying
 
-    /// What a reply to the row at `index` quotes: the selected text when the
-    /// selection lies inside that message and holds more than blank space, else
-    /// the message's whole text. Nil for a row a reply does not quote (`TranscriptItem.isQuotable`).
-    func quote(ofRow index: Int) -> MessageQuote? {
+    /// Quotes the message at `index`: the words selected in it, which the person can then write about, or
+    /// all of it at once.
+    func reply(toRow index: Int) {
         guard rows.indices.contains(index), rows[index].item.isQuotable, let messageID = rows[index].item.messageID
-        else { return nil }
+        else { return }
 
-        let row      = rows[index]
-        var selected = ""
-        if let selection = textSelection, !selection.isEmpty,
-           selection.anchor.itemID == row.item.id, selection.focus.itemID == row.item.id,
-           let span = selection.span(in: rows) {
-            selected = span.text(in: rows).trimmingCharacters(in: .whitespacesAndNewlines)
+        if let passage = passage(ofRow: index) {
+            quote(passage)
+        } else {
+            let item = rows[index].item
+            onReply?(MessageQuote(messageID: messageID, authorID: item.authorID, text: item.copyText))
         }
-        return MessageQuote(
-            messageID     : messageID,
-            authorID: row.item.authorID,
-            text          : selected.isEmpty ? row.item.copyText : selected
-        )
     }
 
     /// Copies the full source text of the row `id`.
@@ -97,17 +92,16 @@ extension TranscriptController {
 
     /// Replies to the row `id`, as VoiceOver's Reply asks.
     func reply(to id: TranscriptItem.ID) {
-        guard let index = rows.firstIndex(where: { $0.item.id == id }), let quote = quote(ofRow: index)
-        else { return }
+        guard let index = rows.firstIndex(where: { $0.item.id == id }) else { return }
 
-        onReply?(quote)
+        reply(toRow: index)
     }
 
     /// Command R: replies to the focused message.
     func replyToFocused() {
-        guard let index = focusedIndex, let quote = quote(ofRow: index) else { return }
+        guard let index = focusedIndex else { return }
 
-        onReply?(quote)
+        reply(toRow: index)
     }
 
     /// Shift F10 or the context menu key: the focused row's menu, under its surface.

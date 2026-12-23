@@ -29,7 +29,7 @@ struct OutgoingRow: View {
                 .accessibilityHint("Edits this message")
 
             if others > 0 {
-                more
+                ComposerTabMore(count: others, isOpen: isOpen, rows: "waiting messages", action: onToggle)
             }
 
             Button("Send Now", action: onSendNow)
@@ -43,27 +43,6 @@ struct OutgoingRow: View {
 
             ComposerTabCloseButton(title: "Remove Message", help: "Remove this message.", action: onDrop)
         }
-    }
-
-    private var more: some View {
-        Button(action: onToggle) {
-            HStack(spacing: 4) {
-                Text("+\(others)")
-                    .font(.system(size: 12, weight: .medium).monospacedDigit())
-                    .contentTransition(.numericText())
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .bold))
-                    .rotationEffect(.degrees(isOpen ? 180 : 0))
-            }
-            .padding(.horizontal, 6)
-            .frame(height: 24)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(Color(ComposerBox.quietLabel))
-        .fixedSize()
-        .help(isOpen ? "Show only the next message." : "Show all waiting messages.")
-        .accessibilityLabel(isOpen ? "Show only the next message" : "Show \(others) more waiting messages")
     }
 }
 #endif

@@ -3,36 +3,28 @@ import AppKit
 
 extension TranscriptRowView {
 
-    /// The quote's name and excerpt laid out at the width they were measured
-    /// at, in the label's colours.
+    /// Each quote's excerpt and note laid out at the width they were measured at.
     static func quoteStacks(
-        of row    : PreparedRow,
-        assistantName: String,
-        style     : TranscriptStyle
-    ) -> (name: TextStack?, text: TextStack?) {
-        guard let quote = row.item.quote, let frame = row.geometry.quoteText else { return (nil, nil) }
+        of row: PreparedRow,
+        style : TranscriptStyle
+    ) -> [(text: TextStack, note: TextStack?)] {
+        let lines = RowPreparation.quoteLines(among: row.item.quotes)
 
-        let name       = row.geometry.quoteName.map { _ in
-            RowPreparation.textStack(
-                RowPreparation.quoteName(
-                    assistantName,
-                    style: style,
-                    color: .labelColor
+        return zip(row.item.quotes, row.geometry.quotes).map { quote, place in
+            (
+                text: RowPreparation.textStack(
+                    RowPreparation.quoteExcerpt(quote, style: style),
+                    width       : place.text.width,
+                    maximumLines: lines
                 ),
-                width       : frame.width,
-                maximumLines: 1
+                note: quote.note.map { note in
+                    RowPreparation.textStack(
+                        RowPreparation.quoteNote(note, style: style),
+                        width: place.text.width
+                    )
+                }
             )
         }
-        let text       = RowPreparation.textStack(
-            RowPreparation.quoteExcerpt(
-                quote,
-                style: style,
-                color: .secondaryLabelColor
-            ),
-            width       : frame.width,
-            maximumLines: RowGeometry.quoteLines
-        )
-        return (name, text)
     }
 
     static func isPersonMessage(_ row: PreparedRow) -> Bool {

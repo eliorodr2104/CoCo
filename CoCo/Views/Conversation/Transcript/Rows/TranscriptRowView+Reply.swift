@@ -74,7 +74,7 @@ extension TranscriptRowView {
 
     override func resetCursorRects() {
         if let row, let line = Self.lineFrame(of: row) { addCursorRect(line, cursor: .pointingHand) }
-        if let quote = row?.geometry.quote { addCursorRect(quote, cursor: .pointingHand) }
+        for quote in row?.geometry.quotes ?? [] { addCursorRect(quote.band, cursor: .pointingHand) }
     }
 }
 #endif

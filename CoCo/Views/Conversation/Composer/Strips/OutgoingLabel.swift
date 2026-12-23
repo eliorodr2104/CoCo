@@ -17,6 +17,20 @@ struct OutgoingLabel: View {
                 .font(.system(size: 12, weight: .medium))
                 .fixedSize()
 
+            if message.quotes > 0 {
+                HStack(spacing: 2) {
+                    Image(systemName: "quote.opening")
+                    if message.quotes > 1 {
+                        Text("\(message.quotes)").monospacedDigit()
+                    }
+                }
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Color(ComposerBox.quietLabel))
+                .fixedSize()
+                .accessibilityElement()
+                .accessibilityLabel(message.quotes == 1 ? "With a quote" : "With \(message.quotes) quotes")
+            }
+
             Text(message.text)
                 .font(ComposerTab.font)
                 .foregroundStyle(Color(ComposerBox.quietLabel))

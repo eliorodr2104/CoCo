@@ -23,6 +23,8 @@ struct ComposerPanelHost: ViewModifier {
     let isTakingIn: Bool
     /// The last steered message to join the conversation, of each model that shows its own.
     let steers    : [ComposerSteerIntake]
+    /// Quotes that came down into their row so far.
+    let landings  : Int
     let onAttach  : (([AttachmentSource]) -> Void)?
 
     /// A file held over the body or near it.
@@ -193,6 +195,11 @@ struct ComposerPanelHost: ViewModifier {
                     takeIn(steer)
                 }
             }
+            .onChange(of: landings) {
+                let row = frame.height - shoulder + ComposerTab.height / 2
+                close(in: ComposerMelt.Path(message: nil, from: row, to: row))
+                recoil()
+            }
             .onChange(of: panel?.id) {
                 if let panel {
                     present(panel)
@@ -354,13 +361,21 @@ struct ComposerPanelHost: ViewModifier {
     private func takeIn(_ steer: ComposerSteerIntake) {
         guard !reducesMotion else { return }
 
-        let row  = min(steer.row, OutgoingStrip.visibleRows - 1)
+        let row  = min(steer.row, ComposerTabShade.visibleRows - 1)
         let box  = frame.height - shoulder
-        melting  = ComposerMelt.Path(
-            message: steer.message,
-            from   : frame.height - (CGFloat(row) + 0.5) * ComposerTab.height,
-            to     : max(box - 34, box / 2)
+        close(
+            in: ComposerMelt.Path(
+                message: steer.message,
+                from   : frame.height - (CGFloat(row) + 0.5) * ComposerTab.height,
+                to     : max(box - 34, box / 2)
+            )
         )
+        recoil(after: 0.16)
+    }
+
+    /// The ring of light closing where the glass takes something in, and the rim answering it.
+    private func close(in path: ComposerMelt.Path) {
+        melting  = path
         melt     = 0
         intakes += 1
         let id   = intakes
@@ -371,7 +386,6 @@ struct ComposerPanelHost: ViewModifier {
 
             melting = nil
         }
-        recoil(after: 0.16)
     }
 
     // MARK: - Motion

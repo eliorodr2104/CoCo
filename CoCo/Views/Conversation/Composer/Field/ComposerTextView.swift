@@ -32,6 +32,8 @@ final class ComposerTextView: NSTextView {
     var onPopupKey     : ((PopupKey) -> Bool)?
     var onFocus        : ((Bool) -> Void)?
 
+    private var awaitsFocus = false
+
     var placeholder: String = "" {
         didSet {
             guard placeholder != oldValue else { return }
@@ -89,6 +91,20 @@ final class ComposerTextView: NSTextView {
 
     /// Vibrancy would wash the text out into the glass behind it.
     override var allowsVibrancy: Bool { false }
+
+    /// Takes the keyboard, as soon as it is in a window if it is not yet: a field that has only just
+    /// appeared can be asked before that.
+    func takeFocus() {
+        awaitsFocus = window == nil
+        window?.makeFirstResponder(self)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if awaitsFocus, window != nil {
+            takeFocus()
+        }
+    }
 
     override func becomeFirstResponder() -> Bool {
         let accepts = super.becomeFirstResponder()

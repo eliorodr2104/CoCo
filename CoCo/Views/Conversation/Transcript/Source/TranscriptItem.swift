@@ -44,7 +44,7 @@ nonisolated struct TranscriptItem: Sendable, Hashable, Identifiable {
     let authorID: UUID?
     let continuesGroup: Bool
     var endsGroup = false
-    var quote: MessageQuote?
+    var quotes: [MessageQuote] = []
     var attachments: [MessageAttachment] = []
 
     var isSeparator: Bool {
@@ -78,7 +78,8 @@ nonisolated struct TranscriptItem: Sendable, Hashable, Identifiable {
     var copyText: String {
         switch kind {
         case .personMessage(let text, _, _), .assistantReply(let text, _):
-            text
+            // A message can be nothing but what its quotes say.
+            text.isEmpty ? quotes.compactMap(\.note).joined(separator: "\n\n") : text
         case .toolRun(let steps, let isExpanded, let ending, _):
             ToolStep.copyText(of: steps, isExpanded: isExpanded, ending: ending)
         case .agentInteraction(let interaction):
@@ -106,7 +107,7 @@ nonisolated struct TranscriptItem: Sendable, Hashable, Identifiable {
             authorID: authorID,
             continuesGroup: continuesGroup ?? self.continuesGroup,
             endsGroup: endsGroup,
-            quote: quote,
+            quotes: quotes,
             attachments: attachments
         )
     }

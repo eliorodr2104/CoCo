@@ -11,10 +11,10 @@ extension TranscriptRowView {
             onAction?(.copyBlock(index: block))
             return
         }
-        // The quote goes to its message; the press first takes the keyboard, as on any row.
-        if let quote = row?.geometry.quote, quote.contains(point) {
+        // A quote goes to its message; the press first takes the keyboard, as on any row.
+        if let index = row?.geometry.quotes.firstIndex(where: { $0.band.contains(point) }) {
             onPointer?(.press, event.locationInWindow)
-            onAction?(.openQuote)
+            onAction?(.openQuote(index: index))
             return
         }
         guard let row, blockCharacter(at: point, boundary: true) != nil || row.geometry.surface.contains(point)

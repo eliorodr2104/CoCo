@@ -17,6 +17,8 @@ extension ComposerBox {
         var isTakingIn = false
         /// Steered messages the glass took in.
         var steers     : [ComposerSteerIntake] = []
+        /// Quotes the glass took in so far.
+        var landings   = 0
         /// Takes files and images dropped anywhere on the box.
         var onAttach   : (([AttachmentSource]) -> Void)?
 

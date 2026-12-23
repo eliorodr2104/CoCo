@@ -82,7 +82,7 @@ actor InMemoryConversationSource: ConversationWindowSource, ConversationWriting 
         text: String,
         createdAt: Date = Date(),
         delivery: MessageDelivery = .completed,
-        quote: MessageQuote? = nil,
+        quotes: [MessageQuote] = [],
         attachments: [MessageAttachment] = [],
         isSteered: Bool = false
     ) -> MessageSnapshot {
@@ -95,7 +95,7 @@ actor InMemoryConversationSource: ConversationWindowSource, ConversationWriting 
             createdAt: createdAt,
             sequence: nextSequence,
             delivery: delivery,
-            quote: quote,
+            quotes: quotes,
             attachments: attachments,
             isSteered: isSteered
         )
@@ -122,7 +122,7 @@ actor InMemoryConversationSource: ConversationWindowSource, ConversationWriting 
             createdAt: existing.createdAt,
             sequence: existing.sequence,
             delivery: delivery ?? existing.delivery,
-            quote: existing.quote,
+            quotes: existing.quotes,
             attachments: existing.attachments,
             isSteered: existing.isSteered
         )

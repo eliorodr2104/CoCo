@@ -86,11 +86,11 @@ extension TranscriptController {
                 return
             }
             workspace.open(url)
-        case .openQuote:
-            guard let quote = row.item.quote else { return }
+        case .openQuote(let index):
+            guard row.item.quotes.indices.contains(index) else { return }
             // The keyboard follows the reader to the quoted message, so this row keeps no action outlined.
             setFocusedAction(nil)
-            revealQuoted(quote.messageID)
+            revealQuoted(row.item.quotes[index].messageID)
         case .openAttachment(let index, let tile):
             if let file = AttachmentShelf.tile(tile, of: index, in: row.text) { onOpenAttachment?(file) }
         }

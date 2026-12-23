@@ -35,6 +35,7 @@ struct ComposerBar: View {
     private var queuesDuringRun: Bool = false
     private var attachHandler  : (([AttachmentSource]) -> Void)?
     private var attachedCount  : Int = 0
+    private var hasNotes       : Bool = false
     private var steerAction    : (() -> Void)?
     private var focusAction    : ((Bool) -> Void)?
 
@@ -60,15 +61,15 @@ struct ComposerBar: View {
     }
 
     var canSend: Bool {
-        canAnswer && !isAnswering && (hasText || attachedCount > 0)
+        canAnswer && !isAnswering && hasContent
     }
 
     var canQueue: Bool {
-        queuesDuringRun && canAnswer && isAnswering && (hasText || attachedCount > 0)
+        queuesDuringRun && canAnswer && isAnswering && hasContent
     }
 
     var canSteer: Bool {
-        steerAction != nil && canQueue && hasText && attachedCount == 0
+        steerAction != nil && canQueue && attachedCount == 0
     }
 
     var placeholder: String {
@@ -79,6 +80,10 @@ struct ComposerBar: View {
 
     private var hasText: Bool {
         !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var hasContent: Bool {
+        hasText || attachedCount > 0 || hasNotes
     }
 
     var body: some View {
@@ -157,6 +162,13 @@ struct ComposerBar: View {
         var copy           = self
         copy.attachHandler = handler
         copy.attachedCount = handler == nil ? 0 : count
+        return copy
+    }
+
+    /// Lets a draft go with nothing but what its quotes say.
+    func carriesNotes(_ carries: Bool) -> ComposerBar {
+        var copy      = self
+        copy.hasNotes = carries
         return copy
     }
 

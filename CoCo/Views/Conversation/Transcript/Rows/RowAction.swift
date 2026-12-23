@@ -5,11 +5,11 @@ nonisolated enum RowAction: Sendable, Hashable {
 
     case copyBlock(index: Int)
     case openLink(destination: String, block: Int, range: NSRange)
-    case openQuote
+    case openQuote(index: Int)
     case openAttachment(block: Int, tile: Int)
 
     static func actions(in row: PreparedRow) -> [RowAction] {
-        (row.item.quote == nil ? [] : [.openQuote]) + actions(in: row.text)
+        row.item.quotes.indices.map { .openQuote(index: $0) } + actions(in: row.text)
     }
 
     static func actions(in text: PreparedText) -> [RowAction] {

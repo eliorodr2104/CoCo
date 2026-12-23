@@ -14,7 +14,8 @@ final class ComposerViewModel {
     let defaultModelSelection: ModelSelection
 
     var draft                : String = ""
-    var draftQuote           : MessageQuote?
+    /// What the next message quotes, in the order it was quoted.
+    var draftQuotes          : [MessageQuote] = []
     var attachments          : [MessageAttachment] = [] {
         didSet { onAttachmentsChanged?() }
     }
@@ -158,7 +159,7 @@ final class ComposerViewModel {
     func captureDraft() -> ThreadDraft {
         ThreadDraft(
             text          : draft,
-            quote         : draftQuote,
+            quotes        : draftQuotes,
             attachments   : attachments,
             modelSelection: modelSelection,
             queue         : queue.isEmpty ? nil : queue,
@@ -169,7 +170,7 @@ final class ComposerViewModel {
     /// Restores a thread's saved draft and pending queues, resetting live model state and page indices.
     func applyDraft(_ saved: ThreadDraft) {
         draft              = saved.text
-        draftQuote         = saved.quote
+        draftQuotes        = saved.quotes
         attachments        = saved.attachments
         modelSelection     = saved.modelSelection ?? defaultModelSelection
         queue              = saved.queue ?? []
@@ -327,7 +328,7 @@ final class ComposerViewModel {
     }
 
     var hasContent: Bool {
-        hasText || !attachments.isEmpty
+        hasText || !attachments.isEmpty || draftQuotes.hasNotes
     }
 
     var canSend: Bool {
@@ -339,7 +340,7 @@ final class ComposerViewModel {
     }
 
     var canSteer: Bool {
-        canQueue && hasText && attachments.isEmpty
+        canQueue && attachments.isEmpty
     }
 
     var placeholder: String {
@@ -357,17 +358,16 @@ final class ComposerViewModel {
     }
 
     private func consumeEditableDraft() -> QueuedDraft? {
-        let trimmedText = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedText.isEmpty || !attachments.isEmpty else { return nil }
+        guard hasContent else { return nil }
 
         let taken = QueuedDraft(
-            text          : trimmedText,
+            text          : draft.trimmingCharacters(in: .whitespacesAndNewlines),
             attachments   : attachments,
-            quote         : draftQuote,
+            quotes        : draftQuotes,
             modelSelection: modelSelection
         )
         draft              = ""
-        draftQuote         = nil
+        draftQuotes        = []
         attachments        = []
         isBrowsingProjects = false
         return taken
@@ -426,7 +426,7 @@ final class ComposerViewModel {
             queue.insert(current, at: place)
         }
         draft       = item.text
-        draftQuote  = item.quote ?? draftQuote
+        draftQuotes = item.quotes
         attachments = item.attachments
         requestFocus()
         onDraftChanged?()
@@ -478,15 +478,29 @@ final class ComposerViewModel {
         toolsStarted += 1
     }
 
-    /// Stores the message being replied to and requests keyboard focus in the field.
+    /// Quotes a message, unless the draft already quotes the same words of it, and goes back to the field.
     func beginReply(to quote: MessageQuote) {
-        draftQuote = quote
+        if !draftQuotes.contains(where: { $0.messageID == quote.messageID && $0.text == quote.text }) {
+            saveQuote(quote)
+        }
         requestFocus()
     }
 
-    /// Clears the pending reply quote.
-    func clearQuote() {
-        draftQuote = nil
+    /// Adds `quote` to the draft, or puts it in the place of the one it is a new version of.
+    func saveQuote(_ quote: MessageQuote) {
+        if let index = draftQuotes.firstIndex(where: { $0.id == quote.id }) {
+            draftQuotes[index] = quote
+        } else {
+            draftQuotes.append(quote)
+        }
+        onDraftChanged?()
+    }
+
+    func removeQuote(id: UUID) {
+        guard draftQuotes.contains(where: { $0.id == id }) else { return }
+
+        draftQuotes.removeAll { $0.id == id }
+        onDraftChanged?()
     }
 
     /// Increments the focus request counter so the hosted field becomes first responder.

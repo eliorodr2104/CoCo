@@ -43,11 +43,11 @@ nonisolated enum RowPreparation {
                 measured[key] = size
                 return size
             }
-            let quote = item.quote.map { quote in
+            let quotes = item.quotes.map { quote in
                 quoteSize(
                     quote,
+                    lines: quoteLines(among: item.quotes),
                     of: item.kind,
-                    assistantName: assistantName,
                     rowWidth: width,
                     style: style,
                     cache: cache,
@@ -69,7 +69,7 @@ nonisolated enum RowPreparation {
                     style: style,
                     blocks: text.blocks.map(\.kind),
                     sizes: sizes,
-                    quote: quote,
+                    quotes: quotes,
                     interactionSize: interactionSize,
                     errorSuggestionSize: errorSuggestionSizes[item.id]
                 )
@@ -80,38 +80,42 @@ nonisolated enum RowPreparation {
 
     private static func quoteSize(
         _ quote: MessageQuote,
+        lines: Int,
         of kind: TranscriptItem.Kind,
-        assistantName: String,
         rowWidth: CGFloat,
         style: TranscriptStyle,
         cache: LayoutMeasurementCache,
         measured: inout [LayoutMeasurementCache.Key: CGSize]
-    ) -> RowGeometry.QuoteSize {
+    ) -> RowQuote.Size {
         let limit = RowGeometry.quoteWidthLimit(for: kind, rowWidth: rowWidth, style: style)
         func size(of text: NSAttributedString, lines: Int) -> CGSize {
             var content = PreparedBlock(kind: .quote)
-            content.append(text.string, role: lines == 1 ? .captionStrong : .caption)
+            content.append(text.string, role: .caption)
             let key = LayoutMeasurementCache.Key(content: content, width: limit, style: style, lines: lines)
             if let known = cache.size(for: key) ?? measured[key] { return known }
             let size = measure(text, width: limit, maximumLines: lines)
             measured[key] = size
             return size
         }
-        let name = quote.isFromPerson ? nil : size(of: quoteName(assistantName, style: style), lines: 1).width
-        return RowGeometry.QuoteSize(
-            text: size(of: quoteExcerpt(quote, style: style), lines: RowGeometry.quoteLines),
+        return RowQuote.Size(
+            text: size(of: quoteExcerpt(quote, style: style), lines: lines),
             width: limit,
-            name: name
+            note: quote.note.map { size(of: quoteNote($0, style: style), lines: 0) }
         )
     }
 
-    static func quoteExcerpt(
-        _ quote: MessageQuote,
+    /// Several quotes keep to a line each, so the message under them stays in sight.
+    static func quoteLines(among quotes: [MessageQuote]) -> Int {
+        quotes.count > 1 ? 1 : RowGeometry.quoteLines
+    }
+
+    static func quoteNote(
+        _ note: String,
         style: TranscriptStyle,
-        color: NSColor = .secondaryLabelColor
+        color: NSColor = .labelColor
     ) -> NSAttributedString {
         NSAttributedString(
-            string: quote.excerpt,
+            string: note,
             attributes: [
                 .font: style.textFont(ofSize: style.quotePointSize),
                 .foregroundColor: color,
@@ -119,15 +123,15 @@ nonisolated enum RowPreparation {
         )
     }
 
-    static func quoteName(
-        _ name: String,
+    static func quoteExcerpt(
+        _ quote: MessageQuote,
         style: TranscriptStyle,
-        color: NSColor = .labelColor
+        color: NSColor = TranscriptColors.quoteText
     ) -> NSAttributedString {
         NSAttributedString(
-            string: name,
+            string: quote.excerpt,
             attributes: [
-                .font: style.textFont(ofSize: style.captionPointSize, weight: .bold),
+                .font: style.textFont(ofSize: style.quotePointSize),
                 .foregroundColor: color,
             ]
         )

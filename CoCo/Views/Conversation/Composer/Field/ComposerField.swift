@@ -78,7 +78,7 @@ struct ComposerField: NSViewRepresentable {
             Task { @MainActor [weak textView] in
                 guard let textView else { return }
 
-                textView.window?.makeFirstResponder(textView)
+                textView.takeFocus()
                 if let expectedSelection, textView.string == expectedSelection {
                     textView.selectAll(nil)
                 }

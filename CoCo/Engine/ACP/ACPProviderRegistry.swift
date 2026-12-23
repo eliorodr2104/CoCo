@@ -12,6 +12,8 @@ actor ACPProviderRegistry {
     private var mcpServers       : [MCPServerConfig]
     private var projectMCP       : [UUID: [MCPServerConfig]] = [:]
     private var clients          : [ModelProvider: any ACPClientProtocol] = [:]
+    /// Connections being opened, shared by the turns that ask for the same provider meanwhile.
+    private var connecting       : [ModelProvider: Task<Result<any ACPClientProtocol, ACPError>, Never>] = [:]
     private let clientFactory    : @Sendable (ACPAgentProfile, (any ACPPermissionHandling)?, ProviderDiagnosticsStore) -> any ACPClientProtocol
     private let permissionHandler: (any ACPPermissionHandling)?
 
@@ -218,6 +220,22 @@ actor ACPProviderRegistry {
     }
 
     func connect(provider: ModelProvider) async throws(ACPError) -> any ACPClientProtocol {
+        if let opening = connecting[provider] {
+            return try await opening.value.get()
+        }
+        let opening = Task { () async -> Result<any ACPClientProtocol, ACPError> in
+            do throws(ACPError) {
+                return .success(try await openConnection(provider: provider))
+            } catch {
+                return .failure(error)
+            }
+        }
+        connecting[provider] = opening
+        defer { connecting[provider] = nil }
+        return try await opening.value.get()
+    }
+
+    private func openConnection(provider: ModelProvider) async throws(ACPError) -> any ACPClientProtocol {
         if let existing = clients[provider] {
             let state = await existing.connectionState()
             switch state {

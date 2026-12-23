@@ -104,6 +104,7 @@ struct ComposerBox: View {
                 rim       : controls.rim,
                 isTakingIn: controls.isTakingIn,
                 steers    : controls.steers,
+                landings  : controls.landings,
                 onAttach  : controls.onAttach
             )
         )

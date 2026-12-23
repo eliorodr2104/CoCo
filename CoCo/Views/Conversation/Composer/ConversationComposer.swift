@@ -17,6 +17,8 @@ struct ConversationComposer: View {
     let onAttach     : ([AttachmentSource]) -> Void
     var onSendNow    : (UUID) -> Void = { _ in }
     var onRevealQuote: (UUID) -> Void = { _ in }
+    /// The card where a quote is written, when there is one.
+    var quoteCard    : QuoteCardModel?
     var onRelease    : (() -> Void)?
     var onSteer      : (() -> Void)?
     var onAddProvider: () -> Void = {}
@@ -52,9 +54,20 @@ struct ConversationComposer: View {
     @State
     private var showsOutgoing = false
 
-    /// How far that list has risen over its first row.
+    /// The list of quotes is open.
+    @State
+    private var showsQuotes = false
+
+    /// How far each list has risen over its first row.
     @State
     private var outgoingRise: CGFloat = 0
+
+    @State
+    private var quotesRise: CGFloat = 0
+
+    /// The rows above the field, in global space, from the top of the composer's glass to its box.
+    @State
+    private var shelf: CGRect = .zero
 
     @State
     private var measuredHeight: CGFloat = 0
@@ -83,7 +96,7 @@ struct ConversationComposer: View {
                 .boxed(resolvedControls)
                 .composerScrollPill(
                     pill        : scrollPill,
-                    isSuppressed: viewModel.openPanel != nil,
+                    isSuppressed: viewModel.openPanel != nil || quoteCard?.isOpen == true,
                     onTap       : onScrollToBottom
                 )
                 .overlay(alignment: .topLeading) {
@@ -91,13 +104,46 @@ struct ConversationComposer: View {
                         SentBubbleFlightView(flight: flight)
                     }
                 }
+                .overlay(alignment: .topLeading) {
+                    if let quoteCard {
+                        QuoteCardView(
+                            model: quoteCard,
+                            shelf: shelf
+                        )
+                    }
+                }
         }
         .onChange(of: viewModel.openPanel) {
-            if viewModel.openPanel == nil {
-                viewModel.requestFocus()
-            } else {
+            if viewModel.openPanel != nil {
                 showsOutgoing = false
+                showsQuotes   = false
+                quoteCard?.cancel()
+            } else if quoteCard?.isOpen != true {
+                viewModel.requestFocus()
             }
+        }
+        #if DEBUG
+        .onChange(of: debugPreview?.cards) {
+            if let samples {
+                quoteCard?.open(DebugSamples.quote, from: nil, in: samples) { nil }
+            }
+        }
+        #endif
+        // One thing at a time over the conversation.
+        .onChange(of: quoteCard?.isOpen) {
+            if quoteCard?.isOpen == true {
+                viewModel.openPanel = nil
+                showsOutgoing       = false
+                showsQuotes         = false
+            } else if viewModel.openPanel == nil {
+                viewModel.requestFocus()
+            }
+        }
+        .onChange(of: showsOutgoing) {
+            showsQuotes = showsQuotes && !showsOutgoing
+        }
+        .onChange(of: showsQuotes) {
+            showsOutgoing = showsOutgoing && !showsQuotes
         }
         .animation(
             ComposerBar.stripAnimation,
@@ -119,9 +165,9 @@ struct ConversationComposer: View {
         }
     }
 
-    /// The open list covers the chat for a moment, as a panel does, instead of pushing it up.
+    /// An open list covers the chat for a moment, as a panel does, instead of pushing it up.
     private func reportHeight() {
-        viewModel.height = measuredHeight - outgoingRise
+        viewModel.height = measuredHeight - outgoingRise - quotesRise
     }
 
     /// Made-up drafts from the Debug menu, in a model of their own that nothing sends or saves.
@@ -166,9 +212,10 @@ struct ConversationComposer: View {
         if viewModel.isAnswering {
             return onStop
         }
-        if viewModel.draftQuote != nil {
+        // Only what costs nothing to quote again: a note goes with its own button.
+        if let quote = viewModel.draftQuotes.last, quote.note == nil {
             return {
-                viewModel.clearQuote()
+                viewModel.removeQuote(id: quote.id)
             }
         }
         return nil
@@ -191,6 +238,7 @@ struct ConversationComposer: View {
         .attachesFiles {
             viewModel.isFileImporterVisible = true
         }
+        .carriesNotes(viewModel.draftQuotes.hasNotes)
         .steers(onSteer)
         .fieldLink(fieldLink)
     }
@@ -244,6 +292,7 @@ struct ConversationComposer: View {
         merged.rim        = rim
         merged.isTakingIn = viewModel.isTakingInFiles
         merged.steers     = steers
+        merged.landings   = quoteCard?.landings ?? 0
         merged.onAttach   = onAttach
         return merged
     }
@@ -317,8 +366,9 @@ struct ConversationComposer: View {
     /// Never more than two rows at rest: the next message to leave, and what the draft replies to.
     private var strips: some View {
         let waiting = model { !$0.outgoing.isEmpty }
-        let quoted  = model { $0.draftQuote != nil }
+        let quoted  = model { !$0.draftQuotes.isEmpty }
         let isReal  = waiting === viewModel
+        let quotes  = quoteCard?.shownQuotes(in: quoted) ?? quoted.draftQuotes
 
         return VStack(spacing: 0) {
             ComposerTabSlide(value: waiting.outgoing.isEmpty ? nil : waiting.outgoing) { messages in
@@ -347,20 +397,55 @@ struct ConversationComposer: View {
                 }
             }
 
-            ComposerTabSlide(value: quoted.draftQuote) { quote in
+            ComposerTabSlide(value: quotes.isEmpty ? nil : quotes) { quotes in
                 QuoteStrip(
-                    title   : quote.isFromPerson
-                        ? "Reply"
-                        : "Reply to \(viewModel.recipient)",
-                    text    : quote.excerpt,
-                    onRemove: {
-                        quoted.clearQuote()
+                    quotes   : quotes,
+                    recipient: viewModel.recipient,
+                    isBlank  : quoteCard?.isRowBlank == true,
+                    isOpen   : $showsQuotes,
+                    onEdit   : { quote, frame in
+                        edit(quote, at: frame, in: quoted)
                     },
-                    onOpen  : {
+                    onReveal : { quote in
                         onRevealQuote(quote.messageID)
+                    },
+                    onRemove : { quote in
+                        quoted.removeQuote(id: quote.id)
                     }
                 )
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    max(proxy.size.height - ComposerTab.height, 0)
+                } action: { rise in
+                    quotesRise = rise
+                    reportHeight()
+                }
             }
+        }
+        .frame(maxWidth: .infinity)
+        .onGeometryChange(for: CGRect.self) { proxy in
+            proxy.frame(in: .global)
+        } action: {
+            shelf = $0
+        }
+    }
+
+    /// Opens the card out of the row at `frame`; going back, it finds the row next to the field.
+    private func edit(
+        _ quote : MessageQuote,
+        at frame: CGRect,
+        in model: ComposerViewModel
+    ) {
+        quoteCard?.open(quote, from: QuoteOrigin(lines: [frame]), in: model) {
+            guard model.draftQuotes.contains(where: { $0.id == quote.id }) else { return nil }
+
+            return QuoteOrigin(lines: [
+                CGRect(
+                    x     : frame.minX,
+                    y     : shelf.maxY - ComposerTab.height,
+                    width : frame.width,
+                    height: ComposerTab.height
+                ),
+            ])
         }
     }
 

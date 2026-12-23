@@ -10,7 +10,7 @@ nonisolated struct MessageSnapshot: Sendable, Hashable, Identifiable {
     let createdAt: Date
     let sequence: Int
     let delivery: MessageDelivery
-    let quote: MessageQuote?
+    let quotes: [MessageQuote]
     let attachments: [MessageAttachment]
     let isSteered: Bool
 
@@ -24,7 +24,7 @@ nonisolated struct MessageSnapshot: Sendable, Hashable, Identifiable {
         createdAt: Date = Date(),
         sequence: Int,
         delivery: MessageDelivery = .completed,
-        quote: MessageQuote? = nil,
+        quotes: [MessageQuote] = [],
         attachments: [MessageAttachment] = [],
         isSteered: Bool = false
     ) {
@@ -35,7 +35,7 @@ nonisolated struct MessageSnapshot: Sendable, Hashable, Identifiable {
         self.createdAt = createdAt
         self.sequence = sequence
         self.delivery = delivery
-        self.quote = quote
+        self.quotes = quotes
         self.attachments = attachments
         self.isSteered = isSteered
     }

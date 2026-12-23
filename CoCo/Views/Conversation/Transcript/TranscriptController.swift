@@ -71,6 +71,14 @@ final class TranscriptController: NSObject {
     @ObservationIgnored
     var onReply: ((MessageQuote) -> Void)?
 
+    /// Selected words to quote, and where they are drawn.
+    @ObservationIgnored
+    var onQuote: ((MessageQuote, QuoteOrigin?) -> Void)?
+
+    /// The selection a card for a quote is growing out of, not drawn meanwhile.
+    @ObservationIgnored
+    var liftedSelection: TranscriptSelection?
+
     @ObservationIgnored
     var onOpenAppLink: ((String) -> Bool)?
 

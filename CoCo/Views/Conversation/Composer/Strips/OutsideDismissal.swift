@@ -3,11 +3,15 @@ import AppKit
 import SwiftUI
 
 /// Escape, or a click anywhere else in the window, whatever has the keyboard. Put it behind the view that
-/// has to close.
+/// has to close. An input method in the middle of a word keeps its keys.
 struct OutsideDismissal: NSViewRepresentable {
 
     let isActive : Bool
     let onDismiss: () -> Void
+    /// What a click elsewhere does instead, when it is not the same as Escape.
+    var onOutside: (() -> Void)?
+    /// Command-Return.
+    var onConfirm: (() -> Void)?
 
     func makeNSView(context: Context) -> Watcher {
         Watcher()
@@ -18,6 +22,8 @@ struct OutsideDismissal: NSViewRepresentable {
         context: Context
     ) {
         view.onDismiss = onDismiss
+        view.onOutside = onOutside ?? onDismiss
+        view.onConfirm = onConfirm
         view.isActive  = isActive
     }
 
@@ -31,6 +37,8 @@ struct OutsideDismissal: NSViewRepresentable {
     final class Watcher: NSView {
 
         var onDismiss: (() -> Void)?
+        var onOutside: (() -> Void)?
+        var onConfirm: (() -> Void)?
 
         var isActive = false {
             didSet {
@@ -53,15 +61,31 @@ struct OutsideDismissal: NSViewRepresentable {
                 guard let self, event.window === window else { return event }
 
                 if event.type == .keyDown {
-                    guard event.keyCode == 53 else { return event }
-
-                    onDismiss?()
-                    return nil
+                    return take(event) ? nil : event
                 }
                 if !bounds.contains(convert(event.locationInWindow, from: nil)) {
-                    onDismiss?()
+                    onOutside?()
                 }
                 return event
+            }
+        }
+
+        private func take(_ key: NSEvent) -> Bool {
+            if let field = window?.firstResponder as? NSTextView, field.hasMarkedText() {
+                return false
+            }
+            switch key.keyCode {
+                case 53:
+                    onDismiss?()
+                    return true
+                // Return, and Enter on the keypad.
+                case 36, 76:
+                    guard let onConfirm, key.modifierFlags.contains(.command) else { return false }
+
+                    onConfirm()
+                    return true
+                default:
+                    return false
             }
         }
 
