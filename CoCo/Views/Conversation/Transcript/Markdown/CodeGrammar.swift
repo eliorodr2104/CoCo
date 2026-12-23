@@ -16,6 +16,7 @@ nonisolated struct CodeGrammar: Sendable {
         case stylesheet
         case yaml
         case json
+        case shell
     }
 
     var style         = Style.code
@@ -69,7 +70,7 @@ nonisolated struct CodeGrammar: Sendable {
             return CodeGrammar(style: .json, lineComments: ["//"], blockComment: ("/*", "*/"),
                                keywords: ["true", "false", "null"])
         case "sh", "bash", "zsh", "shell", "console", "shell-session", "fish":
-            return CodeGrammar(lineComments: ["#"], commentNeedsSpace: true, quotes: [.quote, .apostrophe],
+            return CodeGrammar(style: .shell, lineComments: ["#"], commentNeedsSpace: true, quotes: [.quote, .apostrophe],
                                multiline: [.quote, .apostrophe], keywords: shellKeywords, dollarVariables: true)
         case "go", "golang":
             return CodeGrammar(lineComments: ["//"], blockComment: ("/*", "*/"),

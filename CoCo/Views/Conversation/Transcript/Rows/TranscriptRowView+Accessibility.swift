@@ -61,18 +61,18 @@ extension TranscriptRowView {
                 } else {
                     element.setAccessibilityRole(.staticText)
                 }
-                element.setAccessibilityLabel(block.string)
-            case .code(let language, _):
+                element.setAccessibilityLabel(PreparedText.plain(block.string))
+            case .code(let language, _, _):
                 element.setAccessibilityRole(.staticText)
                 element.setAccessibilityLabel(TranscriptWording.codeBlock(language: language))
                 element.setAccessibilityValue(block.string)
             case .table:
                 element.setAccessibilityRole(.staticText)
                 element.setAccessibilityRoleDescription("table")
-                element.setAccessibilityValue(block.string.replacingOccurrences(of: "\n", with: ", "))
+                element.setAccessibilityValue(PreparedText.plain(block.string).replacingOccurrences(of: "\n", with: ", "))
             case .text, .quote, .toolSummary, .toolStep, .toolOutput:
                 element.setAccessibilityRole(.staticText)
-                element.setAccessibilityValue(block.string)
+                element.setAccessibilityValue(PreparedText.plain(block.string))
             case .attachments(let shelf):
                 return attachmentsElement(shelf, frame: frame, in: row)
             }

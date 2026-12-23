@@ -38,9 +38,14 @@ final class MetalBlurMorphView: NSView {
 
     private let metalLayer   = CAMetalLayer()
     private let timingLayer  = TimingLayer()
-    private let device       = MTLCreateSystemDefaultDevice()
-    private let commandQueue : (any MTLCommandQueue)?
-    private let pipelineState: (any MTLRenderPipelineState)?
+    // Made once: a tool line starts a sweep each time its words change.
+    private static let sharedDevice   = MTLCreateSystemDefaultDevice()
+    private static let sharedQueue    = sharedDevice?.makeCommandQueue()
+    private static let sharedPipeline = makePipeline(device: sharedDevice)
+
+    private let device        = MetalBlurMorphView.sharedDevice
+    private let commandQueue  = MetalBlurMorphView.sharedQueue
+    private let pipelineState = MetalBlurMorphView.sharedPipeline
 
     private var displayLink       : CADisplayLink?
     private var transitionStart   : CFTimeInterval = 0
@@ -54,8 +59,6 @@ final class MetalBlurMorphView: NSView {
     override var isFlipped: Bool { true }
 
     override init(frame frameRect: NSRect) {
-        self.commandQueue  = device?.makeCommandQueue()
-        self.pipelineState = Self.makePipeline(device: device)
         super.init(frame: frameRect)
 
         wantsLayer = true

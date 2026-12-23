@@ -11,15 +11,15 @@ extension TranscriptRowView {
     }
 
     func selectionRects(of range: NSRange, inBlock block: Int) -> [CGRect] {
-        guard let row, stacks.indices.contains(block), let (_, manager, container) = stacks[block] else { return [] }
+        guard stacks.indices.contains(block), let (_, manager, container) = stacks[block] else { return [] }
 
         let local = NSIntersectionRange(range, ranges[block])
         guard local.length > 0 else { return [] }
 
         let characters = NSRange(location: local.location - ranges[block].location, length: local.length)
         let glyphs     = manager.glyphRange(forCharacterRange: characters, actualCharacterRange: nil)
-        let text       = row.geometry.blockTexts[block]
-        let clip       = row.geometry.blocks[block]
+        let text       = textFrame(of: block)
+        let clip       = textWindow(of: block)
         var rects: [CGRect] = []
         manager.enumerateEnclosingRects(
             forGlyphRange             : glyphs,
@@ -50,7 +50,7 @@ extension TranscriptRowView {
 
     /// What of `range` is on the line it starts on, from its ascenders to its descenders.
     private func line(of range: NSRange) -> (range: NSRange, frame: CGRect)? {
-        guard let row, let block = ranges.firstIndex(where: { NSLocationInRange(range.location, $0) }),
+        guard let block = ranges.firstIndex(where: { NSLocationInRange(range.location, $0) }),
               let (storage, manager, container) = stacks[block]
         else { return nil }
 
@@ -65,7 +65,7 @@ extension TranscriptRowView {
         let top    = manager.lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: &line).minY
         glyphs     = NSIntersectionRange(glyphs, line)
         let across = manager.boundingRect(forGlyphRange: glyphs, in: container)
-        let origin = row.geometry.blockTexts[block].origin
+        let origin = textFrame(of: block).origin
         let shown  = manager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
         return (
             NSRange(location: shown.location + start, length: shown.length),
@@ -81,7 +81,7 @@ extension TranscriptRowView {
     /// The glyphs of `ranges` and nothing else of what is in `area`.
     func glyphs(of ranges: [NSRange], in area: CGRect) -> CGImage? {
         let scale = window?.backingScaleFactor ?? 2
-        guard let row, let context = QuoteLiftRenderer.context(
+        guard let context = QuoteLiftRenderer.context(
             width : Int((area.width * scale).rounded()),
             height: Int((area.height * scale).rounded())
         ) else { return nil }
@@ -98,7 +98,7 @@ extension TranscriptRowView {
                 let manager = stack.1
                 manager.drawGlyphs(
                     forGlyphRange: manager.glyphRange(forCharacterRange: characters, actualCharacterRange: nil),
-                    at           : row.geometry.blockTexts[block].origin
+                    at           : textFrame(of: block).origin
                 )
             }
         }

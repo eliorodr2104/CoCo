@@ -290,9 +290,15 @@ nonisolated enum ConversationProjection {
 
         flushToolRun(ending: activeExecutionID == nil ? .completed : nil)
 
-        // Only the last run of a turn still going can be running: the turn has moved on from the others.
-        let lastRun = activeExecutionID == nil ? nil : items.lastIndex {
+        // Only the last run of a turn still going can be running: the turn has moved on from the others, and
+        // from that one too once it answers with every call back.
+        var lastRun = activeExecutionID == nil ? nil : items.lastIndex {
             if case .toolRun = $0.kind { true } else { false }
+        }
+        if let run = lastRun, case .toolRun(let steps, _, _, _) = items[run].kind,
+           !steps.contains(where: { $0.state == .running }),
+           items[run...].contains(where: { if case .assistantReply = $0.kind { true } else { false } }) {
+            lastRun = nil
         }
         for index in items.indices where index != lastRun && items[index].isRunningTools {
             guard case .toolRun(let steps, let isExpanded, _, _) = items[index].kind else { continue }
@@ -301,7 +307,9 @@ nonisolated enum ConversationProjection {
             )
         }
 
-        if let activeExecutionID {
+        // One line at a time says the agent is at work: a tool line that runs does, and with a request pending
+        // it is the person's turn.
+        if let activeExecutionID, items.last?.isRunningTools != true, !RunningTurn.waitsForPerson(items) {
             items.append(
                 TranscriptItem(
                     id: .thinking(execution: activeExecutionID, replies: repliesInExecution),

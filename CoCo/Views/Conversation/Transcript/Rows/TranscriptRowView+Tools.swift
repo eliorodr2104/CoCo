@@ -6,32 +6,54 @@ extension TranscriptRowView {
 
     // MARK: Tool line
 
-    /// The card of a tool line, or the closed card of an answered request: the header with its icon,
-    /// time and state, and with the line open a hairline between it and the steps.
-    func drawToolCard(_ row: PreparedRow, header: CGRect) {
-        var card = header
-        if case .toolRun = row.item.kind { card = row.geometry.surface }
-        let path = Self.roundedPath(card, radius: ToolCardMetrics.cornerRadius)
-
-        TranscriptColors.codeSurface(style.theme).setFill()
-        path.fill()
+    /// A tool line, or the line of an answered request: no box, just its icon in the text's own margin, its words
+    /// and what came of it. With the line open a thread runs down from the icon through the steps.
+    func drawToolLine(_ row: PreparedRow, header: CGRect) {
+        let around = NSBezierPath(cgPath: CoCoRadii.path(
+            CGRect(
+                x     : header.minX - ToolLineMetrics.outset,
+                y     : header.minY,
+                width : header.width - ToolLineMetrics.trailingInset + 3 * ToolLineMetrics.outset + ToolLineMetrics.mark,
+                height: header.height
+            ),
+            radius: CoCoRadii.control
+        ))
         if isHoveringLine {
-            NSGraphicsContext.saveGraphicsState()
-            path.addClip()
-            NSColor.labelColor.withAlphaComponent(0.045).setFill()
-            header.fill()
-            NSGraphicsContext.restoreGraphicsState()
-        }
-        if card.height > header.height {
             NSColor.labelColor.withAlphaComponent(0.06).setFill()
-            NSRect(x: card.minX + 1, y: header.maxY, width: card.width - 2, height: 1).fill()
+            around.fill()
         }
-        NSColor.labelColor.withAlphaComponent(0.10).setStroke()
-        path.lineWidth = 1
-        path.stroke()
-        if isOutlined { strokeFocus(path) }
+        if isOutlined { strokeFocus(around) }
+        drawThread(row, from: header)
+        if lineMorph == nil { drawLineMarks(row, header: header) }
+    }
 
-        let icon = ToolCardMetrics.icon(in: header)
+    /// The line that ties the steps together, broken around each icon, down to the end of what the last one printed.
+    private func drawThread(_ row: PreparedRow, from header: CGRect) {
+        guard case .toolRun = row.item.kind, row.text.blocks.count > 1 else { return }
+
+        let steps = zip(row.text.blocks, row.geometry.blocks).dropFirst()
+        var top   = header.midY + ToolLineMetrics.icon / 2
+        NSColor.labelColor.withAlphaComponent(0.14).setFill()
+        func draw(to bottom: CGFloat) {
+            guard bottom > top else { return }
+
+            NSRect(x: header.minX + ToolLineMetrics.icon / 2 - 0.5, y: top, width: 1, height: bottom - top).fill(using: .sourceOver)
+        }
+        for (block, frame) in steps {
+            if case .toolStep = block.kind {
+                let icon = ToolLineMetrics.icon(in: stepLine(in: frame))
+                draw(to: icon.minY)
+                top = icon.maxY
+            } else {
+                draw(to: ToolLineMetrics.output(in: frame).maxY)
+                top = ToolLineMetrics.output(in: frame).maxY
+            }
+        }
+    }
+
+    /// The line's icon, mark and time.
+    func drawLineMarks(_ row: PreparedRow, header: CGRect) {
+        let icon = ToolLineMetrics.icon(in: header)
         switch row.item.kind {
         case .toolRun(let steps, _, let ending, let duration):
             draw(
@@ -45,7 +67,7 @@ extension TranscriptRowView {
                 // Some steps failed and the agent went on: the words say how many, and no mark sums it up.
                 let failures = steps.count { $0.state == .failed }
                 let state: ToolStep.State? = failures == steps.count ? .failed : failures == 0 ? .completed : nil
-                drawState(ending == .stopped ? nil : state, duration: duration, in: header)
+                drawState(ending == .stopped ? nil : state, duration: duration, in: header, opens: true)
             }
         case .agentInteraction(let interaction):
             let color: NSColor = switch interaction.resolution {
@@ -54,6 +76,14 @@ extension TranscriptRowView {
             case .cancelled, nil:      .secondaryLabelColor
             }
             draw(symbol: interaction.compactSymbolName, size: 12.5, weight: .medium, color: color, in: icon)
+        case .thinking:
+            draw(
+                symbol: ToolStep.symbolName(of: .thought),
+                size  : 12.5,
+                weight: .medium,
+                color : TranscriptColors.accent(style.theme),
+                in    : icon
+            )
         default:
             break
         }
@@ -62,38 +92,38 @@ extension TranscriptRowView {
     func drawToolStep(_ index: Int, of row: PreparedRow, in frame: CGRect) {
         guard case .toolRun(let steps, _, _, _) = row.item.kind, steps.indices.contains(index) else { return }
         let step = steps[index]
+        let line = stepLine(in: frame)
         draw(
             symbol: step.symbolName,
             size  : 11,
             weight: .regular,
             color : step.state == .running ? TranscriptColors.accent(style.theme) : Self.iconColor,
-            in    : ToolCardMetrics.icon(in: frame)
+            in    : ToolLineMetrics.icon(in: line)
         )
         // A moment is no news; the time is there for the steps that took some.
         drawState(
             step.state == .running || step.kind == .thought ? nil : step.state,
             duration: step.duration.flatMap { $0 >= 1 ? $0 : nil },
-            in      : frame
+            in      : line,
+            opens   : false
         )
     }
 
-    /// The recessed box of a command and its output, on the ground the card lies on.
-    func drawToolBox(in frame: CGRect) {
-        let path = Self.roundedPath(ToolCardMetrics.box(in: frame), radius: ToolCardMetrics.boxRadius)
-        (NSColor(named: style.theme.groundColorName) ?? .textBackgroundColor).setFill()
-        path.fill()
-        NSColor.labelColor.withAlphaComponent(0.07).setStroke()
-        path.lineWidth = 1
-        path.stroke()
+    /// The first line of a step: a thought takes several, and its icon stays by the first.
+    private func stepLine(in frame: CGRect) -> CGRect {
+        let font = style.textFont(ofSize: style.toolPointSize)
+        let line = (font.ascender - font.descender + font.leading).rounded(.up) + 2 * ToolLineMetrics.stepVertical
+        return CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: min(frame.height, line))
     }
 
     /// The time and the state mark, in the same columns in the header and in the steps.
     private func drawState(
         _ state : ToolStep.State?,
         duration: TimeInterval?,
-        in line : CGRect
+        in line : CGRect,
+        opens   : Bool
     ) {
-        let slot = ToolCardMetrics.stateMark(in: line)
+        let slot = ToolLineMetrics.stateMark(in: line, opens: opens)
         switch state {
         case .completed:
             draw(symbol: "checkmark", size: 9, weight: .semibold, color: .secondaryLabelColor, in: slot)
@@ -107,11 +137,11 @@ extension TranscriptRowView {
             string    : TranscriptWording.duration(duration),
             attributes: [
                 .font           : NSFont.monospacedDigitSystemFont(ofSize: style.toolPointSize - 1, weight: .regular),
-                .foregroundColor: NSColor.tertiaryLabelColor,
+                .foregroundColor: TranscriptColors.quoteText,
             ]
         )
         let size = time.size()
-        time.draw(at: CGPoint(x: slot.minX - ToolCardMetrics.columnGap + 2 - size.width, y: line.midY - size.height / 2))
+        time.draw(at: CGPoint(x: state == .completed || state == .failed ? slot.maxX + ToolLineMetrics.columnGap - 1 : slot.minX, y: line.midY - size.height / 2))
     }
 
     /// Fainter than words, and stronger than the secondary label, which thins out on a symbol's strokes.
@@ -145,42 +175,11 @@ extension TranscriptRowView {
         return ToolStep.symbolName(of: first ?? .tool)
     }
 
-    /// Half a point in, so the one-point hairline stays inside `frame`.
-    private static func roundedPath(_ frame: CGRect, radius: CGFloat) -> NSBezierPath {
-        NSBezierPath(
-            cgPath: CoCoRadii.shape(radius - 0.5)
-                .path(in: frame.insetBy(dx: 0.5, dy: 0.5))
-                .cgPath
-        )
-    }
-
     // MARK: Running
 
-    /// The spinner in the state's place while the line's turn is going.
-    func showSpinner(_ row: PreparedRow) {
-        guard row.item.isRunningTools, let header = Self.lineFrame(of: row) else {
-            spinner?.stopAnimation(nil)
-            return
-        }
-        let indicator = spinner ?? makeSpinner()
-        spinner = indicator
-        indicator.frame = ToolCardMetrics.stateMark(in: header).insetBy(dx: -2, dy: -2)
-        indicator.startAnimation(nil)
-    }
-
-    private func makeSpinner() -> NSProgressIndicator {
-        let indicator = NSProgressIndicator()
-        indicator.style                = .spinning
-        indicator.controlSize          = .small
-        indicator.isDisplayedWhenStopped = false
-        indicator.setAccessibilityElement(false)
-        addSubview(indicator)
-        return indicator
-    }
-
-    /// A wave of light over the words of a running line, on the render server.
+    /// A wave of light over the words of the line the agent is at, on the render server.
     func showShimmers(_ row: PreparedRow) {
-        guard row.item.isRunningTools,
+        guard row.item.isRunningTools || row.item.kind == .thinking,
               let block = row.text.blocks.first,
               let frame = row.geometry.blockTexts.first else {
             shimmerSummary?.stop()
@@ -193,8 +192,10 @@ extension TranscriptRowView {
             view.setAccessibilityElement(false)
             addSubview(view)
         }
-        view.frame    = frame
-        view.isHidden = false
+        // As wide as the words, so the wave spends no time past them.
+        let words     = row.geometry.blocks[0].width - ToolLineMetrics.textInset - ToolLineMetrics.trailingInset
+        view.frame    = CGRect(x: frame.minX, y: frame.minY, width: min(frame.width, words.rounded(.up) + 1), height: frame.height)
+        view.isHidden = lineMorph != nil
         view.configure(text: block.attributed(style), color: TranscriptColors.accent(style.theme))
     }
 }

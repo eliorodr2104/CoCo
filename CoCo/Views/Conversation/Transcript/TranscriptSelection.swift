@@ -71,7 +71,7 @@ nonisolated struct TranscriptSelection: Sendable, Equatable {
                 let row = rows[index]
                 parts.append(range.length == row.length
                     ? row.item.copyText
-                    : (row.text.string as NSString).substring(with: range))
+                    : PreparedText.plain((row.text.string as NSString).substring(with: range)))
             }
             return parts.joined(separator: "\n\n")
         }

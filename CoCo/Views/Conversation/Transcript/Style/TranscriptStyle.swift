@@ -62,7 +62,6 @@ nonisolated struct TranscriptStyle: Sendable, Hashable {
 
     var captionPointSize: CGFloat { max(10, bodyPointSize - 3) }
     var toolPointSize: CGFloat { max(10, bodyPointSize - 2) }
-    var monospacedPointSize: CGFloat { max(10, bodyPointSize - 2) }
     var quotePointSize: CGFloat { max(10, bodyPointSize - 2) }
     var captionLineHeight: CGFloat { (captionPointSize * 1.35).rounded(.up) }
     var codePointSize: CGFloat { customCodePointSize ?? max(10, bodyPointSize - 1) }

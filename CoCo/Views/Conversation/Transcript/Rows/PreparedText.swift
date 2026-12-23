@@ -8,7 +8,8 @@ nonisolated struct PreparedText: Sendable, Hashable {
         case body
         case bodyOnAccent
         case caption
-        case monospaced
+        /// What an error says under its title.
+        case detail
         case alert
         case heading(level: Int)
         case code
@@ -19,6 +20,12 @@ nonisolated struct PreparedText: Sendable, Hashable {
         case toolTarget
         case toolPlace
         case toolOutput
+        case toolThought
+        /// A list item's bullet or number.
+        case marker
+        /// A linked file's chip: its icon and name, then the line it means.
+        case file
+        case filePlace
         case link
         case destination
     }
@@ -63,6 +70,16 @@ nonisolated struct PreparedText: Sendable, Hashable {
         blocks.map(\.string).joined(separator: "\n")
     }
 
+    /// Words of a row as they are copied or spoken: without the characters that hold a chip's icon and padding, or its words together.
+    static func plain(_ text: String) -> String {
+        guard text.contains("\u{FFFC}") || text.contains("\u{202F}") else { return text }
+
+        return text
+            .replacingOccurrences(of: "\u{FFFC}", with: "")
+            .replacingOccurrences(of: "\u{202F}", with: "")
+            .replacingOccurrences(of: "\u{A0}", with: " ")
+    }
+
     var blockRanges: [NSRange] {
         var location = 0
         return blocks.map { block in
@@ -75,7 +92,12 @@ nonisolated struct PreparedText: Sendable, Hashable {
     static func attributes(_ run: Run, _ style: TranscriptStyle) -> [NSAttributedString.Key: Any] {
         var attributes: [NSAttributedString.Key: Any]
         switch run.role {
-        case .body, .bodyOnAccent:
+        case .bodyOnAccent:
+            attributes = [
+                .font: style.textFont(ofSize: style.bodyPointSize),
+                .foregroundColor: NSColor.labelColor,
+            ]
+        case .body:
             attributes = [
                 .font: style.textFont(ofSize: style.bodyPointSize),
                 .foregroundColor: NSColor.labelColor,
@@ -85,20 +107,22 @@ nonisolated struct PreparedText: Sendable, Hashable {
                 .font: style.textFont(ofSize: style.captionPointSize),
                 .foregroundColor: NSColor.secondaryLabelColor,
             ]
-        case .monospaced:
+        case .detail:
             attributes = [
-                .font: style.codeFont(ofSize: style.monospacedPointSize),
-                .foregroundColor: NSColor.secondaryLabelColor,
+                .font: style.textFont(ofSize: style.bodyPointSize - 1),
+                .foregroundColor: TranscriptColors.quoteText,
             ]
         case .alert:
             attributes = [
-                .font: style.textFont(ofSize: style.bodyPointSize),
-                .foregroundColor: NSColor.systemRed,
+                .font: style.textFont(ofSize: style.bodyPointSize, weight: .semibold),
+                .foregroundColor: TranscriptColors.alert,
             ]
         case .heading(let level):
             attributes = [
-                .font: style.textFont(ofSize: style.headingPointSize(level: level), weight: .semibold),
+                .font: style.textFont(ofSize: style.headingPointSize(level: level), weight: level < 3 ? .bold : .semibold),
                 .foregroundColor: NSColor.labelColor,
+                // Large letters sit too far apart at the spacing of small ones.
+                .kern: level < 3 ? -0.3 : 0,
             ]
         case .code, .codeOnAccent:
             attributes = [
@@ -113,7 +137,7 @@ nonisolated struct PreparedText: Sendable, Hashable {
         case .toolCaption:
             attributes = [
                 .font: style.textFont(ofSize: style.toolPointSize),
-                .foregroundColor: NSColor.secondaryLabelColor,
+                .foregroundColor: TranscriptColors.quoteText,
             ]
         case .toolTitle:
             attributes = [
@@ -128,12 +152,32 @@ nonisolated struct PreparedText: Sendable, Hashable {
         case .toolPlace:
             attributes = [
                 .font: style.textFont(ofSize: style.toolPointSize - 1),
-                .foregroundColor: NSColor.tertiaryLabelColor,
+                .foregroundColor: TranscriptColors.quoteText,
             ]
         case .toolOutput:
             attributes = [
                 .font: style.codeFont(ofSize: style.toolPointSize - 1),
+                .foregroundColor: TranscriptColors.quoteText,
+            ]
+        case .toolThought:
+            attributes = [
+                .font: style.textFont(ofSize: style.toolPointSize),
+                .foregroundColor: TranscriptColors.quoteText,
+            ]
+        case .marker:
+            attributes = [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: style.bodyPointSize, weight: .medium),
                 .foregroundColor: NSColor.secondaryLabelColor,
+            ]
+        case .file:
+            attributes = [
+                .font: style.textFont(ofSize: style.bodyPointSize - 1, weight: .medium),
+                .foregroundColor: NSColor.labelColor,
+            ]
+        case .filePlace:
+            attributes = [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: style.bodyPointSize - 1.5, weight: .regular),
+                .foregroundColor: TranscriptColors.quoteText,
             ]
         case .link:
             attributes = [
@@ -154,18 +198,22 @@ nonisolated struct PreparedText: Sendable, Hashable {
             }
         }
         if let fileExtension = run.fileIconExtension,
-           let icon = FileExtensionIcon.image(
+           let icon = FileExtensionIcon.chipImage(
                forExtension: fileExtension,
-               pointSize   : style.bodyPointSize
+               side        : (style.bodyPointSize * 0.95).rounded(),
+               leading     : Self.chipPadding
            ) {
             let font = attributes[.font] as? NSFont ?? style.textFont(ofSize: style.bodyPointSize)
-            let side = (style.bodyPointSize * 1.02).rounded()
-            let yOffset = ((font.capHeight - side) / 2).rounded()
+            let yOffset = ((font.capHeight - icon.size.height) / 2).rounded()
             let attachment = NSTextAttachment()
             attachment.image = icon
-            attachment.bounds = CGRect(x: 0, y: yOffset, width: side, height: side)
+            attachment.bounds = CGRect(origin: CGPoint(x: 0, y: yOffset), size: icon.size)
             attributes[.attachment] = attachment
-            attributes.removeValue(forKey: .underlineStyle)
+        }
+        if let spacing = Self.lineSpacing(of: run.role, style) {
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineSpacing = spacing
+            attributes[.paragraphStyle] = paragraph
         }
         if run.indent > 0 {
             let step = style.indentStep
@@ -174,10 +222,26 @@ nonisolated struct PreparedText: Sendable, Hashable {
             paragraph.headIndent = depth * step
             paragraph.firstLineHeadIndent = run.hangs ? (depth - 1) * step : depth * step
             paragraph.tabStops = [NSTextTab(textAlignment: .left, location: depth * step)]
-            paragraph.paragraphSpacing = 2
+            paragraph.lineSpacing = Self.lineSpacing(of: .body, style) ?? 0
+            paragraph.paragraphSpacing = (style.bodyPointSize * 0.3).rounded()
             attributes[.paragraphStyle] = paragraph
         }
         return attributes
+    }
+
+    /// Room in a chip before its icon.
+    private static let chipPadding: CGFloat = 5
+
+    /// An answer has air between its lines. The person's own message, in a bubble, keeps its lines together.
+    private static func lineSpacing(
+        of role: Role,
+        _ style: TranscriptStyle
+    ) -> CGFloat? {
+        switch role {
+        case .body, .marker, .file, .filePlace, .link, .destination, .code: (style.bodyPointSize * 0.25).rounded()
+        case .detail, .toolThought:                                         (style.bodyPointSize * 0.2).rounded()
+        default:                                                            nil
+        }
     }
 
     private static func font(_ font: NSFont, with traits: Traits) -> NSFont {

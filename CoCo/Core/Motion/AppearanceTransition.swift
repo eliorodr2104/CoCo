@@ -206,13 +206,6 @@ final class AppearanceTransition {
     }
 }
 
-private extension NSAppearance {
-
-    var isDark: Bool {
-        bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-    }
-}
-
 private extension NSWindow {
 
     var isDark: Bool { effectiveAppearance.isDark }

@@ -71,20 +71,17 @@ extension TranscriptController {
         guard let row = rows.first(where: { $0.item.id == id }) else { return }
         switch action {
         case .copyBlock(let index):
-            guard row.text.blocks.indices.contains(index) else { return }
+            guard let text = row.copyText(ofBlock: index) else { return }
             pasteboard.clearContents()
-            pasteboard.setString(row.text.blocks[index].string, forType: .string)
+            pasteboard.setString(text, forType: .string)
             if let item = rows.firstIndex(where: { $0.item.id == id }),
                let cell = collectionView.item(at: IndexPath(item: item, section: 0)) as? TranscriptCell {
                 cell.rowView.showCopied(block: index)
             }
         case .openLink(let destination, _, _):
             if onOpenAppLink?(destination) == true { return }
+            if let file = FileReference(destination) { return open(file) }
             guard let url = RowAction.openableURL(destination) else { return }
-            if url.isFileURL, let onOpenFile {
-                onOpenFile(url)
-                return
-            }
             workspace.open(url)
         case .openQuote(let index):
             guard row.item.quotes.indices.contains(index) else { return }
@@ -94,6 +91,22 @@ extension TranscriptController {
         case .openAttachment(let index, let tile):
             if let file = AttachmentShelf.tile(tile, of: index, in: row.text) { onOpenAttachment?(file) }
         }
+    }
+
+    /// Opens the file in its own app. One that could run is only shown in the Finder: an agent wrote the link.
+    private func open(_ file: FileReference) {
+        guard let url = url(of: file) else { return NSSound.beep() }
+
+        if FileReference.runs(url) {
+            workspace.reveal(url)
+        } else {
+            workspace.open(url)
+        }
+    }
+
+    /// Where `file` is, if it is there.
+    func url(of file: FileReference) -> URL? {
+        file.url(in: workingDirectory?()).flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
     }
 
     /// Copies the selected text, else the selected bubbles' source in reading

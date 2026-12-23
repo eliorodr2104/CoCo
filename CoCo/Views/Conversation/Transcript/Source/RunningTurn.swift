@@ -4,21 +4,26 @@ import Foundation
 nonisolated struct RunningTurn: Sendable, Equatable {
 
     let step: String?
-    let hasReplied: Bool
 
+    /// Nil unless something says a turn is going: a tool line that runs, a request that waits, or the thinking line.
     init?(_ items: [TranscriptItem]) {
-        guard case .thinking(_, let replies) = items.last(where: { $0.kind == .thinking })?.id else {
+        guard items.contains(where: { $0.kind == .thinking || $0.isRunningTools }) || Self.waitsForPerson(items) else {
             return nil
         }
 
-        let line = items.last { item in
-            if case .toolRun(_, _, nil, _) = item.kind { true } else { false }
-        }
-        if case .toolRun(let steps, _, _, _) = line?.kind {
+        if case .toolRun(let steps, _, _, _) = items.last(where: \.isRunningTools)?.kind {
             step = steps.last { $0.state != .failed }?.line
         } else {
             step = nil
         }
-        hasReplied = replies > 0
+    }
+
+    /// Whether the agent asked something since the person last wrote, and has no answer yet.
+    static func waitsForPerson(_ items: [TranscriptItem]) -> Bool {
+        for item in items.reversed() {
+            if item.isPendingRequest { return true }
+            if case .personMessage = item.kind { return false }
+        }
+        return false
     }
 }

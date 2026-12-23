@@ -23,6 +23,9 @@ struct CodeBoxView: View {
     @Environment(\.cocoTheme)
     private var theme
 
+    @State
+    private var isCopyHovered = false
+
     private var spec: CodeLanguageStyle.Spec {
         CodeLanguageStyle.spec(for: language)
     }
@@ -31,12 +34,8 @@ struct CodeBoxView: View {
         typography.family.nsFont(size: CGFloat(typography.size))
     }
 
-    private var borderColor: Color {
-        isCopied ? Color.green.opacity(0.35) : Color.primary.opacity(0.10)
-    }
-
     private var copyColor: Color {
-        isCopied ? Color.green : Color.secondary
+        isCopied ? .green : isCopyHovered ? .primary : .secondary
     }
 
     var body: some View {
@@ -45,10 +44,6 @@ struct CodeBoxView: View {
             spacing  : 0
         ) {
             headerBar
-
-            Rectangle()
-                .fill(Color.primary.opacity(0.06))
-                .frame(height: 1)
 
             HStack(
                 alignment: .top,
@@ -84,17 +79,7 @@ struct CodeBoxView: View {
                 vertical  : true
             )
         }
-        .background(
-            Color(theme.surfaceColorName),
-            in: CoCoRadii.shape(CodeLanguageStyle.cornerRadius)
-        )
-        .overlay {
-            CoCoRadii.shape(CodeLanguageStyle.cornerRadius)
-                .strokeBorder(
-                    borderColor,
-                    lineWidth: 1
-                )
-        }
+        .background(Color(theme.surfaceColorName), in: CoCoRadii.shape(CodeLanguageStyle.cornerRadius))
     }
 
     private var headerBar: some View {
@@ -105,12 +90,11 @@ struct CodeBoxView: View {
 
             if let title, !title.isEmpty {
                 Text(title)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 11, weight: .semibold))
 
                 Text(spec.displayName)
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(.tertiary)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
             } else {
                 Text(spec.displayName)
                     .font(.system(size: 11, weight: .medium))
@@ -140,20 +124,31 @@ struct CodeBoxView: View {
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: isCopied ? "checkmark" : "doc.on.doc")
-                    .font(.system(size: 10, weight: .medium))
-                Text(isCopied ? "Copied" : "Copy")
-                    .font(.system(size: 10.5, weight: .medium))
+                    .font(.system(size: 9.5, weight: isCopied ? .bold : .medium))
+                    .id(isCopied)
+                    .transition(.scale(scale: 0.4).combined(with: .opacity))
+
+                MetalBlurText(
+                    isCopied ? "Copied" : "Copy",
+                    font     : .systemFont(ofSize: 10.5, weight: .medium),
+                    textColor: copyColor,
+                    duration : 0.3
+                )
             }
+            .animation(.snappy(duration: 0.24), value: isCopied)
             .foregroundStyle(copyColor)
             .padding(.horizontal, 8)
             .frame(height: CodeLanguageStyle.copyPillSize.height)
             .background(
-                Color.primary.opacity(0.06),
+                Color.primary.opacity(isCopyHovered ? 0.1 : 0),
                 in: Capsule()
             )
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .onHover { isCopyHovered = $0 }
+        .pointerStyle(.link)
+        .accessibilityLabel(isCopied ? "Copied" : "Copy command")
         .help("Copy code")
     }
 
@@ -171,7 +166,7 @@ struct CodeBoxView: View {
             .padding(.horizontal, 8)
             .frame(height: CodeLanguageStyle.copyPillSize.height)
             .background(
-                Color.primary.opacity(isRunEnabled ? 0.08 : 0.04),
+                Color.primary.opacity(isRunEnabled ? 0.08 : 0),
                 in: Capsule()
             )
             .contentShape(Capsule())

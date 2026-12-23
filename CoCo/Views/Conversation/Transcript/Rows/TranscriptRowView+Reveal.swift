@@ -5,40 +5,77 @@ extension TranscriptRowView {
 
     // MARK: Words arriving
 
-    /// Fades the row's words in from character `start` of its text on, each from transparent,
-    /// blurred and a little low, one after another (`WordReveal`), as a reply arrives. The words are not drawn by the row until they are all in. Nothing plays under
-    /// Reduce Motion, for a row that is not on screen, or past `WordReveal.wordLimit` words.
-    func revealWords(from start: Int) {
-        guard !MotionPreferences.reducesMotion, window != nil, let row else { return }
+    /// Uncovers what a growing answer gained since `previous`, in its place (`ArrivalFadeView`). Nothing plays under Reduce Motion or for a row that is not on screen.
+    func fadeInArrival(after previous: PreparedRow) {
+        guard !MotionPreferences.reducesMotion, window != nil, let row,
+              let start = Self.arrival(from: previous.text, to: row.text)
+        else { return }
 
-        let words = wordFrames(of: row, from: start)
-        guard !words.isEmpty, words.count <= WordReveal.wordLimit, let picture = textPicture(of: row) else { return }
+        let lines = arrivedLines(of: row, from: start)
+        let area  = lines.reduce(CGRect.null) { $0.union($1) }
+        guard !lines.isEmpty, lines.count <= ArrivalFadeView.lineLimit, !area.isEmpty else { return }
 
-        let reveal = WordReveal(frame: bounds)
-        addSubview(reveal)
-        reveals.append(reveal)
-        veiledFrom   = min(veiledFrom ?? start, start)
-        needsDisplay = true
-        reveal.play(
-            words,
-            in: picture
-        ) { [weak self, weak reveal] in
-            guard let self, let reveal else { return }
-
-            reveal.removeFromSuperview()
-            reveals.removeAll { $0 === reveal }
-            if reveals.isEmpty {
-                veiledFrom   = nil
-                needsDisplay = true
-            }
-        }
+        let view = ArrivalFadeView(frame: area)
+        addSubview(view)
+        view.play(
+            lines.map { $0.offsetBy(dx: -area.minX, dy: -area.minY) },
+            ground: NSColor(named: style.theme.groundColorName) ?? .textBackgroundColor
+        )
     }
 
-    /// Ends every reveal at once, as the view takes another row.
-    func endReveals() {
-        reveals.forEach { $0.removeFromSuperview() }
-        reveals    = []
-        veiledFrom = nil
+    /// Shows at once whatever was still being uncovered.
+    func endArrivals() {
+        for case let view as ArrivalFadeView in subviews { view.removeFromSuperview() }
+    }
+
+    /// Where `new` starts to differ from `old`: the block, and the character in it. Nil when it only lost text.
+    nonisolated static func arrival(
+        from old: PreparedText,
+        to new  : PreparedText
+    ) -> (block: Int, offset: Int)? {
+        guard let block = new.blocks.indices.first(where: { !old.blocks.indices.contains($0) || old.blocks[$0] != new.blocks[$0] })
+        else { return nil }
+        guard old.blocks.indices.contains(block), old.blocks[block].kind == new.blocks[block].kind else { return (block, 0) }
+
+        let shared = zip(old.blocks[block].string.utf16, new.blocks[block].string.utf16).prefix { $0 == $1 }.count
+        return shared < new.blocks[block].length ? (block, shared) : nil
+    }
+
+    /// The lines of the row's text from `start` on, the first one from its first new character. A block with a
+    /// box or columns counts as one.
+    private func arrivedLines(
+        of row    : PreparedRow,
+        from start: (block: Int, offset: Int)
+    ) -> [CGRect] {
+        var lines: [CGRect] = []
+        for index in row.text.blocks.indices.dropFirst(start.block) where lines.count <= ArrivalFadeView.lineLimit {
+            switch row.text.blocks[index].kind {
+            case .text, .heading, .quote, .code(_, _, false):
+                guard let (storage, manager, _) = stacks[index] else { continue }
+
+                let first  = index == start.block ? start.offset : 0
+                let origin = textFrame(of: index).origin
+                let glyphs = manager.glyphRange(
+                    forCharacterRange   : NSRange(location: first, length: storage.length - first),
+                    actualCharacterRange: nil
+                )
+                manager.enumerateLineFragments(forGlyphRange: glyphs) { fragment, used, _, line, _ in
+                    let left = line.location < glyphs.location
+                        ? fragment.minX + manager.location(forGlyphAt: glyphs.location).x
+                        : used.minX
+                    // A file's chip is a little taller than its line.
+                    lines.append(CGRect(
+                        x     : origin.x + left - 1,
+                        y     : origin.y + fragment.minY - 3,
+                        width : max(1, used.maxX - left + 4),
+                        height: fragment.height + 6
+                    ))
+                }
+            default:
+                lines.append(row.geometry.blocks[index])
+            }
+        }
+        return lines
     }
 
     /// Captures the row's current visual content inside its surface rect for a blur-morph transition.
@@ -65,6 +102,7 @@ extension TranscriptRowView {
         duration          : CFTimeInterval = 0.64
     ) {
         endBlurMorph()
+        endArrivals()
         guard !MotionPreferences.reducesMotion,
               window != nil,
               let row,
@@ -100,75 +138,6 @@ extension TranscriptRowView {
             isMorphing   = false
             needsDisplay = true
         }
-    }
-
-    /// The glyphs of block `index` the row draws: all of `glyphs` but the words still arriving.
-    func unveiledGlyphs(
-        of index : Int,
-        in glyphs: NSRange
-    ) -> NSRange {
-        guard let veiledFrom, ranges.indices.contains(index), let (_, manager, _) = stacks[index] else { return glyphs }
-
-        let shown = max(0, min(ranges[index].length, veiledFrom - ranges[index].location))
-        return manager.glyphRange(
-            forCharacterRange   : NSRange(location: 0, length: shown),
-            actualCharacterRange: nil
-        )
-    }
-
-    /// The frame of each word of `row`'s text from character `start` on: each run of characters
-    /// between spaces, as its block lays it out.
-    private func wordFrames(
-        of row    : PreparedRow,
-        from start: Int
-    ) -> [CGRect] {
-        var frames: [CGRect] = []
-        let blank = CharacterSet.whitespacesAndNewlines
-        for (index, range) in ranges.enumerated() where NSMaxRange(range) > start && row.geometry.blockTexts.indices.contains(index) {
-            guard let (storage, manager, container) = stacks[index] else { continue }
-
-            let origin = row.geometry.blockTexts[index].origin
-            let text   = storage.string as NSString
-            var word: Int?
-            for offset in max(0, start - range.location)...text.length {
-                let isBlank = offset == text.length || UnicodeScalar(text.character(at: offset)).map(blank.contains) ?? false
-                if !isBlank, word == nil { word = offset }
-                guard isBlank, let first = word else { continue }
-
-                word = nil
-                let glyphs = manager.glyphRange(
-                    forCharacterRange   : NSRange(location: first, length: offset - first),
-                    actualCharacterRange: nil
-                )
-                frames.append(manager.boundingRect(forGlyphRange: glyphs, in: container).offsetBy(dx: origin.x, dy: origin.y))
-            }
-        }
-        return frames
-    }
-
-    /// The row's text alone, every word drawn, on a clear picture of the row's size.
-    private func textPicture(of row: PreparedRow) -> CGImage? {
-        guard let bitmap = bitmapImageRepForCachingDisplay(in: bounds),
-              let drawing = NSGraphicsContext(bitmapImageRep: bitmap)
-        else { return nil }
-
-        let context = drawing.cgContext
-        context.translateBy(x: 0, y: bounds.height)
-        context.scaleBy(x: 1, y: -1)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            for (index, stack) in stacks.enumerated() where row.geometry.blockTexts.indices.contains(index) {
-                guard let (_, manager, container) = stack else { continue }
-
-                manager.drawGlyphs(
-                    forGlyphRange: manager.glyphRange(for: container),
-                    at           : row.geometry.blockTexts[index].origin
-                )
-            }
-        }
-        NSGraphicsContext.restoreGraphicsState()
-        return bitmap.cgImage
     }
 }
 #endif

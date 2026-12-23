@@ -63,6 +63,11 @@ nonisolated struct TranscriptItem: Sendable, Hashable, Identifiable {
     }
 
     /// A tool line of a turn still going.
+    /// Whether it is a question or a permission the agent waits on.
+    var isPendingRequest: Bool {
+        if case .agentInteraction(let interaction) = kind { interaction.isPending } else { false }
+    }
+
     var isRunningTools: Bool {
         if case .toolRun(_, _, nil, _) = kind { true } else { false }
     }

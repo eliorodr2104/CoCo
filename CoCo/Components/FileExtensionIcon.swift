@@ -51,6 +51,11 @@ nonisolated enum FileExtensionIcon {
         }
     }
 
+    /// Whether a name that ends in this is a file's, rather than a web address.
+    static func isKnown(_ rawExtension: String) -> Bool {
+        ["txt", "log"].contains(rawExtension.lowercased()) || spec(forExtension: rawExtension).colorName != "LangDefault"
+    }
+
     static func fileExtension(from url: URL) -> String {
         let ext = url.pathExtension
         return ext.isEmpty ? "txt" : ext.lowercased()
@@ -58,6 +63,30 @@ nonisolated enum FileExtensionIcon {
 
     static func color(named name: String) -> NSColor {
         NSColor(named: name) ?? .secondaryLabelColor
+    }
+
+    /// The icon in a slot of a chip: at its own proportions, `leading` points in from the slot's start.
+    static func chipImage(
+        forExtension rawExtension: String,
+        side   : CGFloat,
+        leading: CGFloat
+    ) -> NSImage? {
+        guard let icon = image(forExtension: rawExtension, pointSize: side) else { return nil }
+
+        let scale = min(1, side / max(icon.size.width, icon.size.height))
+        let size  = CGSize(width: icon.size.width * scale, height: icon.size.height * scale)
+        let slot  = NSImage(size: CGSize(width: leading + side, height: side), flipped: false) { frame in
+            icon.draw(in: CGRect(
+                x     : frame.maxX - side / 2 - size.width / 2,
+                y     : frame.midY - size.height / 2,
+                width : size.width,
+                height: size.height
+            ))
+            return true
+        }
+        // Its colour follows the appearance, so it is drawn anew each time.
+        slot.cacheMode = .never
+        return slot
     }
 
     static func image(

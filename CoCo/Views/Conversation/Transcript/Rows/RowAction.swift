@@ -15,7 +15,7 @@ nonisolated enum RowAction: Sendable, Hashable {
     static func actions(in text: PreparedText) -> [RowAction] {
         var actions: [RowAction] = []
         for (index, block) in text.blocks.enumerated() {
-            if block.isCompleteCode { actions.append(.copyBlock(index: index)) }
+            if block.isCopyable { actions.append(.copyBlock(index: index)) }
             if case .attachments(let shelf) = block.kind { actions += shelf.actions(block: index) }
             var open: (destination: String, range: NSRange)?
             for run in block.runs {

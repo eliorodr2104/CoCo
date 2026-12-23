@@ -8,14 +8,15 @@ nonisolated struct PreparedBlock: Sendable, Hashable {
         case text
         case heading(level: Int)
         case quote
-        case code(language: String?, isComplete: Bool)
+        /// `file` is the file the code is from, when the agent said.
+        case code(language: String?, file: String? = nil, isComplete: Bool)
         case table(Table)
         case rule
         case toolSummary
         /// One line of an opened tool line, `index` its step.
         case toolStep(index: Int)
-        /// A step's command and what it printed.
-        case toolOutput
+        /// A step's command and what it printed, `index` its step.
+        case toolOutput(index: Int)
         case attachments(AttachmentShelf)
     }
 
@@ -54,8 +55,42 @@ nonisolated struct PreparedBlock: Sendable, Hashable {
 
     var length: Int { (string as NSString).length }
 
-    var isCompleteCode: Bool {
-        if case .code(_, true) = kind { true } else { false }
+    var isCompleteCode: Bool { kind.isCompleteCode }
+
+    /// Whether it has a Copy button of its own.
+    var isCopyable: Bool {
+        if case .toolOutput = kind { true } else { isCompleteCode }
+    }
+
+    /// What reads better on a ground of its own among the words around it.
+    struct InlineSurface: Hashable {
+        let range : NSRange
+        let isFile: Bool
+    }
+
+    /// The inline code and the files' chips of a block of prose, each whole.
+    var inlineSurfaces: [InlineSurface] {
+        switch kind {
+        case .text, .heading, .quote, .table: break
+        default: return []
+        }
+        var surfaces: [InlineSurface] = []
+        var link: String?
+        for run in runs {
+            let isFile: Bool
+            switch run.role {
+            case .file, .filePlace:    isFile = true
+            case .code, .codeOnAccent: isFile = false
+            default: continue
+            }
+            if isFile, let last = surfaces.last, last.isFile, link == run.link, NSMaxRange(last.range) == run.range.location {
+                surfaces[surfaces.count - 1] = InlineSurface(range: NSUnionRange(last.range, run.range), isFile: true)
+            } else {
+                surfaces.append(InlineSurface(range: run.range, isFile: isFile))
+            }
+            link = run.link
+        }
+        return surfaces
     }
 
     mutating func append(
@@ -84,8 +119,11 @@ nonisolated struct PreparedBlock: Sendable, Hashable {
         )
     }
 
-    static func code(_ source: String, language: String?, isComplete: Bool) -> PreparedBlock {
-        var block = PreparedBlock(kind: .code(language: language, isComplete: isComplete))
+    /// `info` is what the fence says after its backticks.
+    static func code(_ source: String, language info: String?, isComplete: Bool) -> PreparedBlock {
+        let info     = CodeFenceInfo(info)
+        let language = info.language
+        var block = PreparedBlock(kind: .code(language: language, file: info.file, isComplete: isComplete))
         block.string = source
         let length = (source as NSString).length
         var runs: [PreparedText.Run] = []
@@ -128,6 +166,8 @@ nonisolated struct PreparedBlock: Sendable, Hashable {
         switch kind {
         case .table(let table): Self.applyTable(table, to: result)
         case .code: Self.applyHangingIndents(to: result, style: style)
+        // A thought is read whole where its line is opened.
+        case .toolStep where runs.first?.role == .toolThought: break
         case .toolSummary, .toolStep: Self.applySingleLine(to: result)
         case .toolOutput: Self.applyHangingIndents(to: result, style: style)
         default: break
@@ -207,6 +247,14 @@ nonisolated struct PreparedBlock: Sendable, Hashable {
             let range = NSRange(location: cell.range.location, length: end - cell.range.location)
             text.addAttribute(.paragraphStyle, value: paragraph, range: range)
         }
+    }
+}
+
+nonisolated extension PreparedBlock.Kind {
+
+    /// A finished code block: it has a box, and its long lines run past the box's edge instead of wrapping.
+    var isCompleteCode: Bool {
+        if case .code(_, _, true) = self { true } else { false }
     }
 }
 #endif

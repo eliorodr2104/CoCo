@@ -2,7 +2,8 @@
 import AppKit
 import QuartzCore
 
-/// A wave of colour that crosses one line of text already drawn under it.
+/// A wave of light that crosses one line of text already drawn under it: the letters it is on take the colour
+/// and glow.
 ///
 /// It lays its text out as the transcript does, so its letters fall on the ones below, and shows
 /// them through a moving gradient. The sweep runs in CoreAnimation with no per-frame main-thread
@@ -41,6 +42,11 @@ final class ShimmerTextView: NSView {
         colored.addAttribute(.foregroundColor, value: color, range: NSRange(location: 0, length: colored.length))
         if colored != text || stack?.2.size.width != bounds.width {
             text  = colored
+            // The view's own shadow: AppKit keeps its layer's in step with it.
+            let glow = NSShadow()
+            glow.shadowColor      = color
+            glow.shadowBlurRadius = 5
+            shadow = glow
             stack = RowPreparation.textStack(colored, width: bounds.width)
             needsDisplay = true
         }
@@ -60,7 +66,8 @@ final class ShimmerTextView: NSView {
         super.layout()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        maskGradient.frame = bounds
+        // The glow reaches past the letters.
+        maskGradient.frame = bounds.insetBy(dx: 0, dy: -10)
         CATransaction.commit()
     }
 
@@ -69,12 +76,23 @@ final class ShimmerTextView: NSView {
         updateAnimation()
     }
 
+    // A row put aside to be used again is only hidden, and would keep its wave going.
+    override func viewDidHide() {
+        super.viewDidHide()
+        stop()
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        updateAnimation()
+    }
+
     override func hitTest(_ point: NSPoint) -> NSView? {
         nil
     }
 
     private func updateAnimation() {
-        guard window != nil, !isHidden, !MotionPreferences.reducesMotion else {
+        guard window != nil, !isHiddenOrHasHiddenAncestor, !MotionPreferences.reducesMotion else {
             stop()
             return
         }

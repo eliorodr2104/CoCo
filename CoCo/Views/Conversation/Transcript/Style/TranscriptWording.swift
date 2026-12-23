@@ -5,7 +5,11 @@ nonisolated enum TranscriptWording {
 
     static let activityNotShown = "Earlier activity is not shown in this window."
     static let person = "You"
-    static let thinking = "Thinking…"
+
+    /// What the agent is at while no tool runs: thinking, until it has said something.
+    static func working(_ item: TranscriptItem) -> String {
+        if case .thinking(_, let replies) = item.id, replies > 0 { "Working…" } else { "Thinking…" }
+    }
 
     static func day(
         _ date: Date,
@@ -182,7 +186,7 @@ nonisolated enum TranscriptWording {
             }
             return interaction.compactSummary
         case .thinking:
-            return thinking
+            return working(item)
         case .daySeparator(let label):
             return label
         case .contextSeparator(let change):
@@ -205,10 +209,14 @@ nonisolated enum TranscriptWording {
 
     static func action(_ action: RowAction, in text: PreparedText) -> String {
         switch action {
-        case .copyBlock:
-            "Copy code"
+        case .copyBlock(let index):
+            text.blocks.indices.contains(index) && !text.blocks[index].isCompleteCode ? "Copy output" : "Copy code"
         case .openLink(let destination, _, _):
-            "Open link \(destination)"
+            if let file = FileReference(destination) {
+                "Open \(file.name)" + (file.line.map { ", line \($0)" } ?? "")
+            } else {
+                "Open link \(destination)"
+            }
         case .openQuote(let index) where index > 0:
             "Go to quoted message \(index + 1)"
         case .openQuote:

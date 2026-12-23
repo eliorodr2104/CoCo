@@ -63,9 +63,9 @@ nonisolated enum MarkdownRendering {
         private var depth     = 0
         private var markedItems: Set<Int> = []
 
-        /// A link or image whose destination is shown once its last run is in.
-        private var pendingLink: (url: URL, text: String)?
-        private var iconedFileLink: URL?
+        /// A link or image whose destination is shown once its last run is in. One to a file is written only then,
+        /// as a chip with the file's name.
+        private var pendingLink: (url: URL, text: String, file: FileReference?)?
 
         /// A table's cells, gathered until the table ends, by row and column.
         private var cells: [TableCellKey: [Piece]] = [:]
@@ -122,29 +122,16 @@ nonisolated enum MarkdownRendering {
             if case .code? = current?.kind, shown.hasSuffix("\n") { shown.removeLast() }
             if let target {
                 role = .link
-                if image != nil, shown.isEmpty { shown = "Image" }
-                if target.isFileURL, iconedFileLink != target {
-                    iconedFileLink = target
-                    let ext = target.pathExtension.isEmpty
-                        ? ((shown as NSString).pathExtension.isEmpty ? "txt" : (shown as NSString).pathExtension.lowercased())
-                        : target.pathExtension.lowercased()
-                    put(Piece(
-                        text             : "\u{FFFC}",
-                        role             : .link,
-                        traits           : [],
-                        link             : target.absoluteString,
-                        fileIconExtension: ext
-                    ))
-                    put(Piece(
-                        text  : "\u{200A}",
-                        role  : .destination,
-                        traits: [],
-                        link  : target.absoluteString
-                    ))
-                }
-                pendingLink = (target, (pendingLink?.text ?? "") + shown)
+                let file = pendingLink.map(\.file) ?? FileReference(target.absoluteString)
+                if image != nil, shown.isEmpty, file == nil { shown = "Image" }
+                pendingLink = (target, (pendingLink?.text ?? "") + shown, file)
+                if file != nil { return }
             }
+            // The ground of code among words reaches past it: it needs the room a chip has of its own.
+            let hasGround = inline.contains(.code) && target == nil
+            if hasGround { put(Piece(text: "\u{202F}", role: .body, traits: [], link: nil)) }
             put(Piece(text: shown, role: role, traits: traits, link: target?.absoluteString))
+            if hasGround { put(Piece(text: "\u{202F}", role: .body, traits: [], link: nil)) }
         }
 
         mutating func finish() -> [PreparedBlock] {
@@ -228,7 +215,7 @@ nonisolated enum MarkdownRendering {
             }
             let bullets = ["•", "◦", "▪"]
             let marker  = isOrdered ? "\(ordinal)." : bullets[min(lists.count, bullets.count) - 1]
-            put(Piece(text: marker + "\t", role: .body, traits: [], link: nil))
+            put(Piece(text: marker + "\t", role: .marker, traits: [], link: nil))
         }
 
         /// Adds a piece to the current block, or to the current cell of a table.
@@ -249,12 +236,23 @@ nonisolated enum MarkdownRendering {
             )
         }
 
-        /// Shows where the pending link points, unless its text already says so or it is a local file link.
+        /// Shows where the pending link points, unless its text already says so. A file's chip says its name and
+        /// line, and its whole path under the pointer.
         private mutating func flushLink() {
-            guard let (url, text) = pendingLink else { return }
+            guard let (url, text, file) = pendingLink else { return }
             pendingLink = nil
-            iconedFileLink = nil
-            if url.isFileURL { return }
+            if let file {
+                // The narrow no-break spaces keep the icon with the name, and are the chip's padding.
+                let link = url.absoluteString
+                put(Piece(text: "\u{FFFC}", role: .file, traits: [], link: link, fileIconExtension: file.fileExtension))
+                let name = file.label(for: text).replacingOccurrences(of: " ", with: "\u{A0}")
+                put(Piece(text: "\u{202F}" + name, role: .file, traits: [], link: link))
+                if let place = file.place {
+                    put(Piece(text: place, role: .filePlace, traits: [], link: link))
+                }
+                put(Piece(text: "\u{202F}\u{202F}", role: .file, traits: [], link: link))
+                return
+            }
             let shown = MarkdownRendering.shownDestination(url)
             guard text != url.absoluteString, text != shown else { return }
             put(Piece(text: " (\(shown))", role: .destination, traits: [], link: url.absoluteString))
@@ -269,8 +267,8 @@ nonisolated enum MarkdownRendering {
             if case .table(let table) = block.kind {
                 block = tableBlock(table)
             }
-            if case .code(let language, let isComplete) = block.kind {
-                block = .code(block.string, language: language, isComplete: isComplete)
+            if case .code(let info, _, let isComplete) = block.kind {
+                block = .code(block.string, language: info, isComplete: isComplete)
             }
             if block.length > 0 || block.kind == .rule { blocks.append(block) }
         }

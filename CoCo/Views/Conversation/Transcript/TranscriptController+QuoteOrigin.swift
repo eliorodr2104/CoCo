@@ -14,7 +14,7 @@ extension TranscriptController {
         let row  = rows[index]
         let text = range.length == row.length
             ? row.item.copyText
-            : (row.text.string as NSString).substring(with: range)
+            : PreparedText.plain((row.text.string as NSString).substring(with: range))
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return nil }
 

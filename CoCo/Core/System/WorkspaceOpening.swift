@@ -10,6 +10,14 @@ protocol WorkspaceOpening: AnyObject {
     var reducesMotion: Bool { get }
 }
 
+extension WorkspaceOpening {
+
+    /// Shows the file at `url` in the Finder without opening it.
+    func reveal(_ url: URL) {
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+}
+
 /// Default live implementation backed by `NSWorkspace.shared`.
 final class SystemWorkspaceOpening: WorkspaceOpening {
     init() {}

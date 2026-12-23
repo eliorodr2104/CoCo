@@ -186,6 +186,11 @@ final class ConversationViewModel {
             }
         }
 
+        transcript.workingDirectory = { [weak self] in
+            guard let self else { return nil }
+
+            return self.workingDirectoryProvider?(self.conversationID)
+        }
         transcript.onReply = { [weak self] quote in
             self?.composer.beginReply(to: quote)
         }
@@ -440,6 +445,22 @@ final class ConversationViewModel {
             await transcript.settle()
         }
     }
+
+    #if DEBUG
+    /// Shows a chat already written to the source, whose cards answer as an agent's do.
+    func openSample(_ interactions: [AgentInteraction], expanding tools: [UUID]) async {
+        hasSeededSample = true
+        for interaction in interactions {
+            interactionsByID[interaction.id]        = interaction
+            interactionConversation[interaction.id] = conversationID
+        }
+        transcript.open(conversationID, assistantName: assistantName)
+        await transcript.settle()
+        for tool in tools {
+            transcript.toggle(.toolRun(tool))
+        }
+    }
+    #endif
 
     /// Returns the draft associated with `id`, reading live composer state for the active thread.
     func draft(for id: UUID) -> ThreadDraft? {
@@ -1440,8 +1461,8 @@ final class ConversationViewModel {
         var updated         = existing
         updated.resolution  = resolution
         updated.resolvedAt  = Date()
-        // Keep the compiled bubble visible until the user explicitly collapses it to a tool row.
-        updated.isCollapsed = false
+        // Answered, it folds into its row, which opens it again.
+        updated.isCollapsed = true
         interactionsByID[updated.id] = updated
 
         let targetConversation = interactionConversation[updated.id] ?? conversationID
@@ -1467,7 +1488,7 @@ final class ConversationViewModel {
             var updated         = existing
             updated.resolution  = .cancelled
             updated.resolvedAt  = Date()
-            updated.isCollapsed = false
+            updated.isCollapsed = true
             interactionsByID[updated.id] = updated
             Task { [weak self] in
                 guard let self else { return }

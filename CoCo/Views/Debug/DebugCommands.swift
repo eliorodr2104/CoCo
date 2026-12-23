@@ -10,6 +10,9 @@ struct DebugCommands: Commands {
     var body: some Commands {
         CommandMenu("Debug") {
             Toggle("Show Sample Usage Dashboard", isOn: $state.showsSampleUsageDashboard)
+            Toggle("Show Sample Chat Showcase", isOn: $state.showsShowcase)
+            Button("Play Sample Answer", action: state.playAnswer)
+                .disabled(!state.showsShowcase)
 
             Divider()
 

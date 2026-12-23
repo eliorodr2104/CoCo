@@ -1,0 +1,69 @@
+#if DEBUG && os(macOS)
+import Foundation
+
+/// Answers a message sent in the sample chat, so it can be watched live: a thought, two tools, a reply that
+/// streams in. It reaches no agent, no network and no disk.
+actor DebugAgent: ACPClientProtocol {
+
+    let provider: ModelProvider
+    let updates : AsyncStream<ACPSessionUpdate>
+
+    private let continuation: AsyncStream<ACPSessionUpdate>.Continuation
+    private var stopped     : Set<String> = []
+
+    init(provider: ModelProvider) {
+        self.provider           = provider
+        (updates, continuation) = AsyncStream.makeStream()
+    }
+
+    func connectionState() -> ACPConnectionState {
+        .ready(agentName: "Sample", capabilities: ACPAgentCapabilities(loadSession: false))
+    }
+
+    func connect() {}
+
+    func disconnect() {
+        continuation.finish()
+    }
+
+    func newSession(cwd: String, mcpServers: [MCPServerConfig]) -> String {
+        UUID().uuidString
+    }
+
+    func prompt(sessionID: String, blocks: [ACPContentBlock]) async throws(ACPError) -> String {
+        stopped.remove(sessionID)
+        var steps: [(after: Double, update: ACPSessionUpdate)] = [
+            (0.9, .agentThoughtChunk(sessionID: sessionID, text: "The store drops expired tokens as they are read.")),
+        ]
+        for (kind, title, seconds) in [
+            (ACPToolCallUpdate.Kind.read, "CoCo/Engine/Conversation/AttachmentStore.swift", 1.4),
+            (.execute, "swift test --filter TokenStoreTests", 3.2),
+        ] {
+            for (after, status) in [(0.5, ACPToolCallUpdate.Status.inProgress), (seconds, .completed)] {
+                let call = ACPToolCallUpdate(toolCallID: title, title: title, kind: kind, status: status)
+                steps.append((after, .toolCall(sessionID: sessionID, update: call)))
+            }
+        }
+        for (index, word) in DebugShowcase.streamedAnswer.split(separator: " ", omittingEmptySubsequences: false).enumerated() {
+            steps.append((
+                index == 0 ? 0.7 : 0.045,
+                .agentMessageChunk(sessionID: sessionID, text: (index == 0 ? "" : " ") + word)
+            ))
+        }
+        for step in steps {
+            try? await Task.sleep(for: .seconds(step.after))
+            guard !stopped.contains(sessionID), !Task.isCancelled else { return "cancelled" }
+
+            continuation.yield(step.update)
+        }
+        try? await Task.sleep(for: .seconds(0.3))
+        return "end_turn"
+    }
+
+    func cancel(sessionID: String) {
+        stopped.insert(sessionID)
+    }
+
+    func respondToPermission(requestID: Int, optionID: String?) {}
+}
+#endif

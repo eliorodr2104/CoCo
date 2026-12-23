@@ -110,7 +110,6 @@ extension TranscriptController {
     func configure(_ cell: TranscriptCell, at index: Int) {
         let row = rows[index]
         let id  = row.item.id
-        cell.rowView.workspace = workspace
         cell.rowView.thumbnails = thumbnails
         cell.rowView.configure(
             row,
@@ -273,11 +272,7 @@ extension TranscriptController {
         for index in arrivals {
             guard let cell = collectionView.item(at: IndexPath(item: index, section: 0)) as? TranscriptCell
             else { continue }
-            if rows[index].item.kind == .thinking {
-                cell.springIn(at: rows[index].geometry.surface, reducesMotion: reduces)
-            } else {
-                cell.playEntrance(reducesMotion: reduces)
-            }
+            cell.playEntrance(reducesMotion: reduces)
         }
         return [:]
     }

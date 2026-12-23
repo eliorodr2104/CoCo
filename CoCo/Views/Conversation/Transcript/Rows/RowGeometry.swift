@@ -9,7 +9,9 @@ nonisolated struct RowGeometry: Sendable, Hashable {
     static let avatarSide: CGFloat = 28
     static let cardPadding = CGSize(width: 12, height: 8)
     static let blockSpacing: CGFloat = 8
-    static let ruleHeight: CGFloat = 9
+    static let ruleHeight: CGFloat = 17
+    /// The width a finished code block's text is measured at: its lines never wrap.
+    static let codeMeasureWidth: CGFloat = 100_000
 
     let rowWidth: CGFloat
     let height: CGFloat
@@ -65,11 +67,6 @@ nonisolated struct RowGeometry: Sendable, Hashable {
         }
     }
 
-    static func thinkingSize(_ style: TranscriptStyle) -> CGSize {
-        let side = (style.bodyPointSize * 1.2).rounded(.up)
-        return CGSize(width: (side * 30 / 17).rounded(), height: side)
-    }
-
     static func textWidthLimit(
         for block: PreparedBlock.Kind,
         in kind: TranscriptItem.Kind,
@@ -94,7 +91,13 @@ nonisolated struct RowGeometry: Sendable, Hashable {
         max(40, textWidthLimit(for: kind, rowWidth: rowWidth, style: style) - RowQuote.indent).rounded(.down)
     }
 
-    static func copyControl(in block: CGRect, style: TranscriptStyle) -> CGRect {
+    /// The Copy button of a code box's header, or the smaller one at the end of a tool's output.
+    static func copyControl(in block: CGRect, kind: PreparedBlock.Kind) -> CGRect {
+        if case .toolOutput = kind {
+            let output = ToolLineMetrics.output(in: block)
+            let side = ToolLineMetrics.copySide
+            return CGRect(x: output.maxX - side, y: output.minY - 3, width: side, height: side)
+        }
         let size = CodeLanguageStyle.copyPillSize
         let y = block.minY + ((CodeLanguageStyle.headerHeight - size.height) / 2).rounded()
         return CGRect(
@@ -125,18 +128,22 @@ nonisolated struct RowGeometry: Sendable, Hashable {
             if index > 0 {
                 let extraGap: CGFloat
                 if case .executionFailed = item.kind, index == 1 {
-                    extraGap = 4
+                    extraGap = 2
                 } else {
                     extraGap = 0
                 }
-                stackHeight += Self.spacing(after: blocks[index - 1], before: kind) + extraGap
+                stackHeight += Self.spacing(after: blocks[index - 1], before: kind, in: item.kind) + extraGap
             }
             let inset = insets[index]
             let height = kind == .rule ? Self.ruleHeight : size.height + inset.top + inset.bottom
+            // Code wider than its box runs past it, and the box stays in the column.
+            let width = kind.isCompleteCode
+                ? min(size.width, Self.textWidthLimit(for: kind, in: item.kind, rowWidth: rowWidth, style: style))
+                : size.width
             let frame = CGRect(
                 x: 0,
                 y: stackHeight,
-                width: size.width + inset.left + inset.right,
+                width: width + inset.left + inset.right,
                 height: height
             )
             local.append(frame)
@@ -144,9 +151,7 @@ nonisolated struct RowGeometry: Sendable, Hashable {
             stackHeight = frame.maxY
         }
 
-        let textSize = item.kind == .thinking
-            ? Self.thinkingSize(style)
-            : CGSize(width: stackWidth, height: stackHeight)
+        let textSize = CGSize(width: stackWidth, height: stackHeight)
         let isWide = blocks.contains(where: Self.isWide)
         let caption = style.captionLineHeight
         let limit = Self.surfaceLimit(for: item.kind, rowWidth: rowWidth, isWide: isWide)
@@ -193,7 +198,7 @@ nonisolated struct RowGeometry: Sendable, Hashable {
             self.header = hasName
                 ? CGRect(x: bubbleX, y: 0, width: width, height: caption)
                 : nil
-            let footer = (style.showsTimes && item.endsGroup && item.kind != .thinking) || hasBadge
+            let footer = (style.showsTimes && item.endsGroup) || hasBadge
                 ? CGRect(x: bubbleX, y: surface.maxY + 2, width: width, height: caption)
                 : nil
             self.footer = footer
@@ -315,7 +320,7 @@ nonisolated struct RowGeometry: Sendable, Hashable {
 
         case .line:
             let x = Self.column(rowWidth: rowWidth).start
-            let lineHeight = textSize.height + (blocks.count > 1 ? ToolCardMetrics.stepsInset : 0)
+            let lineHeight = textSize.height + (blocks.count > 1 ? ToolLineMetrics.stepsInset : 0)
             var surface = CGRect(
                 x: x,
                 y: 0,
@@ -392,7 +397,7 @@ nonisolated struct RowGeometry: Sendable, Hashable {
                 CGRect(
                     x: frame.minX + inset.left,
                     y: frame.minY + inset.top,
-                    width: width,
+                    width: kind.isCompleteCode ? max(width, sizes[index].width + 1) : width,
                     height: sizes[index].height
                 )
             )
@@ -410,14 +415,14 @@ nonisolated struct RowGeometry: Sendable, Hashable {
 
     private static func spansColumn(_ block: PreparedBlock.Kind) -> Bool {
         switch block {
-        case .code(_, true), .table, .rule, .toolSummary, .toolStep, .toolOutput: true
+        case .code(_, _, true), .table, .rule, .toolOutput: true
         default: false
         }
     }
 
     static func blockInsets(_ block: PreparedBlock.Kind, style: TranscriptStyle) -> NSEdgeInsets {
         switch block {
-        case .code(_, true):
+        case .code(_, _, true):
             NSEdgeInsets(
                 top   : CodeLanguageStyle.headerHeight + CodeLanguageStyle.codeVerticalPadding,
                 left  : CodeLanguageStyle.gutterWidth + 1 + CodeLanguageStyle.codeHorizontalPadding,
@@ -425,40 +430,55 @@ nonisolated struct RowGeometry: Sendable, Hashable {
                 right : CodeLanguageStyle.codeHorizontalPadding
             )
         case .quote:
-            NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 0)
+            NSEdgeInsets(top: 3, left: 16, bottom: 3, right: 0)
         case .toolSummary:
             NSEdgeInsets(
-                top: ToolCardMetrics.headerVertical,
-                left: ToolCardMetrics.textInset,
-                bottom: ToolCardMetrics.headerVertical,
-                right: ToolCardMetrics.trailingInset
+                top: ToolLineMetrics.headerVertical,
+                left: ToolLineMetrics.textInset,
+                bottom: ToolLineMetrics.headerVertical,
+                right: ToolLineMetrics.trailingInset
             )
         case .toolStep:
             NSEdgeInsets(
-                top: ToolCardMetrics.stepVertical,
-                left: ToolCardMetrics.textInset,
-                bottom: ToolCardMetrics.stepVertical,
-                right: ToolCardMetrics.trailingInset
+                top: ToolLineMetrics.stepVertical,
+                left: ToolLineMetrics.textInset,
+                bottom: ToolLineMetrics.stepVertical,
+                right: ToolLineMetrics.trailingInset
             )
         case .toolOutput:
             NSEdgeInsets(
-                top: ToolCardMetrics.boxMargin.top + ToolCardMetrics.boxPadding.height,
-                left: ToolCardMetrics.boxMargin.left + ToolCardMetrics.boxPadding.width,
-                bottom: ToolCardMetrics.boxMargin.bottom + ToolCardMetrics.boxPadding.height,
-                right: ToolCardMetrics.boxMargin.right + ToolCardMetrics.boxPadding.width
+                top: ToolLineMetrics.outputMargin.top,
+                left: ToolLineMetrics.outputMargin.left,
+                bottom: ToolLineMetrics.outputMargin.bottom,
+                right: ToolLineMetrics.outputMargin.right + ToolLineMetrics.copySide
             )
         default:
             NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
         }
     }
 
-    private static func spacing(after previous: PreparedBlock.Kind, before next: PreparedBlock.Kind) -> CGFloat {
+    /// An answer is read down the page, so a heading stands clear of what came before and close to what it is
+    /// about. A bubble keeps its few lines together.
+    private static func spacing(
+        after previous: PreparedBlock.Kind,
+        before next   : PreparedBlock.Kind,
+        in item       : TranscriptItem.Kind
+    ) -> CGFloat {
         switch (previous, next) {
-        case (.code(_, false), .code(_, false)): 0
-        case (.toolSummary, _): ToolCardMetrics.stepsInset
-        case (.toolStep, _), (.toolOutput, _): 0
-        case (_, .heading): blockSpacing + 4
-        default: blockSpacing
+        case (.code(_, _, false), .code(_, _, false)): return 0
+        case (.toolSummary, _):                        return ToolLineMetrics.stepsInset
+        case (.toolStep, _), (.toolOutput, _):         return 0
+        default:                                       break
+        }
+        guard shape(of: item) == .document else { return blockSpacing }
+
+        return switch (previous, next) {
+        case (.heading, .heading):      8
+        case (_, .heading(let level)):  level < 3 ? 22 : 16
+        case (.heading, let next) where isWide(next): 10
+        case (.heading, _):             6
+        case (.rule, _), (_, .rule):    8
+        default:                        12
         }
     }
 
@@ -466,12 +486,12 @@ nonisolated struct RowGeometry: Sendable, Hashable {
 
     static func shape(of kind: TranscriptItem.Kind) -> Shape {
         switch kind {
-        case .personMessage, .thinking: .bubble
+        case .personMessage: .bubble
         case .agentInteraction(let interaction):
             interaction.isResolved ? .line : .interactiveBubble
         case .assistantReply: .document
         case .executionFailed: .card
-        case .toolRun: .line
+        case .toolRun, .thinking: .line
         case .daySeparator, .contextSeparator, .executionInterrupted, .activityNotShown: .divider
         }
     }

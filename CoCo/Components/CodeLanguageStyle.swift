@@ -99,14 +99,12 @@ nonisolated enum CodeLanguageStyle {
         NSFont(descriptor: codeFont.fontDescriptor, size: max(10, codeFont.pointSize - 1)) ?? codeFont
     }
 
-    /// Highlights code or shell commands using CoCo's `CodeTokenizer` plus lightweight executable
-    /// and `--flag` coloring when the language is a shell grammar.
+    /// Code in the colours of its language.
     static func highlighted(
         _ code  : String,
         language: String?,
         font    : NSFont
     ) -> AttributedString {
-        let styleSpec = spec(for: language)
         let base = NSMutableAttributedString(
             string    : code,
             attributes: [
@@ -116,39 +114,6 @@ nonisolated enum CodeLanguageStyle {
         )
 
         let nsString = code as NSString
-        if styleSpec.isShell {
-            if let firstSpace = code.firstIndex(where: \.isWhitespace) {
-                let leadLength = (String(code[..<firstSpace]) as NSString).length
-                if leadLength > 0 {
-                    base.addAttribute(
-                        .foregroundColor,
-                        value: TranscriptColors.syntax(.keyword),
-                        range: NSRange(location: 0, length: leadLength)
-                    )
-                }
-            } else if nsString.length > 0 {
-                base.addAttribute(
-                    .foregroundColor,
-                    value: TranscriptColors.syntax(.keyword),
-                    range: NSRange(location: 0, length: nsString.length)
-                )
-            }
-
-            var cursor = 0
-            let parts = code.split(separator: " ", omittingEmptySubsequences: false)
-            for (index, part) in parts.enumerated() {
-                let utf16Length = (String(part) as NSString).length
-                if index > 0, part.hasPrefix("-"), utf16Length > 1 {
-                    base.addAttribute(
-                        .foregroundColor,
-                        value: TranscriptColors.syntax(.type),
-                        range: NSRange(location: cursor, length: utf16Length)
-                    )
-                }
-                cursor += utf16Length + 1
-            }
-        }
-
         for token in CodeTokenizer.tokens(in: code, language: language) {
             guard NSMaxRange(token.range) <= nsString.length else { continue }
             base.addAttribute(

@@ -97,21 +97,16 @@ final class TranscriptRowView: NSView {
     var didDrag       = false
     var stacks: [TextStack?] = []
     var ranges     : [NSRange] = []
-    /// What the thinking blob and the human wave hear the display options through: the transcript's workspace.
-    var workspace   : (any WorkspaceOpening)?
-    var thinkingBlob: ThinkingBlobView?
 
     /// Each quote's excerpt and note, laid out as `RowPreparation` measured them.
     var quoteStacks: [(text: TextStack, note: TextStack?)] = []
 
     /// Each finished code block's copy capsule control, by block, which turns into a check once copied.
-    var copyIcons  : [Int: NSButton] = [:]
+    var copyIcons  : [Int: CopyPill] = [:]
     var copiedReset: Task<Void, Never>?
 
     /// A tool line's disclosure chevron, which turns to point down while the line is open.
     var chevron    : NSImageView?
-
-    /// The pictures of each of a tool line's pictures blocks, by block.
 
     /// A person's message's shelf of attached files, at the top of its bubble (`AttachmentShelf`).
     var attachmentShelf: AttachmentShelfView?
@@ -119,17 +114,26 @@ final class TranscriptRowView: NSView {
     /// The pictures of the shelf's files, which the transcript gives each row (`TranscriptController.thumbnails`).
     var thumbnails: AttachmentThumbnails?
 
-    /// The spinner in the place of a running tool line's state mark, and the wave over its words.
-    var spinner       : NSProgressIndicator?
+    /// The wave over a running tool line's words, and the sweep that turns them into others.
     var shimmerSummary: ShimmerTextView?
+    var lineMorph     : MetalBlurMorphView?
+
+    /// How far a code block's text is moved left, by block, and what the swipe under way moves.
+    var codeOffsets: [Int: CGFloat] = [:]
+    var swipe      : Swipe?
+
+    enum Swipe {
+        case chat
+        case code(block: Int)
+    }
+
+    /// Where the row's links are, once asked for (`links`), and the one under the pointer.
+    var placedLinks: [PlacedLink]?
+    var hoveredLink: RowAction?
 
     /// One-shot Metal blur-morph overlay played when an assistant turn finishes.
     var blurMorph : MetalBlurMorphView?
     var isMorphing = false
-
-    /// The words arriving over the row, and the first character the row leaves undrawn meanwhile.
-    var reveals    : [WordReveal] = []
-    var veiledFrom : Int?
 
     /// True while the pointer is over a tool line's summary, which then lifts like a button.
     var isHoveringLine = false { didSet { if isHoveringLine != oldValue { needsDisplay = true } } }

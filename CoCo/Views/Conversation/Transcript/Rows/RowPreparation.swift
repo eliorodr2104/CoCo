@@ -33,7 +33,9 @@ nonisolated enum RowPreparation {
             )
             if let shelf { text = PreparedText(blocks: [shelf.block] + text.blocks) }
             let sizes = text.blocks.map { block in
-                let limit = RowGeometry.textWidthLimit(for: block.kind, in: item.kind, rowWidth: width, style: style)
+                let limit = block.isCompleteCode
+                    ? RowGeometry.codeMeasureWidth
+                    : RowGeometry.textWidthLimit(for: block.kind, in: item.kind, rowWidth: width, style: style)
                 if case .attachments(let shelf) = block.kind { return shelf.size(width: limit) }
                 let key = LayoutMeasurementCache.Key(content: block, width: limit, style: style)
                 if let known = cache.size(for: key) ?? measured[key] { return known }
@@ -189,10 +191,20 @@ nonisolated enum RowPreparation {
         case .agentInteraction(let interaction):
             guard interaction.isResolved else { return PreparedText() }
             var summary = PreparedBlock(kind: .toolSummary)
-            summary.append(interaction.compactSummary, role: .toolCaption)
+            summary.append(interaction.headingText, role: .toolCaption)
+            // "Denied" says it all; an approval says how far it goes.
+            let isDenied = if case .denied = interaction.resolution { true } else { false }
+            if !isDenied, let outcome = interaction.outcomeSummary, outcome != interaction.headingText {
+                summary.append(" \(outcome)", role: .toolTitle)
+            }
+            let isCommand = interaction.isCommandPermission
+            summary.append("  ", role: .toolCaption)
+            summary.append(interaction.promptText, role: isCommand ? .toolTarget : .toolCaption)
             return PreparedText(blocks: [summary])
         case .thinking:
-            return PreparedText()
+            var line = PreparedBlock(kind: .toolSummary)
+            line.append(TranscriptWording.working(item), role: .toolCaption)
+            return PreparedText(blocks: [line])
         case .daySeparator(let label):
             return PreparedText(label, role: .caption)
         case .contextSeparator(let change):
@@ -204,7 +216,7 @@ nonisolated enum RowPreparation {
                 return PreparedText(blocks: [titleBlock])
             }
             var bodyBlock = PreparedBlock(kind: .text)
-            bodyBlock.append(reason, role: .monospaced)
+            bodyBlock.append(reason, role: .detail)
             return PreparedText(blocks: [titleBlock, bodyBlock])
         case .executionInterrupted(let note):
             return PreparedText(TranscriptWording.stopped(note: note), role: .caption)
@@ -235,7 +247,7 @@ nonisolated enum RowPreparation {
                 blocks.append(stepLine(step, kind: .toolStep(index: index), isLive: step.state == .running))
             }
             if step.hasBox {
-                blocks.append(stepBox(step))
+                blocks.append(stepBox(step, index: index))
             }
         }
         return PreparedText(blocks: blocks)
@@ -256,6 +268,10 @@ nonisolated enum RowPreparation {
             if step.state != .failed { block.append("command", role: .toolCaption) }
             return block
         }
+        if step.kind == .thought, kind != .toolSummary {
+            block.append(step.name, role: .toolThought)
+            return block
+        }
         block.append(step.name, role: step.isCode ? .toolTarget : kind == .toolSummary ? .toolTitle : .toolCaption)
         if let place = step.place {
             block.append("  \(place)", role: .toolPlace)
@@ -263,8 +279,8 @@ nonisolated enum RowPreparation {
         return block
     }
 
-    private static func stepBox(_ step: ToolStep) -> PreparedBlock {
-        var block = PreparedBlock(kind: .toolOutput)
+    private static func stepBox(_ step: ToolStep, index: Int) -> PreparedBlock {
+        var block = PreparedBlock(kind: .toolOutput(index: index))
         if step.showsCommandInBox {
             block.append("$ ", role: .toolOutput)
             block.append(step.target, role: .toolTarget)

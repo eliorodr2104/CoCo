@@ -13,15 +13,21 @@ extension TranscriptRowView {
     ) {
         // The same row again, as a streamed reply grows, keeps the laid out stacks of its unchanged blocks.
         let previous    = self.row?.item.id == row.item.id && self.style == style ? self.row : nil
+        let oldWords    = changesLine(to: row) ? lineImage() : nil
         let previousRow = self.row?.item.id == row.item.id ? self.row : nil
         let oldStacks   = stacks
         if previousRow == nil { isHoveringLine = false }
         if previousRow == nil { showReply(false, animated: false) }
-        if previousRow == nil { endReveals() }
+        if previousRow == nil { endArrivals() }
         if previousRow == nil { endBlurMorph() }
+        if previousRow == nil { endLineMorph() }
         let oldLine     = self.row.flatMap(Self.lineFrame(of:))
         let oldQuotes   = self.row?.geometry.quotes ?? []
         if previousRow == nil { flashAmount = 0 }
+        if previousRow == nil { codeOffsets = [:] }
+        if previousRow?.text != row.text { hover(over: nil) }
+        let hadLinks    = placedLinks?.isEmpty == false
+        placedLinks     = nil
         self.row        = row
         self.style      = style
         self.assistantName = assistantName
@@ -37,10 +43,8 @@ extension TranscriptRowView {
             return block.kind == .rule ? nil : RowPreparation.textStack(block.attributed(style), width: frame.width)
         }
         quoteStacks     = Self.quoteStacks(of: row, style: style)
-        showThinking(row)
         showInteraction(row)
         showErrorSuggestions(row)
-        showSpinner(row)
         showShimmers(row)
         showCopyIcons(row, keepsCopied: previous != nil)
         showFooterActions(row, keepsCopied: previous != nil)
@@ -48,27 +52,13 @@ extension TranscriptRowView {
         showChevron(row, wasExpanded: Self.isExpanded(previousRow))
         configureAccessibility(row)
         // Only when the summary or a quote moved or came and went: every other update keeps the same cursor.
-        if Self.lineFrame(of: row) != oldLine || row.geometry.quotes != oldQuotes {
+        if Self.lineFrame(of: row) != oldLine || row.geometry.quotes != oldQuotes || hadLinks
+            || row.text.blocks.contains(where: { $0.runs.contains { $0.link != nil } }) {
             window?.invalidateCursorRects(for: self)
         }
         needsDisplay = true
-    }
-
-    /// The blob of a thinking row, in its text's place; hidden for any other row, which stops it.
-    private func showThinking(_ row: PreparedRow) {
-        guard row.item.kind == .thinking else {
-            thinkingBlob?.isHidden = true
-            return
-        }
-        let blob = thinkingBlob ?? ThinkingBlobView()
-        if thinkingBlob == nil {
-            blob.workspace = workspace
-            thinkingBlob = blob
-            addSubview(blob)
-        }
-        blob.tint     = .labelColor
-        blob.frame    = row.geometry.text
-        blob.isHidden = false
+        if let previousRow, case .assistantReply = row.item.kind { fadeInArrival(after: previousRow) }
+        if oldWords != nil { morphLine(from: oldWords) }
     }
 
     /// Hosts the SwiftUI tailless bubble for an expanded agent interaction row.
@@ -179,10 +169,10 @@ extension TranscriptRowView {
         return icon
     }
 
-    /// The last column of the card's header.
+    /// Right after the line's words.
     private func disclosureSlot(in row: PreparedRow) -> CGRect? {
         guard row.text.blocks.first?.kind == .toolSummary else { return nil }
-        return Self.lineFrame(of: row).map { ToolCardMetrics.chevron(in: $0).integral }
+        return Self.lineFrame(of: row).map { ToolLineMetrics.chevron(in: $0).integral }
     }
 
     func placePictures() {

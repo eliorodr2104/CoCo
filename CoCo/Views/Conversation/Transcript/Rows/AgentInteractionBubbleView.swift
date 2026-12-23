@@ -11,9 +11,8 @@ nonisolated enum AgentInteractionAction: Sendable, Equatable {
 
 /// Tailless agent-side bubble for permission requests and multiple-choice questions.
 ///
-/// While pending, users answer or approve directly inside the transcript. Once resolved, the bubble
-/// remains visible in a compiled read-only state below a tool-style disclosure row that collapses
-/// or re-expands this card.
+/// While pending, users answer or approve directly inside the transcript. Once resolved it folds into a
+/// tool-style row, which opens it again in a compiled read-only state.
 struct AgentInteractionBubbleView: View {
 
     let interaction   : AgentInteraction
@@ -21,13 +20,15 @@ struct AgentInteractionBubbleView: View {
     let onAction      : (AgentInteractionAction) -> Void
     var onHeightChange: ((CGFloat) -> Void)?
 
-    private static let padding: CGFloat = 12
+    private static let padding: CGFloat = 14
     /// Boxes and choices nest in the card's corners, as a tool card's boxes do.
     private static let innerRadius = CoCoRadii.concentric(
         outer  : CoCoRadii.card,
         padding: padding,
-        min    : CoCoRadii.mini
+        min    : 8
     )
+
+    private static let fieldHeight: CGFloat = 32
 
     @Environment(\.colorScheme)
     private var colorScheme
@@ -56,6 +57,11 @@ struct AgentInteractionBubbleView: View {
         style.theme.accentLabelColor(in: colorScheme, isActive: appearsActive)
     }
 
+    /// Under what is asked, and a little stronger than the system's secondary tone.
+    private var quiet: Color {
+        .primary.opacity(0.68)
+    }
+
     private var trimmedOther: String {
         otherText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -69,19 +75,6 @@ struct AgentInteractionBubbleView: View {
             }
         }
         return interaction.isPermission ? .orange : accent
-    }
-
-    private var borderColor: Color {
-        if interaction.isResolved {
-            return Color.primary.opacity(0.09)
-        }
-        return interaction.isPermission
-            ? .orange.opacity(0.32)
-            : accent.opacity(0.32)
-    }
-
-    private var fillColor: Color {
-        Color(style.theme.surfaceColorName).opacity(interaction.isResolved ? 0.6 : 1)
     }
 
     var body: some View {
@@ -109,23 +102,13 @@ struct AgentInteractionBubbleView: View {
             maxWidth : .infinity,
             alignment: .leading
         )
-        .background(
-            fillColor,
-            in: RoundedRectangle(
-                cornerRadius: CoCoRadii.card,
-                style       : .continuous
-            )
-        )
-        .overlay {
-            RoundedRectangle(
-                cornerRadius: CoCoRadii.card,
-                style       : .continuous
-            )
-            .strokeBorder(
-                borderColor,
-                lineWidth: 1
-            )
+        .background {
+            // Only as it comes in, not when it is scrolled back to.
+            if interaction.isPending, Date.now.timeIntervalSince(interaction.createdAt) < 2 {
+                RequestLight(color: headerIconColor)
+            }
         }
+        .background(Color(style.theme.surfaceColorName), in: CoCoRadii.shape(CoCoRadii.card))
         .onGeometryChange(for: CGFloat.self) { proxy in
             proxy.size.height
         } action: { newHeight in
@@ -143,30 +126,20 @@ struct AgentInteractionBubbleView: View {
     }
 
     private var header: some View {
-        HStack(spacing: ToolCardMetrics.iconGap) {
+        HStack(spacing: ToolLineMetrics.iconGap) {
             Image(systemName: interaction.headerSymbolName)
-                .font(
-                    .system(
-                        size  : 12.5,
-                        weight: .semibold
-                    )
-                )
+                .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(headerIconColor)
-                .frame(width: ToolCardMetrics.icon)
+                .frame(width: ToolLineMetrics.icon, height: ToolLineMetrics.icon)
 
             Text(interaction.headingText)
-                .font(
-                    .system(
-                        size  : 12,
-                        weight: .semibold
-                    )
-                )
-                .foregroundStyle(interaction.isResolved ? .secondary : .primary)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(quiet)
 
             if case .question(_, _, _, true, _) = interaction.kind, interaction.isPending {
                 Text("Select one or more")
                     .font(.system(size: 11))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(quiet)
             }
 
             Spacer(minLength: 0)
@@ -193,17 +166,14 @@ struct AgentInteractionBubbleView: View {
                     )
                     .background(
                         Color(style.theme.groundColorName),
-                        in: RoundedRectangle(
-                            cornerRadius: Self.innerRadius,
-                            style       : .continuous
-                        )
+                        in: CoCoRadii.shape(Self.innerRadius)
                     )
             } else {
                 Text(interaction.promptText)
                     .font(
                         .system(
-                            size  : 13,
-                            weight: .medium
+                            size  : 14,
+                            weight: .semibold
                         )
                     )
                     .foregroundStyle(interaction.isResolved ? .secondary : .primary)
@@ -216,7 +186,7 @@ struct AgentInteractionBubbleView: View {
             if let detail = interaction.detailText, !detail.isEmpty {
                 Text(detail)
                     .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(quiet)
                     .fixedSize(
                         horizontal: false,
                         vertical  : true
@@ -242,12 +212,15 @@ struct AgentInteractionBubbleView: View {
                     )
                 }
                 .buttonStyle(.bordered)
+                .tint(.primary)
                 .buttonBorderShape(.capsule)
                 .controlSize(.small)
 
-                // What refuses first, what allows last, where a dialog has its main button.
-                ForEach(options.filter { !$0.allows } + options.filter(\.allows)) { option in
-                    if option.allows {
+                // What refuses first and what allows last, with the least of it filled, where a dialog has its
+                // main button.
+                let main = options.first(where: \.allows)
+                ForEach(options.filter { !$0.allows } + options.filter { $0.allows && $0 != main } + [main].compactMap(\.self)) { option in
+                    if option == main {
                         Button {
                             onAction(
                                 .choosePermission(
@@ -273,6 +246,7 @@ struct AgentInteractionBubbleView: View {
                             )
                         }
                         .buttonStyle(.bordered)
+                        .tint(.primary)
                         .buttonBorderShape(.capsule)
                         .controlSize(.small)
                     }
@@ -312,11 +286,13 @@ struct AgentInteractionBubbleView: View {
                     ? resolvedSelection.contains(option.id)
                     : selectedOptionIDs.contains(option.id)
 
-                optionRow(
+                InteractionOptionRow(
                     option        : option,
                     isSelected    : isSelected,
                     allowsMultiple: allowsMultiple,
-                    isReadOnly    : interaction.isResolved
+                    isReadOnly    : interaction.isResolved,
+                    radius        : Self.innerRadius,
+                    accent        : accent
                 ) {
                     toggleOption(
                         option.id,
@@ -345,6 +321,7 @@ struct AgentInteractionBubbleView: View {
                     onAction(.cancel(interactionID: interaction.id))
                 }
                 .buttonStyle(.bordered)
+                .tint(.primary)
                 .buttonBorderShape(.capsule)
                 .controlSize(.small)
 
@@ -367,10 +344,8 @@ struct AgentInteractionBubbleView: View {
     }
 
     private func otherAnswerField(allowsMultiple: Bool) -> some View {
-        let shape = RoundedRectangle(
-            cornerRadius: Self.innerRadius,
-            style       : .continuous
-        )
+        // A capsule while it is one line high, which opens downwards as more is written.
+        let shape = CoCoRadii.shape(Self.fieldHeight / 2)
 
         return TextField(
             "Other answer…",
@@ -381,136 +356,23 @@ struct AgentInteractionBubbleView: View {
         .font(.system(size: 12))
         .lineLimit(1...5)
         .focused($isOtherFocused)
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .frame(
             maxWidth : .infinity,
+            minHeight: Self.fieldHeight,
             alignment: .leading
         )
         .background(
-            Color.primary.opacity(0.04),
+            Color.primary.opacity(isOtherFocused ? 0.07 : 0.05),
             in: shape
         )
         .overlay {
-            shape.strokeBorder(
-                isOtherFocused ? accent : Color.primary.opacity(0.10),
-                lineWidth: 1
-            )
+            if isOtherFocused { shape.strokeBorder(accent) }
         }
         .onSubmit {
             submitQuestionIfValid(allowsMultiple: allowsMultiple)
         }
-    }
-
-    private func optionRow(
-        option        : AgentInteraction.ChoiceOption,
-        isSelected    : Bool,
-        allowsMultiple: Bool,
-        isReadOnly    : Bool,
-        onTap         : @escaping () -> Void
-    ) -> some View {
-        let indicatorName: String = if allowsMultiple {
-            isSelected ? "checkmark.square.fill" : "square"
-        } else {
-            isSelected ? "checkmark.circle.fill" : "circle"
-        }
-        let indicatorColor: Color = if isSelected {
-            isReadOnly ? .green : accent
-        } else {
-            .secondary.opacity(0.65)
-        }
-
-        let rowFill: Color = if isSelected {
-            (isReadOnly ? Color.green : accent).opacity(0.14)
-        } else {
-            Color.primary.opacity(isReadOnly ? 0.015 : 0.04)
-        }
-
-        let rowBorder: Color = if isSelected {
-            (isReadOnly ? Color.green : accent).opacity(0.45)
-        } else {
-            Color.primary.opacity(isReadOnly ? 0.05 : 0.10)
-        }
-
-        return Button {
-            guard !isReadOnly else { return }
-            onTap()
-        } label: {
-            HStack(
-                alignment: .top,
-                spacing  : 9
-            ) {
-                Image(systemName: indicatorName)
-                    .font(.system(size: 13.5, weight: .medium))
-                    .foregroundStyle(indicatorColor)
-                    .padding(.top, 1)
-
-                VStack(
-                    alignment: .leading,
-                    spacing  : 2
-                ) {
-                    Text(option.label)
-                        .font(
-                            .system(
-                                size  : 12.5,
-                                weight: isSelected ? .semibold : .regular
-                            )
-                        )
-                        .foregroundStyle(
-                            isReadOnly && !isSelected ? .tertiary : .primary
-                        )
-                        .fixedSize(
-                            horizontal: false,
-                            vertical  : true
-                        )
-
-                    if let detail = option.detail, !detail.isEmpty {
-                        Text(detail)
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(
-                                isReadOnly && !isSelected ? .quaternary : .secondary
-                            )
-                            .fixedSize(
-                                horizontal: false,
-                                vertical  : true
-                            )
-                    }
-                }
-
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .frame(
-                maxWidth : .infinity,
-                alignment: .leading
-            )
-            .background(
-                rowFill,
-                in: RoundedRectangle(
-                    cornerRadius: Self.innerRadius,
-                    style       : .continuous
-                )
-            )
-            .overlay {
-                RoundedRectangle(
-                    cornerRadius: Self.innerRadius,
-                    style       : .continuous
-                )
-                .strokeBorder(
-                    rowBorder,
-                    lineWidth: 1
-                )
-            }
-            .contentShape(
-                RoundedRectangle(
-                    cornerRadius: Self.innerRadius,
-                    style       : .continuous
-                )
-            )
-        }
-        .buttonStyle(.plain)
-        .disabled(isReadOnly)
     }
 
     private func compiledOutcomePill(_ label: String) -> some View {

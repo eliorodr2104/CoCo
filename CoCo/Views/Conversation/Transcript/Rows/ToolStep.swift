@@ -182,6 +182,11 @@ nonisolated struct ToolStep: Sendable, Hashable {
             + lines.suffix(Self.shownOutputLines).joined(separator: "\n")
     }
 
+    /// What its box holds, all of it: the command and everything it printed.
+    var boxText: String {
+        [showsCommandInBox ? target : nil, output].compactMap(\.self).joined(separator: "\n")
+    }
+
     var symbolName: String { Self.symbolName(of: kind) }
 
     static func symbolName(of kind: Kind) -> String {

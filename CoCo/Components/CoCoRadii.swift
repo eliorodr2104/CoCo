@@ -37,4 +37,11 @@ nonisolated enum CoCoRadii: Sendable {
     static func shape(_ radius: CGFloat) -> RoundedRectangle {
         RoundedRectangle(cornerRadius: radius, style: .continuous)
     }
+
+    /// The same shape for a view that draws itself, never rounder than its frame allows.
+    static func path(_ frame: CGRect, radius: CGFloat) -> CGPath {
+        shape(max(0, min(radius, frame.height / 2, frame.width / 2)))
+            .path(in: frame)
+            .cgPath
+    }
 }

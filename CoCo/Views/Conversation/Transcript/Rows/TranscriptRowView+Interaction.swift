@@ -51,12 +51,9 @@ extension TranscriptRowView {
     /// action, or else selects the bubble.
     override func mouseUp(with event: NSEvent) {
         defer { pressLocation = nil }
-        guard !didDrag, pressLocation != nil, let row else { return }
-        if let (block, offset) = blockCharacter(at: convert(event.locationInWindow, from: nil)),
-           let action = RowAction.actions(in: row.text).first(where: {
-               if case .openLink(_, block, let range) = $0 { NSLocationInRange(offset, range) } else { false }
-           }) {
-            onAction?(action)
+        guard !didDrag, pressLocation != nil, row != nil else { return }
+        if let link = link(at: convert(event.locationInWindow, from: nil)) {
+            onAction?(link)
             return
         }
         onPointer?(.click(count: event.clickCount, modifiers: event.modifierFlags), event.locationInWindow)
@@ -78,14 +75,14 @@ extension TranscriptRowView {
     override func accessibilityLabel() -> String? {
         guard let row else { return nil }
         return TranscriptWording.accessibilityLabel(
-            for: row.item, assistantName: assistantName, content: row.item.messageID != nil ? row.text.string : nil
+            for: row.item, assistantName: assistantName, content: row.item.messageID != nil ? PreparedText.plain(row.text.string) : nil
         )
     }
 
     private func copyControl(at point: CGPoint, in row: PreparedRow) -> Int? {
         row.text.blocks.indices.first { index in
-            row.text.blocks[index].isCompleteCode && row.geometry.blocks.indices.contains(index)
-                && RowGeometry.copyControl(in: row.geometry.blocks[index], style: style)
+            row.text.blocks[index].isCopyable && row.geometry.blocks.indices.contains(index)
+                && RowGeometry.copyControl(in: row.geometry.blocks[index], kind: row.text.blocks[index].kind)
                     .insetBy(dx: -4, dy: -4).contains(point)
         }
     }
@@ -102,7 +99,7 @@ extension TranscriptRowView {
         guard point.y >= row.geometry.blocks[block].minY, let (storage, manager, container) = stacks[block] else {
             return ranges[block].location
         }
-        let frame = row.geometry.blockTexts[block]
+        let frame = textFrame(of: block)
         var fraction: CGFloat = 0
         let index = manager.characterIndex(
             for                                : CGPoint(x: point.x - frame.minX, y: point.y - frame.minY),
@@ -120,7 +117,7 @@ extension TranscriptRowView {
         guard let block = frames.indices.first(where: {
             stacks.indices.contains($0) && stacks[$0] != nil && frames[$0].insetBy(dx: -4, dy: -4).contains(point)
         }), let (storage, manager, container) = stacks[block] else { return nil }
-        let frame = row.geometry.blockTexts[block]
+        let frame = textFrame(of: block)
         var fraction: CGFloat = 0
         let index = manager.characterIndex(
             for                                : CGPoint(x: point.x - frame.minX, y: point.y - frame.minY),
@@ -153,11 +150,13 @@ extension TranscriptRowView {
     override func mouseMoved(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         isHoveringLine = row.flatMap(Self.lineFrame(of:))?.contains(point) ?? false
+        hover(over: link(at: point))
         if showsReplyButton { showReply(replyArea?.contains(point) ?? false) }
     }
 
     override func mouseExited(with event: NSEvent) {
         isHoveringLine = false
+        hover(over: nil)
         showReply(false)
     }
 }

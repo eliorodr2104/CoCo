@@ -82,8 +82,9 @@ final class TranscriptController: NSObject {
     @ObservationIgnored
     var onOpenAppLink: ((String) -> Bool)?
 
+    /// The folder the files an agent names without one are in.
     @ObservationIgnored
-    var onOpenFile: ((URL) -> Void)?
+    var workingDirectory: (() -> URL?)?
 
     @ObservationIgnored
     var attachmentsFolder: ((UUID) -> URL)?

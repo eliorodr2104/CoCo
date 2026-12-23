@@ -29,7 +29,15 @@ final class DebugPreviewState {
     /// Cards for a new quote asked for so far.
     private(set) var cards = 0
 
+    /// The sample chat on screen in place of the open one, when any.
+    private(set) var showcase: ConversationViewModel?
+
     let composer = ComposerViewModel(recipient: "CoCo")
+
+    var showsShowcase: Bool {
+        get { showcase != nil }
+        set { showcase = newValue ? DebugShowcase.makeConversation() : nil }
+    }
 
     // Read from the sample itself, so closing a strip from its own button unticks the menu.
 
@@ -80,6 +88,12 @@ final class DebugPreviewState {
 
     var hasStrips: Bool {
         showsQueue || showsSteer || showsQuote
+    }
+
+    func playAnswer() {
+        guard let showcase else { return }
+
+        DebugShowcase.playAnswer(in: showcase)
     }
 
     func clearStrips() {

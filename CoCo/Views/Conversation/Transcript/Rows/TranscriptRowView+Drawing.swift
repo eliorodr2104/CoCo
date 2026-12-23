@@ -13,7 +13,7 @@ extension TranscriptRowView {
         if case .personMessage = row.item.kind { isPerson = true } else { isPerson = false }
 
         let drift: CGFloat = 0
-        drawSurface(row, geometry: geometry, isPerson: isPerson)
+        drawSurface(row, geometry: geometry)
         if let avatar, let frame = geometry.avatar { avatar.draw(in: frame) }
         if let header = geometry.header { drawName(row, in: header) }
         if let footer = geometry.footer { drawTime(row, in: footer, isPerson: isPerson) }
@@ -30,45 +30,79 @@ extension TranscriptRowView {
         }
         let block = row.text.blocks[index]
         let frame = row.geometry.blocks[index]
-        let text  = row.geometry.blockTexts[index]
 
         switch block.kind {
-        case .code(let language, true):
+        case .code(let language, let file, true):
             drawCodeBox(
                 language: language,
-                in      : frame,
-                textRect: text,
-                index   : index
+                file    : file,
+                index   : index,
+                in      : frame
             )
         case .quote:
-            NSColor.tertiaryLabelColor.setFill()
-            NSRect(x: frame.minX, y: frame.minY, width: 3, height: frame.height).fill()
+            drawQuoteBar(in: frame)
         case .rule:
-            NSColor.separatorColor.setFill()
-            NSRect(x: frame.minX, y: frame.midY.rounded(), width: frame.width, height: 1).fill()
+            drawRule(in: frame)
         case .toolStep(let step):
             drawToolStep(step, of: row, in: frame)
-        case .toolOutput:
-            drawToolBox(in: frame)
+        case .toolOutput where focusedAction == .copyBlock(index: index):
+            let copy = RowGeometry.copyControl(in: frame, kind: block.kind)
+            strokeFocus(NSBezierPath(cgPath: CoCoRadii.path(copy, radius: CoCoRadii.mini)))
         default:
             break
         }
-        guard let (_, manager, container) = stacks[index] else { return }
+        // The Metal sweep draws them while they change.
+        if index == 0, lineMorph != nil { return }
+        guard stacks[index] != nil else { return }
+        drawInlineSurfaces(of: block, at: index)
+        let isCode = block.isCompleteCode
+        if isCode {
+            NSGraphicsContext.saveGraphicsState()
+            textWindow(of: index).clip()
+        }
         // A code block in the person's bubble has its own light surface, so it selects as any text does.
         drawSelection(inBlock: index)
-        let glyphs = manager.glyphRange(for: container)
-        manager.drawBackground(forGlyphRange: glyphs, at: text.origin)
-        manager.drawGlyphs(forGlyphRange: unveiledGlyphs(of: index, in: glyphs), at: text.origin)
+        drawWords(of: index)
+        if isCode {
+            NSGraphicsContext.restoreGraphicsState()
+            drawCodeFades(of: index)
+        }
         if case .openLink(_, index, let range)? = focusedAction {
-            strokeFocus(around: range, in: index, origin: text.origin)
+            for frame in surfaces(of: range, in: index, height: 1.45, outset: 1) {
+                strokeFocus(NSBezierPath(cgPath: CoCoRadii.path(frame, radius: CoCoRadii.mini)))
+            }
         }
     }
 
-    private func drawSurface(_ row: PreparedRow, geometry: RowGeometry, isPerson: Bool) {
+    func drawWords(of index: Int) {
+        guard let (_, manager, container) = stacks[index] else { return }
+
+        let origin = textFrame(of: index).origin
+        let glyphs = manager.glyphRange(for: container)
+        manager.drawBackground(forGlyphRange: glyphs, at: origin)
+        manager.drawGlyphs(forGlyphRange: glyphs, at: origin)
+    }
+
+    /// A quoted passage: a bar beside its words.
+    private func drawQuoteBar(in frame: CGRect) {
+        NSColor.labelColor.withAlphaComponent(0.25).setFill()
+        NSBezierPath(
+            roundedRect: CGRect(x: frame.minX, y: frame.minY, width: 3, height: frame.height),
+            xRadius    : 1.5,
+            yRadius    : 1.5
+        ).fill()
+    }
+
+    private func drawRule(in frame: CGRect) {
+        NSColor.labelColor.withAlphaComponent(0.12).setFill()
+        NSRect(x: frame.minX, y: frame.midY.rounded(.down), width: frame.width, height: 1).fill(using: .sourceOver)
+    }
+
+    private func drawSurface(_ row: PreparedRow, geometry: RowGeometry) {
         let surface = geometry.surface
         switch RowGeometry.shape(of: row.item.kind) {
         case .bubble:
-            drawBubble(row, geometry: geometry, isPerson: isPerson)
+            drawBubble(row, geometry: geometry)
 
         case .interactiveBubble:
             break
@@ -86,8 +120,10 @@ extension TranscriptRowView {
             // A quiet caption with no surface of its own; focus still outlines it.
             let frame = geometry.text.insetBy(dx: -6, dy: -2)
             drawInterruptedRules(row, geometry: geometry)
-            if let header = Self.lineFrame(of: row) {
-                drawToolCard(row, header: header)
+            if row.item.kind == .thinking, let line = geometry.blocks.first {
+                drawLineMarks(row, header: line)
+            } else if let header = Self.lineFrame(of: row) {
+                drawToolLine(row, header: header)
             } else if isOutlined {
                 strokeFocus(NSBezierPath(roundedRect: frame, xRadius: 4, yRadius: 4))
             }
@@ -167,153 +203,6 @@ extension TranscriptRowView {
         NSColor.keyboardFocusIndicatorColor.setStroke()
         path.lineWidth = 2
         path.stroke()
-    }
-
-    func strokeFocus(around range: NSRange, in block: Int, origin: CGPoint) {
-        guard let (_, manager, container) = stacks[block] else { return }
-        let glyphs = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
-        manager.enumerateEnclosingRects(
-            forGlyphRange           : glyphs,
-            withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
-            in                      : container
-        ) { rect, _ in
-            let frame = rect.offsetBy(dx: origin.x, dy: origin.y).insetBy(dx: -2, dy: -1)
-            self.strokeFocus(NSBezierPath(roundedRect: frame, xRadius: 3, yRadius: 3))
-        }
-    }
-
-    /// Draws the shared Xcode-style code box chrome (surface, border, language icon/name, header
-    /// divider, line-number gutter) matching `CodeBoxView`, with no Run button for agent code blocks.
-    private func drawCodeBox(
-        language: String?,
-        in frame: CGRect,
-        textRect: CGRect,
-        index   : Int
-    ) {
-        // Half a point in, so the one-point hairline stays inside the box as `strokeBorder` does.
-        let path = NSBezierPath(
-            cgPath: CoCoRadii.shape(CodeLanguageStyle.cornerRadius - 0.5)
-                .path(in: frame.insetBy(dx: 0.5, dy: 0.5))
-                .cgPath
-        )
-        TranscriptColors.codeSurface(style.theme).setFill()
-        path.fill()
-
-        let bodyTop = (frame.minY + CodeLanguageStyle.headerHeight).rounded()
-        let gutterWidth = CodeLanguageStyle.gutterWidth
-        let dividerColor = NSColor.labelColor.withAlphaComponent(0.06)
-
-        // Subtle gutter background & vertical separator
-        NSGraphicsContext.saveGraphicsState()
-        path.addClip()
-        let gutterTint = NSColor.labelColor.withAlphaComponent(0.025)
-        gutterTint.setFill()
-        NSRect(
-            x     : frame.minX,
-            y     : bodyTop,
-            width : gutterWidth,
-            height: max(0, frame.maxY - bodyTop)
-        ).fill()
-        NSGraphicsContext.restoreGraphicsState()
-
-        dividerColor.setFill()
-        NSRect(
-            x     : frame.minX + gutterWidth,
-            y     : bodyTop + 1,
-            width : 1,
-            height: max(0, frame.maxY - bodyTop - 2)
-        ).fill()
-
-        NSColor.labelColor.withAlphaComponent(0.10).setStroke()
-        path.lineWidth = 1
-        path.stroke()
-
-        // Header divider
-        dividerColor.setFill()
-        NSRect(x: frame.minX + 1, y: bodyTop, width: max(0, frame.width - 2), height: 1).fill()
-
-        // Leading language SF icon + name
-        let spec = CodeLanguageStyle.spec(for: language)
-        var textX = frame.minX + 11
-        let headerMidY = frame.minY + CodeLanguageStyle.headerHeight / 2
-        if let icon = CodeLanguageStyle.image(for: language, pointSize: 10.5) {
-            let iconSide: CGFloat = 13
-            icon.draw(in: CGRect(
-                x     : textX,
-                y     : (headerMidY - iconSide / 2).rounded(),
-                width : iconSide,
-                height: iconSide
-            ))
-            textX += iconSide + 6
-        }
-        let label = NSAttributedString(
-            string    : spec.displayName,
-            attributes: [
-                .font           : NSFont.systemFont(ofSize: 11, weight: .medium),
-                .foregroundColor: NSColor.secondaryLabelColor,
-            ]
-        )
-        let labelSize = label.size()
-        label.draw(at: CGPoint(x: textX, y: (headerMidY - labelSize.height / 2).rounded()))
-
-        drawLineNumbers(
-            in      : frame,
-            textRect: textRect,
-            block   : index,
-            gutter  : gutterWidth
-        )
-        drawCopyControl(in: frame, isFocused: focusedAction == .copyBlock(index: index))
-    }
-
-    private func drawLineNumbers(
-        in frame: CGRect,
-        textRect: CGRect,
-        block   : Int,
-        gutter  : CGFloat
-    ) {
-        guard stacks.indices.contains(block),
-              let (storage, manager, _) = stacks[block] else { return }
-
-        let source = storage.string as NSString
-        let font     = CodeLanguageStyle.gutterFont(style.codeFont())
-        // The code's own baseline within a line, so the smaller numbers sit on it whatever the spacing.
-        let baseline = manager.defaultBaselineOffset(for: style.codeFont())
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font           : font,
-            .foregroundColor: NSColor.tertiaryLabelColor,
-        ]
-
-        var start = 0
-        var lineNumber = 1
-        while start < source.length {
-            let paragraphRange = source.paragraphRange(for: NSRange(location: start, length: 0))
-            let glyphIndex = manager.glyphIndexForCharacter(at: paragraphRange.location)
-            let lineRect = manager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: nil)
-            let number = NSAttributedString(string: "\(lineNumber)", attributes: attributes)
-            let drawPoint = CGPoint(
-                x: frame.minX + gutter - 7 - number.size().width,
-                y: textRect.minY + lineRect.minY + baseline - font.ascender
-            )
-            number.draw(at: drawPoint)
-            start = NSMaxRange(paragraphRange)
-            lineNumber += 1
-        }
-        // Trailing empty line if source ends with newline or is empty.
-        if source.length == 0 || source.character(at: source.length - 1) == 0x0A {
-            let number = NSAttributedString(string: "\(lineNumber)", attributes: attributes)
-            let top = source.length == 0 ? 0 : manager.extraLineFragmentRect.minY
-            number.draw(at: CGPoint(
-                x: frame.minX + gutter - 7 - number.size().width,
-                y: textRect.minY + top + baseline - font.ascender
-            ))
-        }
-    }
-
-    /// The icon is a subview; the keyboard's focus on it is outlined here.
-    private func drawCopyControl(in block: CGRect, isFocused: Bool) {
-        guard isFocused else { return }
-        let frame = RowGeometry.copyControl(in: block, style: style)
-        strokeFocus(NSBezierPath(roundedRect: frame.insetBy(dx: -3, dy: -1), xRadius: 4, yRadius: 4))
     }
 
     /// The header's name: the row's author's, or a sent message's recipient's after its arrow.

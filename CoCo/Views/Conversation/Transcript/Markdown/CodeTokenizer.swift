@@ -34,6 +34,8 @@ nonisolated enum CodeTokenizer {
         private var index      = 0
         private var isInTag    = false
         private var braceDepth = 0
+        /// In a shell, whether the next word is the name of a command.
+        private var opensCommand = true
 
         init(units: [UInt16], grammar: CodeGrammar) {
             self.units        = units
@@ -91,6 +93,7 @@ nonisolated enum CodeTokenizer {
                 add(start, index, .type)
                 return
             }
+            if grammar.style == .shell, shellWord(unit) { return }
             if isIdentifierStart(at: index) {
                 word()
                 return
@@ -137,6 +140,23 @@ nonisolated enum CodeTokenizer {
             add(start, index, .number)
         }
 
+        /// The name of a command, or a flag. Anything else is a word as in any language.
+        private mutating func shellWord(_ unit: UInt16) -> Bool {
+            let isFlag    = unit == 0x2D && (index == 0 || isBlank(units[index - 1]))
+            let isCommand = opensCommand && (isIdentifierStart(at: index) || unit == 0x2E || unit == 0x2F)
+            guard isFlag || isCommand else { return false }
+
+            opensCommand = false
+            let start    = index
+            // Up to a blank or what ends a word: = ; & | )
+            while index < units.count, !isBlank(units[index]), ![0x3D, 0x3B, 0x26, 0x7C, 0x29].contains(units[index]) {
+                inspected += 1
+                index += 1
+            }
+            add(start, index, isFlag ? .type : .keyword)
+            return true
+        }
+
         /// An identifier: a keyword, a type-like name, a YAML key or a CSS property, or plain.
         private mutating func word() {
             let start = index
@@ -176,6 +196,8 @@ nonisolated enum CodeTokenizer {
 
         private mutating func punctuation(_ unit: UInt16) {
             switch unit {
+            // A new line, ; & | or ( starts a command.
+            case 0x0A, 0x3B, 0x26, 0x7C, 0x28: opensCommand = true
             case 0x7B: braceDepth += 1
             case 0x7D: braceDepth = max(0, braceDepth - 1)
             case 0x3E: isInTag = false

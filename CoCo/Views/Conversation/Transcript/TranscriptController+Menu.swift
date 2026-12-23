@@ -51,7 +51,7 @@ extension TranscriptController {
         }
         let actions = RowAction.actions(in: row.text)
         if let block, actions.contains(.copyBlock(index: block)) {
-            add("Copy Code") { [weak self] in self?.perform(.copyBlock(index: block), in: id) }
+            add(row.text.blocks[block].isCompleteCode ? "Copy Code" : "Copy Output") { [weak self] in self?.perform(.copyBlock(index: block), in: id) }
         }
         let link = actions.first { action in
             guard case .openLink(_, let linkBlock, let range) = action, linkBlock == block, let offset
@@ -59,6 +59,14 @@ extension TranscriptController {
             return NSLocationInRange(offset - row.text.blockRanges[linkBlock].location, range)
         }
         if let link, case .openLink(let destination, _, _) = link {
+            if let file = FileReference(destination) {
+                if let url = url(of: file) {
+                    add("Open File") { [weak self] in self?.perform(link, in: id) }
+                    add("Reveal in Finder") { [weak self] in self?.workspace.reveal(url) }
+                }
+                add("Copy Path") { [weak self] in self?.put(self?.url(of: file)?.path ?? file.path) }
+                return menu
+            }
             if RowAction.openableURL(destination) != nil {
                 add("Open Link") { [weak self] in self?.perform(link, in: id) }
             }

@@ -321,9 +321,29 @@ struct ShellView: View {
         services.isOnboardingPresented || !onboarding.isCompleted || isLeavingOnboarding
     }
 
+    /// The chat on screen: the open one, or the Debug menu's sample in its place.
+    private var shownConversation: ConversationViewModel {
+        #if DEBUG
+        services.debugPreview.showcase ?? conversation
+        #else
+        conversation
+        #endif
+    }
+
+    private var showsSample: Bool {
+        shownConversation !== conversation
+    }
+
+    /// Back to the open chat, as soon as another one is asked for.
+    private func closeSample() {
+        #if DEBUG
+        services.debugPreview.showsShowcase = false
+        #endif
+    }
+
     /// Nothing to show, rather than nothing yet: a restored chat is empty until its rows are ready.
     private var isChatEmpty: Bool {
-        conversation.transcript.isEmpty && hasCompletedInitialRestore
+        !showsSample && conversation.transcript.isEmpty && hasCompletedInitialRestore
             && (sidebar.selectedThreadID == nil
                 || sidebar.selectedThreadID == conversation.transcript.shownConversationID)
     }
@@ -392,6 +412,8 @@ struct ShellView: View {
             size       : services.activeEditorFontSize,
             lineSpacing: services.activeEditorLineSpacingPts
         )
+
+        let conversation = shownConversation
 
         return ZStack(alignment: .bottom) {
             Color(services.activeTheme.groundColorName)
@@ -466,14 +488,16 @@ struct ShellView: View {
                 }
             )
         }
+        .id(ObjectIdentifier(conversation))
         .onChange(of: sidebar.projects) { _, updated in
             services.knownProjects = updated
         }
         .onChange(of: sidebar.selectedThreadID) {
+            closeSample()
             guard hasCompletedInitialRestore,
                   let selectedID = sidebar.selectedThreadID else { return }
 
-            conversation.openConversation(selectedID)
+            self.conversation.openConversation(selectedID)
         }
         .fileImporter(
             isPresented            : $isFolderImporterVisible,
@@ -571,7 +595,7 @@ struct ShellView: View {
     }
 
     private var emptyComposerControls: ComposerBox.Controls {
-        guard conversation.transcript.isEmpty else {
+        guard !showsSample, conversation.transcript.isEmpty else {
             return ComposerBox.Controls()
         }
         let composer = conversation.composer
@@ -600,6 +624,7 @@ struct ShellView: View {
 
     private func startNewThread() {
         let newID = UUID()
+        closeSample()
         sidebar.beginNewThread()
         conversation.openConversation(newID)
         applyPreferredProvider()
