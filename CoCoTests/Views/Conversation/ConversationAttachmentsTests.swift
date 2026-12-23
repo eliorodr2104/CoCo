@@ -137,6 +137,49 @@ final class ConversationAttachmentsTests {
         #expect(await wait { self.kept.isEmpty })
     }
 
+    @Test("Quotes go ahead of the message and of its files: sent, queued, steered or sent now", arguments: 0 ..< 4)
+    func deliversQuotes(way: Int) async throws {
+        let client = RecordingClient(ACPAgentCapabilities(imageInput: true))
+        let source = InMemoryConversationSource()
+        let conversation = conversation(client, source)
+        conversation.workingDirectoryProvider = { [folder] _ in folder }
+        let quotes = [
+            MessageQuote(messageID: UUID(), authorID: UUID(), text: "one\ntwo", note: "Really?"),
+            MessageQuote(messageID: UUID(), authorID: nil, text: "three"),
+        ]
+        let composer = conversation.composer
+        composer.draftQuotes = quotes
+        if way == 0 {
+            conversation.attach([.pasted(try image(), name: "Pasted Image.png")])
+            #expect(await wait { !composer.attachments.isEmpty })
+            composer.draft = "And this"
+        }
+        switch way {
+            case 0:
+                conversation.sendOrQueue()
+            case 1:
+                composer.isAnswering = true
+                conversation.sendOrQueue()
+                let queued = try #require(composer.queue.first)
+                composer.isAnswering = false
+                conversation.sendNow(queued.id)
+            default:
+                composer.isAnswering = true
+                let steered = try #require(composer.steerCurrentDraft())
+                composer.isAnswering = way == 3
+                conversation.sendNow(steered.id)
+        }
+
+        #expect(await wait { await !client.blocks.isEmpty })
+        let message = way == 0 ? "And this" : ""
+        #expect(await client.blocks.first == .text(QuoteDelivery.text(of: message, quoting: quotes)))
+        #expect(await client.blocks.count == (way == 0 ? 3 : 1))
+        let sent = try #require(await source.exportState().messages.values.joined().first)
+        #expect(sent.quotes == quotes)
+        #expect(sent.text == message)
+        #expect(composer.draftQuotes.isEmpty)
+    }
+
     @Test("A file the agent is only pointed to is said to be so")
     func tellsAboutLinks() async throws {
         let archive = folder.appending(path: "backup.zip")

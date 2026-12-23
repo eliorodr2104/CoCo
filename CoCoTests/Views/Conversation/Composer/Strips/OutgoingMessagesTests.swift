@@ -76,9 +76,9 @@ struct OutgoingMessagesTests {
     @Test("One row closed, five at most open")
     func height() {
         let row = ComposerTab.height
-        #expect(OutgoingStrip.height(of: 6, isExpanded: false) == row)
-        #expect(OutgoingStrip.height(of: 3, isExpanded: true) == row * 3)
-        #expect(OutgoingStrip.height(of: 9, isExpanded: true) == row * 5)
+        #expect(ComposerTabShade.height(of: 6, isExpanded: false) == row)
+        #expect(ComposerTabShade.height(of: 3, isExpanded: true) == row * 3)
+        #expect(ComposerTabShade.height(of: 9, isExpanded: true) == row * 5)
     }
 }
 #endif

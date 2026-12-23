@@ -43,37 +43,37 @@ struct ThreadDraftIsolationTests {
         let modelA = ModelSelection(provider: .claudeCode, model: "claude-opus-4-6", effort: .high)
 
         vm.composer.draft = "Draft for thread A"
-        vm.composer.draftQuote = quoteA
+        vm.composer.draftQuotes = [quoteA]
         vm.composer.addAttachments([attA])
         vm.composer.selectModel(modelA)
 
         vm.openConversation(threadB)
         #expect(vm.composer.draft.isEmpty)
-        #expect(vm.composer.draftQuote == nil)
+        #expect(vm.composer.draftQuotes.isEmpty)
         #expect(vm.composer.attachments.isEmpty)
         #expect(vm.composer.modelSelection == vm.composer.defaultModelSelection)
 
         let quoteB = MessageQuote(messageID: UUID(), authorID: nil, text: "Quote for B")
         let modelB = ModelSelection(provider: .gemini, model: "gemini-2.5-pro", effort: .low)
         vm.composer.draft = "Draft for thread B"
-        vm.composer.draftQuote = quoteB
+        vm.composer.draftQuotes = [quoteB]
         vm.composer.selectModel(modelB)
 
         vm.openConversation(threadA)
         #expect(vm.composer.draft == "Draft for thread A")
-        #expect(vm.composer.draftQuote == quoteA)
+        #expect(vm.composer.draftQuotes == [quoteA])
         #expect(vm.composer.attachments == [attA])
         #expect(vm.composer.modelSelection == modelA)
 
         vm.openConversation(threadC)
         #expect(vm.composer.draft.isEmpty)
-        #expect(vm.composer.draftQuote == nil)
+        #expect(vm.composer.draftQuotes.isEmpty)
         #expect(vm.composer.attachments.isEmpty)
         #expect(vm.composer.modelSelection == vm.composer.defaultModelSelection)
 
         vm.openConversation(threadB)
         #expect(vm.composer.draft == "Draft for thread B")
-        #expect(vm.composer.draftQuote == quoteB)
+        #expect(vm.composer.draftQuotes == [quoteB])
         #expect(vm.composer.attachments.isEmpty)
         #expect(vm.composer.modelSelection == modelB)
     }

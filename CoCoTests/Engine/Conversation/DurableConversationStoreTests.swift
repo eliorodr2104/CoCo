@@ -50,7 +50,7 @@ struct DurableConversationStoreTests {
             createdAt     : baseDate,
             sequence      : 1,
             delivery      : .completed,
-            quote         : nil,
+            quotes        : [],
             attachments   : [attachment],
             isSteered     : false
         )
@@ -62,7 +62,7 @@ struct DurableConversationStoreTests {
             createdAt     : baseDate.addingTimeInterval(0.5),
             sequence      : 2,
             delivery      : .interrupted,
-            quote         : quote,
+            quotes        : [quote],
             attachments   : [],
             isSteered     : true
         )
@@ -118,7 +118,7 @@ struct DurableConversationStoreTests {
             drafts          : [
                 threadB: ThreadDraft(
                     text          : "Queued note",
-                    quote         : quote,
+                    quotes        : [quote],
                     attachments   : [attachment],
                     modelSelection: ModelSelection(provider: .claudeCode, model: "claude-opus-4-6", effort: .high)
                 ),
@@ -148,7 +148,7 @@ struct DurableConversationStoreTests {
         let restoredMessages = loaded.snapshot.messagesByConversation[threadA] ?? []
         #expect(restoredMessages.map(\.id) == [message1.id, message2.id])
         #expect(restoredMessages[0].attachments == [attachment])
-        #expect(restoredMessages[1].quote == quote)
+        #expect(restoredMessages[1].quotes == [quote])
         #expect(restoredMessages[1].isSteered == true)
         #expect(restoredMessages[1].delivery == .interrupted)
     }

@@ -32,6 +32,13 @@ struct DebugPreviewStateTests {
         state.acceptSteer()
         #expect(!state.showsSteer)
         #expect(state.composer.acceptedSteer?.row == 0)
+        state.showsQuotes = true
+        #expect(state.composer.draftQuotes.count == 3)
+        #expect(state.composer.draftQuotes.hasNotes)
+        conversation.quoteCard.open(DebugSamples.quote, from: nil, in: state.composer) { nil }
+        conversation.quoteCard.save()
+        #expect(state.composer.draftQuotes.count == 4)
+        #expect(conversation.composer.draftQuotes.isEmpty)
         state.clearStrips()
         #expect(!state.hasStrips)
     }

@@ -7,14 +7,14 @@ import Testing
 @MainActor
 struct ConversationTurnIsolationTests {
 
-    private final class NoopWorkspaceOpening: WorkspaceOpening {
+    final class NoopWorkspaceOpening: WorkspaceOpening {
         @discardableResult
         func open(_ url: URL) -> Bool { true }
         func icon(forFile path: String) -> NSImage { NSImage() }
         var reducesMotion: Bool { true }
     }
 
-    private actor ScriptedFakeACPClient: ACPClientProtocol {
+    actor ScriptedFakeACPClient: ACPClientProtocol {
 
         let provider: ModelProvider
         let updates : AsyncStream<ACPSessionUpdate>
@@ -68,7 +68,7 @@ struct ConversationTurnIsolationTests {
             mcpServers: [MCPServerConfig]
         ) async throws(ACPError) -> String {
             newSessionCount += 1
-            return nextSessionID
+            return newSessionCount == 1 ? nextSessionID : "\(nextSessionID)-\(newSessionCount)"
         }
 
         func remoteSessionID(for sessionID: String) async -> String? {
@@ -106,7 +106,7 @@ struct ConversationTurnIsolationTests {
         }
     }
 
-    private actor AsyncGate {
+    actor AsyncGate {
         private var entered = false
         private var enterWaiters: [CheckedContinuation<Void, Never>] = []
         private var released = false
@@ -139,14 +139,14 @@ struct ConversationTurnIsolationTests {
         }
     }
 
-    private func makeTempDir() throws -> URL {
+    func makeTempDir() throws -> URL {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("coco-turn-isolation-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
 
-    private func waitUntil(
+    func waitUntil(
         timeout: Duration = .seconds(3),
         _ predicate: @escaping @MainActor () -> Bool
     ) async -> Bool {
@@ -246,8 +246,8 @@ struct ConversationTurnIsolationTests {
         #expect(vm.composer.waitingSteered.isEmpty)
     }
 
-    @Test("Switching threads during a running turn cancels via captured client and stale completion does not mutate thread B")
-    func switchingThreadsPreventsStaleMutation() async throws {
+    @Test("Switching threads leaves the turn running; it ends in its own thread and takes its own queue")
+    func switchingThreadsKeepsTheTurnRunning() async throws {
         let workspaceDir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: workspaceDir) }
 
@@ -293,36 +293,30 @@ struct ConversationTurnIsolationTests {
         vm.composer.draft = "Queued in A"
         let queuedA = try #require(vm.composer.enqueueCurrentDraft())
 
-        // Disconnect original from registry to prove cancel uses CAPTURED client instance!
-        await registry.disconnect(provider: .codex)
-
         vm.openConversation(threadB)
         #expect(vm.conversationID == threadB)
         #expect(vm.composer.isAnswering == false)
-        #expect(finishedIDs == [threadA])
+        #expect(vm.composer.queue.isEmpty)
+        #expect(vm.draft(for: threadA)?.queue == [queuedA])
+        #expect(finishedIDs.isEmpty)
 
-        // Release stale turn A after switching to B
         await promptGate.release()
-        let cancelled = await waitUntil {
-            // Give detached cancel task a moment to execute
-            true
-        }
-        #expect(cancelled)
-        try? await Task.sleep(for: .milliseconds(80))
+        #expect(await waitUntil { finishedIDs == [threadA, threadA] })
 
         let stats = await originalClient.stats()
-        #expect(stats.cancelled == ["sess-a"])
-        #expect(stats.prompts.count == 1) // Did NOT auto-pop queuedA
+        #expect(stats.cancelled.isEmpty)
+        #expect(stats.prompts.map(\.text) == ["Start turn in A", "Queued in A"])
 
-        // Thread B stayed clean and thread A kept its queued item
         #expect(vm.conversationID == threadB)
         #expect(vm.composer.isAnswering == false)
-        #expect(vm.draft(for: threadA)?.queue == [queuedA])
-        #expect(finishedIDs == [threadA]) // Finalized exactly once
+        #expect(vm.draft(for: threadA)?.queue == nil)
+        let state = await source.exportState()
+        #expect(state.messages[threadB] == nil)
+        #expect(state.messages[threadA]?.map(\.text) == ["Start turn in A", "Queued in A"])
     }
 
-    @Test("Send-now ownership guard leaves item recoverable in originating queue if switched during cancel")
-    func sendNowLeavesItemRecoverableOnThreadSwitch() async throws {
+    @Test("Send now still goes out in its own thread if switched during the cancel")
+    func sendNowFollowsItsThreadAcrossASwitch() async throws {
         let workspaceDir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: workspaceDir) }
 
@@ -375,11 +369,12 @@ struct ConversationTurnIsolationTests {
         await promptGate.release()
         try? await Task.sleep(for: .milliseconds(80))
 
-        // Urgent item was NOT leaked into thread B and remains recoverable in thread A
-        #expect(vm.draft(for: threadA)?.queue == [urgent])
+        // The urgent item left from thread A, and nothing of it reached thread B
+        #expect(vm.draft(for: threadA)?.queue == nil)
         #expect(vm.composer.queue.isEmpty)
+        #expect(vm.composer.isAnswering == false)
         let stats = await client.stats()
-        #expect(stats.prompts.count == 1)
+        #expect(stats.prompts.map(\.text) == ["First in A", "Urgent queued"])
     }
 
     @Test("Failure never auto-pops queued or steered items")
@@ -531,17 +526,19 @@ struct ConversationTurnIsolationTests {
         vm.composer.selectModel(ModelSelection(provider: .claudeCode, model: "claude-opus-4-6", effort: .high))
         vm.composer.draft = "Claude msg"
         vm.sendOrQueue()
-        #expect(await waitUntil { finishCount == 2 }) // threadA finalized on switch + threadB finished
+        #expect(await waitUntil { finishCount == 1 }) // threadB finished, threadA still runs
 
-        // Late chunk from codex with same sessionID must NOT land in thread B
-        await codexClient.emit(.agentMessageChunk(sessionID: "shared-sess", text: "STALE-CODEX"))
-        await codexGate.release()
+        // A later chunk from codex with the same sessionID must NOT land in thread B
+        await codexClient.emit(.agentMessageChunk(sessionID: "shared-sess", text: "LATE-CODEX"))
         try? await Task.sleep(for: .milliseconds(50))
+        await codexGate.release()
+        #expect(await waitUntil { finishCount == 2 })
 
         let state = await source.exportState()
         let threadBTexts = (state.messages[threadB] ?? []).map(\.text)
-        #expect(!threadBTexts.contains { $0.contains("STALE-CODEX") })
+        #expect(!threadBTexts.contains { $0.contains("LATE-CODEX") })
         #expect(!threadBTexts.contains { $0.contains("from-codex") })
+        #expect(state.messages[threadA]?.contains { $0.text.contains("LATE-CODEX") } == true)
     }
 
     @Test("restoreSessionBindings stores candidates only and does not promote persisted IDs into live sessions")

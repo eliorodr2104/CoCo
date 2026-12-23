@@ -80,6 +80,22 @@ nonisolated struct CLIClientTests {
         }
     }
 
+    @Test("A quoted message reaches the tool whole, as one argument", arguments: bridges)
+    func passesQuotes(provider: ModelProvider) async throws {
+        let launches = Launches()
+        let (client, session) = try await Self.connected(provider, launches, isInstant: true)
+        let quotes = [
+            MessageQuote(messageID: UUID(), authorID: UUID(), text: "--flag\n$(rm)", note: "a \"note\""),
+            MessageQuote(messageID: UUID(), authorID: nil, text: "b"),
+        ]
+        let text = QuoteDelivery.text(of: "- do it", quoting: quotes)
+        _ = try await client.prompt(sessionID: session, blocks: [.text(text)])
+
+        let arguments = try #require(launches.commands.withLock { $0.first }).arguments
+        #expect(arguments.last == text)
+        #expect(!text.hasPrefix("-"))
+    }
+
     @Test("Cancel ends a running tool and returns only once it is gone", arguments: bridges)
     func cancelWaitsForTheTool(provider: ModelProvider) async throws {
         let launches = Launches()
