@@ -126,10 +126,11 @@ Measured locally on a **Release** build (`CoCo.app`) running with an isolated te
 
 Idle main-thread sampling (5 s) showed **4,314 / 4,314** samples (empty) and **4,121 / 4,145** samples (loaded) sleeping in `mach_msg2_trap`, confirming zero idle polling loops or stray timers.
 
-### Open findings to investigate next
+### Memory profiling findings
 
-- **Transient graphics spike at launch:** `footprint` shows `54 MB` of unmapped graphics memory and `28 MB` of `IOSurface` shortly after opening the main window, dropping to `2.6 MB` graphics / `13 MB` `IOSurface` once settled (~10 s later).
-- **Single `19 MB` `Malloc Large` region:** appears consistently between 3 s and 15 s after launch even on an empty workspace (worth profiling with Instruments Allocations / `MallocStackLogging` to distinguish system framework caches from app allocations).
+- **Zero leaks:** `leaks` reported **0 leaks for 0 bytes** across 219,132 malloced nodes on a settled Release launch.
+- **Transient graphics spike at launch (`54 MB` unmapped graphics + `28 MB` `IOSurface`):** system Metal / `CoreAnimation` / Liquid Glass initial window backing surfaces (`CA::OGL::new_metal_context`), reclaimed automatically to `2.6 MB` graphics / `13 MB` `IOSurface` within ~10 s.
+- **Single `19 MB` `Malloc Large` region:** traced with `MallocStackLogging` + `malloc_history` entirely to Apple's system Metal binary archive loader (`-[_MTLBinaryArchive loadFromURL:error:]`), not CoCo code.
 - **Not yet measured interactively:** sustained scrolling of long transcripts, rapid composer panel morphing, real Finder drag-and-drop, multi-provider streaming CPU/RAM, and `Animation Hitches` during active input (headless System Events access was unavailable during this run).
 
 ## Running tests
