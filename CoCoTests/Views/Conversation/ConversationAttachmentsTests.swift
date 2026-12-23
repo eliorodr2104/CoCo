@@ -15,9 +15,11 @@ final class ConversationAttachmentsTests {
         nonisolated let updates  = AsyncStream<ACPSessionUpdate> { $0.finish() }
         private(set) var blocks: [ACPContentBlock] = []
         let capabilities: ACPAgentCapabilities
+        private var failures: Int
 
-        init(_ capabilities: ACPAgentCapabilities) {
+        init(_ capabilities: ACPAgentCapabilities, failures: Int = 0) {
             self.capabilities = capabilities
+            self.failures     = failures
         }
 
         func connectionState() async -> ACPConnectionState { .ready(agentName: nil, capabilities: capabilities) }
@@ -28,6 +30,10 @@ final class ConversationAttachmentsTests {
         func respondToPermission(requestID: Int, optionID: String?) async throws(ACPError) {}
 
         func prompt(sessionID: String, blocks: [ACPContentBlock]) async throws(ACPError) -> String {
+            if failures > 0 {
+                failures -= 1
+                throw .transportFailed("offline")
+            }
             self.blocks = blocks
             return "end_turn"
         }
@@ -134,6 +140,55 @@ final class ConversationAttachmentsTests {
         }
         #expect(AttachmentKind.sniffed(try #require(Data(base64Encoded: base64))) == .png)
         #expect(conversation.composer.attachmentNotice == nil)
+        #expect(await wait { self.kept.isEmpty })
+    }
+
+    @Test("A message that did not reach the agent keeps its pasted image, to be asked again", arguments: [false, true])
+    func keepsWhatFailed(failsAtTheAgent: Bool) async throws {
+        let client = RecordingClient(ACPAgentCapabilities(imageInput: true), failures: failsAtTheAgent ? 1 : 0)
+        let source = InMemoryConversationSource()
+        let first  = conversation(client, source)
+        // Without a folder the message fails before any agent is asked.
+        if failsAtTheAgent { first.workingDirectoryProvider = { [folder] _ in folder } }
+        first.attach([.pasted(try image(), name: "Pasted Image.png")])
+        #expect(await wait { !first.composer.attachments.isEmpty })
+        first.sendOrQueue()
+        #expect(await wait { !first.composer.isAnswering })
+        let message = try #require(await source.exportState().messages[first.conversationID]?.first)
+        #expect(await client.blocks.isEmpty)
+
+        // The next launch prunes what nothing mentions, and the message still does.
+        let orphan = store.folder.appending(path: "orphan.png")
+        try Data([1]).write(to: orphan)
+        let second = conversation(client, source)
+        second.workingDirectoryProvider = { [folder] _ in folder }
+        second.restoreInitialConversation(first.conversationID, drafts: [:])
+        #expect(await wait { !self.kept.contains("orphan.png") })
+        #expect(kept == [message.attachments.first?.file])
+
+        second.composer.selectModel(ModelSelection(provider: .codex, model: "m", effort: .low))
+        second.replay(message.id)
+        #expect(await wait { await client.blocks.count == 2 })
+        #expect(second.composer.attachmentNotice == nil)
+        #expect(await wait { self.kept.isEmpty })
+    }
+
+    @Test("Bytes that a waiting message also holds stay until that one is discarded")
+    func keepsWhatStillWaits() async throws {
+        let conversation = conversation()
+        let composer     = conversation.composer
+        conversation.attach([.pasted(try image(), name: "Shared.png"), .pasted(try image(), name: "Own.png")])
+        #expect(await wait { composer.attachments.count == 2 })
+        let shared = composer.attachments[0]
+        let own    = composer.attachments[1]
+        let queued = QueuedDraft(text: "Again", attachments: [shared], modelSelection: composer.modelSelection)
+        composer.enqueue(queued)
+
+        composer.removeAttachment(shared)
+        composer.removeAttachment(own)
+        #expect(await wait { self.kept == [shared.file] })
+
+        composer.dropOutgoing(id: queued.id)
         #expect(await wait { self.kept.isEmpty })
     }
 

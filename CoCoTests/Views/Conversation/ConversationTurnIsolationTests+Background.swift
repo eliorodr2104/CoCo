@@ -274,6 +274,30 @@ extension ConversationTurnIsolationTests {
         #expect(finished == [pair.threadB])
     }
 
+    @Test("Deleting a running thread leaves nothing of it in the sidebar or in what is saved")
+    func deletingAThreadLeavesNothing() async throws {
+        let pair = try await makePair()
+        #expect(await pair.source.exportState().messages[pair.threadA] != nil)
+        pair.sidebar.noteReply(in: pair.threadA)
+
+        // As `ShellView` does it.
+        pair.vm.discardConversation(pair.threadA)
+        pair.sidebar.removeThread(pair.threadA)
+        await pair.source.removeConversation(pair.threadA)
+        // The stopped turn has a last word.
+        _ = await pair.source.appendEvent(in: pair.threadA, type: .executionStopped, summary: "Stopped")
+        await finish(pair)
+
+        #expect(await pair.client.stats().cancelled == ["sess"])
+        #expect(pair.sidebar.exportSnapshotParts().threads.map(\.id) == [pair.threadB])
+        #expect(pair.sidebar.replies[pair.threadA] == nil)
+        let saved = await pair.source.exportState()
+        #expect(Set(saved.messages.keys) == [pair.threadB])
+        #expect(Set(saved.events.keys) == [pair.threadB])
+        #expect(pair.vm.snapshotDrafts()[pair.threadA] == nil)
+        #expect(!pair.vm.snapshotSessionBindings().contains { $0.conversationID == pair.threadA })
+    }
+
     @Test("Two turns that connect at once share one client")
     func concurrentConnectsShareOneClient() async throws {
         let registry = ACPProviderRegistry(

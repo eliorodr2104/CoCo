@@ -50,5 +50,28 @@ struct CoCoThemeTests {
             }
         }
     }
+
+    @Test("Light accents are readable as small text on both of their theme's grounds", arguments: [CoCoTheme.tokyoNight, .solarized])
+    func lightAccentContrast(theme: CoCoTheme) throws {
+        let accent = try luminance(of: theme.accentColorName)
+        for name in [theme.groundColorName, theme.surfaceColorName] {
+            let ratio = try (luminance(of: name) + 0.05) / (accent + 0.05)
+            #expect(ratio >= 4.5, "\(theme.title) on \(name): \(ratio)")
+        }
+    }
+
+    /// WCAG relative luminance of a color asset in the light appearance.
+    private func luminance(of name: String) throws -> Double {
+        let light = try #require(NSAppearance(named: .aqua))
+        var color: NSColor?
+        light.performAsCurrentDrawingAppearance {
+            color = NSColor(named: name)?.usingColorSpace(.sRGB)
+        }
+        let resolved = try #require(color)
+        let linear   = [resolved.redComponent, resolved.greenComponent, resolved.blueComponent].map { value in
+            value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+    }
 }
 #endif

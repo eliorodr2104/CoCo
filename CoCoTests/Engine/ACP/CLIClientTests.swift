@@ -96,6 +96,24 @@ nonisolated struct CLIClientTests {
         #expect(!text.hasPrefix("-"))
     }
 
+    @Test("Codex takes a message that looks like an option as a message, in a new thread and a resumed one")
+    func endsCodexOptions() async throws {
+        let launches = Launches()
+        let (client, session) = try await Self.connected(.codex, launches, isInstant: false)
+        for (turn, text) in ["--help", "- resume"].enumerated() {
+            let sent = Task { try await client.prompt(sessionID: session, blocks: [.text(text)]) }
+            let tool = try await Self.waitForLaunches(turn + 1, launches)
+            tool.emit(#"{"type":"thread.started","thread_id":"t1"}"#)
+            await tool.exit()
+            _ = try await sent.value
+        }
+
+        let commands = launches.commands.withLock { $0 }.map(\.arguments)
+        #expect(commands.first?.suffix(2) == ["--", "--help"])
+        #expect(commands.last?.contains("resume") == true)
+        #expect(commands.last?.suffix(3) == ["--", "t1", "- resume"])
+    }
+
     @Test("Cancel ends a running tool and returns only once it is gone", arguments: bridges)
     func cancelWaitsForTheTool(provider: ModelProvider) async throws {
         let launches = Launches()
