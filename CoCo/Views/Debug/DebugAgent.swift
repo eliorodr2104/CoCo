@@ -1,8 +1,8 @@
 #if DEBUG && os(macOS)
 import Foundation
 
-/// Answers a message sent in the sample chat, so it can be watched live: a thought, two tools, a reply that
-/// streams in. It reaches no agent, no network and no disk.
+/// Answers a message sent in the sample chat, so it can be watched live: a thought, a word on what it is about to
+/// do, two tools, a reply that streams in. It reaches no agent, no network and no disk.
 actor DebugAgent: ACPClientProtocol {
 
     let provider: ModelProvider
@@ -34,13 +34,14 @@ actor DebugAgent: ACPClientProtocol {
         stopped.remove(sessionID)
         var steps: [(after: Double, update: ACPSessionUpdate)] = [
             (0.9, .agentThoughtChunk(sessionID: sessionID, text: "The store drops expired tokens as they are read.")),
+            (0.8, .agentMessageChunk(sessionID: sessionID, text: "I will check the store and run its tests.")),
         ]
         for (kind, title, seconds) in [
             (ACPToolCallUpdate.Kind.read, "CoCo/Engine/Conversation/AttachmentStore.swift", 1.4),
             (.execute, "swift test --filter TokenStoreTests", 3.2),
         ] {
             for (after, status) in [(0.5, ACPToolCallUpdate.Status.inProgress), (seconds, .completed)] {
-                let call = ACPToolCallUpdate(toolCallID: title, title: title, kind: kind, status: status)
+                let call = ACPToolCallUpdate(toolCallID: title, title: title, kind: kind, status: status, output: status == .completed ? "All tests passed." : nil)
                 steps.append((after, .toolCall(sessionID: sessionID, update: call)))
             }
         }

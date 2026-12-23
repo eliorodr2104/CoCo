@@ -127,10 +127,35 @@ extension TranscriptRowView {
         return (block, min(storage.length, index + (boundary && fraction > 0.5 ? 1 : 0)))
     }
 
-    /// The header of a tool line's card or of an answered request's, where it opens and folds, and what the
+    /// A tool line or an answered request's, as wide as the column: where it opens and folds, and what the
     /// hover lights.
     static func lineFrame(of row: PreparedRow) -> CGRect? {
-        row.item.disclosure == nil ? nil : row.geometry.blocks.first
+        guard row.item.disclosure != nil, var line = row.geometry.blocks.first else { return nil }
+
+        line.size.width = row.geometry.surface.width
+        return line
+    }
+
+    /// Where a box comes off as soon as it is dragged: its header.
+    var headers: [CGRect] {
+        guard let row else { return [] }
+
+        return zip(row.text.blocks, row.geometry.blocks).compactMap { block, frame in
+            if case .toolHeader = block.kind { return ToolLineMetrics.box(in: frame) }
+            guard block.isCompleteCode else { return nil }
+
+            return CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: CodeLanguageStyle.headerHeight)
+        }
+    }
+
+    override func resetCursorRects() {
+        if let row, let line = Self.lineFrame(of: row) { addCursorRect(line, cursor: .pointingHand) }
+        for link in links {
+            for frame in link.frames { addCursorRect(frame, cursor: .pointingHand) }
+        }
+        // The header of a box takes it along; the words under it are there to be selected.
+        for box in headers { addCursorRect(box, cursor: .openHand) }
+        for quote in row?.geometry.quotes ?? [] { addCursorRect(quote.band, cursor: .pointingHand) }
     }
 
     // MARK: Hover
@@ -151,13 +176,15 @@ extension TranscriptRowView {
         let point = convert(event.locationInWindow, from: nil)
         isHoveringLine = row.flatMap(Self.lineFrame(of:))?.contains(point) ?? false
         hover(over: link(at: point))
-        if showsReplyButton { showReply(replyArea?.contains(point) ?? false) }
+        litCommit = commit(at: point)
+        isHoveringRow = true
     }
 
     override func mouseExited(with event: NSEvent) {
         isHoveringLine = false
         hover(over: nil)
-        showReply(false)
+        litCommit = nil
+        isHoveringRow = false
     }
 }
 #endif

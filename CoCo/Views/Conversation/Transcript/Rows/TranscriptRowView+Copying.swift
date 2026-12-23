@@ -6,7 +6,7 @@ extension TranscriptRowView {
     /// The Copy buttons of the row's finished code blocks and of its tools' output. Another row starts them as
     /// "Copy"; the same row growing keeps a "Copied" still showing.
     func showCopyIcons(_ row: PreparedRow, keepsCopied: Bool) {
-        if !keepsCopied { copiedReset?.cancel() }
+        if !keepsCopied { resetCopied() }
         let blocks = Set(row.text.blocks.indices.filter {
             row.text.blocks[$0].isCopyable && row.geometry.blocks.indices.contains($0)
         })
@@ -19,14 +19,13 @@ extension TranscriptRowView {
             copyIcons[index]  = button
             button.tag        = index
             button.showsTitle = row.text.blocks[index].isCompleteCode
-            button.toolTip    = button.showsTitle ? "Copy code" : "Copy the command and its whole output"
-            if !keepsCopied { button.setCopied(false) }
+            button.toolTip    = button.showsTitle ? "Copy code" : row.text.blocks[index].kind.isOutcome ? "Copy all it said" : "Copy command"
         }
         placeCopyIcons()
     }
 
-    private func makeCopyButton() -> CopyPill {
-        let button = CopyPill(frame: .zero)
+    private func makeCopyButton() -> ActionPill {
+        let button = ActionPill(frame: .zero)
         button.target = self
         button.action = #selector(codeCopyButtonPressed(_:))
         addSubview(button)
@@ -45,17 +44,33 @@ extension TranscriptRowView {
         }
     }
 
-    /// Switches the block's Copy button to "Copied" with a green check, then back.
-    func showCopied(block: Int) {
-        guard let button = copyIcons[block] else { return }
-
-        for (other, pill) in copyIcons where other != block { pill.setCopied(false) }
-        button.setCopied(true)
-        copiedReset?.cancel()
-        copiedReset = Task { [weak button] in
-            do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
-            button?.setCopied(false)
+    /// Has the button of `action` say that it copied, then puts it back.
+    func showCopied(_ action: RowAction) {
+        let bar = row.flatMap { row in
+            failureActions.first { action == .copyError(step: row.text.blocks[$0.key].kind.step ?? -1) }?.value
         }
+        let button: ActionPill? = switch action {
+        case .copyBlock(let block): copyIcons[block]
+        case .copyMessage:          messageBar?.button(for: action)
+        default:                    nil
+        }
+        guard bar != nil || button != nil else { return }
+
+        resetCopied()
+        bar?.showCopied()
+        button?.setCopied(true)
+        messageBar?.arrange()
+        copiedReset = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
+            self?.resetCopied()
+        }
+    }
+
+    private func resetCopied() {
+        copiedReset?.cancel()
+        copyIcons.values.forEach { $0.setCopied(false) }
+        failureActions.values.forEach { $0.reset() }
+        messageBar?.reset()
     }
 
     /// Tints the bubble for a moment and fades the tint out, so the message a

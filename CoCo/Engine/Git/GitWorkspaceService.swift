@@ -496,7 +496,7 @@ nonisolated final class GitWorkspaceService: GitWorkspaceServing, Sendable {
         return raw
     }
 
-    private func validateDirectory(_ directoryURL: URL) throws(GitError) {
+    func validateDirectory(_ directoryURL: URL) throws(GitError) {
         var isDirectory: ObjCBool = false
         let path = directoryURL.path(percentEncoded: false)
         guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue else {
@@ -504,7 +504,7 @@ nonisolated final class GitWorkspaceService: GitWorkspaceServing, Sendable {
         }
     }
 
-    private static func classifyFailure(exitCode: Int32, stderr: String) -> GitError {
+    static func classifyFailure(exitCode: Int32, stderr: String) -> GitError {
         let lowercased = stderr.lowercased()
         if exitCode == 128 && lowercased.contains("not a git repository") {
             return .notRepository
@@ -521,6 +521,8 @@ nonisolated final class GitWorkspaceService: GitWorkspaceServing, Sendable {
         env["GIT_PAGER"] = "cat"
         env["PAGER"] = "cat"
         env["GIT_OPTIONAL_LOCKS"] = "0"
+        // Reading a partial clone never goes to its remote.
+        env["GIT_NO_LAZY_FETCH"] = "1"
         env["GIT_ASKPASS"] = ""
         env["GIT_EDITOR"] = "false"
         env["LC_ALL"] = "C"
@@ -539,7 +541,7 @@ nonisolated final class GitWorkspaceService: GitWorkspaceServing, Sendable {
 
     // MARK: - Subprocess Execution
 
-    private nonisolated struct ProcessOutput: Sendable {
+    nonisolated struct ProcessOutput: Sendable {
         let exitCode: Int32
         let stdout: Data
         let stderr: Data
@@ -733,7 +735,7 @@ nonisolated final class GitWorkspaceService: GitWorkspaceServing, Sendable {
         }
     }
 
-    private func runGit(
+    func runGit(
         arguments: [String],
         in workingDirectory: URL,
         timeout: TimeInterval,

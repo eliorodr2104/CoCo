@@ -32,6 +32,9 @@ struct ConversationComposer: View {
     /// Lifts each sent draft out of the composer as a bubble flying to the transcript, when set.
     var flight: SentBubbleFlight?
 
+    /// Carries pieces of the chat into the composer, when set.
+    var pieces: PieceFlight?
+
     /// Optional scroll-to-end pill rendered inside the composer's glass container as a droplet.
     var scrollPill      : TranscriptController.ScrollPill?
     var onScrollToBottom: () -> Void = {}
@@ -65,6 +68,10 @@ struct ConversationComposer: View {
     @State
     private var quotesRise: CGFloat = 0
 
+    /// How far each strip is out of the box, which its glass follows.
+    @State
+    private var rise = ComposerRise()
+
     /// The rows above the field, in global space, from the top of the composer's glass to its box.
     @State
     private var shelf: CGRect = .zero
@@ -97,6 +104,7 @@ struct ConversationComposer: View {
                 .composerScrollPill(
                     pill        : scrollPill,
                     isSuppressed: viewModel.openPanel != nil || quoteCard?.isOpen == true,
+                    shoulder    : rise.total,
                     onTap       : onScrollToBottom
                 )
                 .overlay(alignment: .topLeading) {
@@ -108,7 +116,7 @@ struct ConversationComposer: View {
                     if let quoteCard {
                         QuoteCardView(
                             model: quoteCard,
-                            shelf: shelf
+                            shelf: $shelf
                         )
                     }
                 }
@@ -149,6 +157,14 @@ struct ConversationComposer: View {
             ComposerBar.stripAnimation,
             value: shownAttachments
         )
+        .environment(pieces)
+        .onAppear(perform: connectPieces)
+        .onChange(of: pieces?.pointer) { _, point in
+            fieldLink.view?.textView.showInsertion(at: pieces?.isOverComposer == true ? point : nil)
+        }
+        .onChange(of: pieces?.arriving) { _, piece in
+            fieldLink.view?.textView.showArriving(piece)
+        }
         .composerDock(isFocused: isFocused)
         .onGeometryChange(for: CGFloat.self) { proxy in
             proxy.size.height
@@ -190,6 +206,19 @@ struct ConversationComposer: View {
         viewModel.attachments + (samples?.attachments ?? [])
     }
 
+    /// Lets pieces of the chat into the field, where the person is writing or lets them go.
+    private func connectPieces() {
+        viewModel.insertPiece = { [fieldLink] piece, point in
+            guard let field = fieldLink.view?.textView, field.window != nil else { return false }
+
+            field.insert(piece, at: point)
+            return true
+        }
+        pieces?.placeInField = { [fieldLink] id in
+            fieldLink.view?.textView.frame(ofPiece: id)
+        }
+    }
+
     private var rim: ComposerRim {
         var rim = ComposerRim(
             isLit   : viewModel.isAnswering,
@@ -212,8 +241,11 @@ struct ConversationComposer: View {
         if viewModel.isAnswering {
             return onStop
         }
+        if viewModel.offeredFailure != nil {
+            return viewModel.declineOffer
+        }
         // Only what costs nothing to quote again: a note goes with its own button.
-        if let quote = viewModel.draftQuotes.last, quote.note == nil {
+        if let quote = viewModel.draftQuotes.last(where: { !$0.isBlock }), quote.note == nil {
             return {
                 viewModel.removeQuote(id: quote.id)
             }
@@ -239,6 +271,7 @@ struct ConversationComposer: View {
             viewModel.isFileImporterVisible = true
         }
         .carriesNotes(viewModel.draftQuotes.hasNotes)
+        .pieces($viewModel.pieces)
         .steers(onSteer)
         .fieldLink(fieldLink)
     }
@@ -266,7 +299,7 @@ struct ConversationComposer: View {
                         viewModel.selectModel(selection)
                     },
                     isBrowsing      : $viewModel.isBrowsingModels,
-                    anchorFrame     : $viewModel.modelButtonFrame
+                    onPlace         : { viewModel.modelButtonFrame = $0 }
                 )
             )
         }
@@ -289,6 +322,7 @@ struct ConversationComposer: View {
             )
         }
         merged.panel      = openPanel
+        merged.rise       = rise.total
         merged.rim        = rim
         merged.isTakingIn = viewModel.isTakingInFiles
         merged.steers     = steers
@@ -366,58 +400,74 @@ struct ConversationComposer: View {
     /// Never more than two rows at rest: the next message to leave, and what the draft replies to.
     private var strips: some View {
         let waiting = model { !$0.outgoing.isEmpty }
-        let quoted  = model { !$0.draftQuotes.isEmpty }
+        let quoted  = model { $0.draftQuotes.contains { $0.kind == .passage } }
         let isReal  = waiting === viewModel
-        let quotes  = quoteCard?.shownQuotes(in: quoted) ?? quoted.draftQuotes
+        let quotes  = (quoteCard?.shownQuotes(in: quoted) ?? quoted.draftQuotes).filter { $0.kind == .passage }
+        let failing = model { $0.offeredFailure != nil || $0.draftQuotes.contains(where: \.isFailure) }
+        let failures = FailureStrip.Contents(failing)
 
-        return VStack(spacing: 0) {
-            ComposerTabSlide(value: waiting.outgoing.isEmpty ? nil : waiting.outgoing) { messages in
-                OutgoingStrip(
-                    messages : messages,
-                    takenIDs : steers.map(\.message.id),
-                    isOpen   : $showsOutgoing,
-                    onSendNow: { id in
-                        isReal ? onSendNow(id) : sendSample(id, from: waiting)
-                    },
-                    onDrop   : { id in
-                        waiting.dropOutgoing(id: id)
-                    },
-                    onEdit   : { id in
-                        isReal ? viewModel.editOutgoing(id: id) : waiting.dropOutgoing(id: id)
-                    },
-                    onMove   : { id, place in
-                        waiting.moveQueued(id: id, to: place)
-                    }
-                )
-                .onGeometryChange(for: CGFloat.self) { proxy in
-                    max(proxy.size.height - ComposerTab.height, 0)
-                } action: { rise in
-                    outgoingRise = rise
-                    reportHeight()
+        // From the box up: each strip moves those above it.
+        return ComposerTabSlide(value: quotes.isEmpty ? nil : quotes, rise: $rise.quotes) { quotes in
+            QuoteStrip(
+                quotes   : quotes,
+                recipient: viewModel.recipient,
+                isBlank  : quoteCard?.isRowBlank == true,
+                isOpen   : $showsQuotes,
+                onEdit   : { quote, frame in
+                    edit(quote, at: frame, in: quoted)
+                },
+                onReveal : { quote in
+                    onRevealQuote(quote.messageID)
+                },
+                onRemove : { quote in
+                    quoted.removeQuote(id: quote.id)
                 }
+            )
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                max(proxy.size.height - ComposerTab.height, 0)
+            } action: { rise in
+                quotesRise = rise
+                reportHeight()
             }
-
-            ComposerTabSlide(value: quotes.isEmpty ? nil : quotes) { quotes in
-                QuoteStrip(
-                    quotes   : quotes,
-                    recipient: viewModel.recipient,
-                    isBlank  : quoteCard?.isRowBlank == true,
-                    isOpen   : $showsQuotes,
-                    onEdit   : { quote, frame in
-                        edit(quote, at: frame, in: quoted)
+        } above: {
+            ComposerTabSlide(value: failures, rise: $rise.failures) { failures in
+                FailureStrip(
+                    contents: failures,
+                    flight  : pieces,
+                    onAsk   : failing.takeOffer,
+                    onEdit  : { failure, frame in
+                        edit(failure, at: frame, in: failing)
                     },
-                    onReveal : { quote in
-                        onRevealQuote(quote.messageID)
-                    },
-                    onRemove : { quote in
-                        quoted.removeQuote(id: quote.id)
-                    }
+                    onReveal: { onRevealQuote($0.messageID) },
+                    onRemove: { failures.isOffer ? failing.declineOffer() : failing.removeQuote(id: $0.id) }
                 )
-                .onGeometryChange(for: CGFloat.self) { proxy in
-                    max(proxy.size.height - ComposerTab.height, 0)
-                } action: { rise in
-                    quotesRise = rise
-                    reportHeight()
+            } above: {
+                ComposerTabSlide(value: waiting.outgoing.isEmpty ? nil : waiting.outgoing, rise: $rise.outgoing) { messages in
+                    OutgoingStrip(
+                        messages : messages,
+                        takenIDs : steers.map(\.message.id),
+                        isOpen   : $showsOutgoing,
+                        onSendNow: { id in
+                            isReal ? onSendNow(id) : sendSample(id, from: waiting)
+                        },
+                        onDrop   : { id in
+                            waiting.dropOutgoing(id: id)
+                        },
+                        onEdit   : { id in
+                            isReal ? viewModel.editOutgoing(id: id) : waiting.dropOutgoing(id: id)
+                        },
+                        onMove   : { id, place in
+                            waiting.moveQueued(id: id, to: place)
+                        }
+                    )
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        max(proxy.size.height - ComposerTab.height, 0)
+                    } action: { rise in
+                        outgoingRise = rise
+                        reportHeight()
+                    }
+                } above: {
+                    EmptyView()
                 }
             }
         }

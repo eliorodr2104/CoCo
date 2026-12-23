@@ -100,6 +100,7 @@ struct ComposerBox: View {
             ComposerPanelHost(
                 panel     : controls.panel,
                 shoulder  : stripHeight,
+                rise      : controls.rise,
                 swell     : swell,
                 rim       : controls.rim,
                 isTakingIn: controls.isTakingIn,

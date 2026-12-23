@@ -31,12 +31,12 @@ extension TranscriptController {
         let cache = cache
         let pipeline = pipeline
         let now = Date()
-        let items = await Self.project(
+        let items = await addingHistories(to: Self.project(
             window,
             expanded: expanded,
             opensToolSteps: style.opensToolSteps,
             now: now
-        )
+        ))
         let interactionSizes = measureInteractions(
             in   : items,
             width: width
@@ -160,6 +160,7 @@ extension TranscriptController {
         let turn = RunningTurn(rows.map(\.item))
         let finishedTurn = runningTurn != nil && turn == nil
         if turn != runningTurn { runningTurn = turn }
+        if window.isAtNewest { onOpenFailure?(openFailure) }
         if mode == .live, finishedTurn {
             playFinalReplyMorph(using: previousAssistantImages)
         }
@@ -258,6 +259,8 @@ extension TranscriptController {
             return
         }
         if expanded.remove(id) == nil { expanded.insert(id) }
+        // Opened again, a box has the history of that moment.
+        graphs = graphs.filter { $0.key.item != id }
         enqueue {
             guard let window = self.window else { return }
             await self.apply(window, mode: .expansion(id))
@@ -265,7 +268,8 @@ extension TranscriptController {
     }
 
     func interactionUpdated(_ interaction: AgentInteraction) {
-        interactionHeightOverrides.removeValue(forKey: interaction.id)
+        // An answer leaves the card as high as it is, whatever was being written in it.
+        if interaction.isCollapsed { interactionHeightOverrides.removeValue(forKey: interaction.id) }
         enqueue {
             guard var window = self.window else { return }
             window.replacingInteraction(interaction)

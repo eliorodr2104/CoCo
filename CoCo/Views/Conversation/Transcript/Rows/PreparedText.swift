@@ -18,6 +18,15 @@ nonisolated struct PreparedText: Sendable, Hashable {
         case toolCaption
         case toolTitle
         case toolTarget
+        /// What follows a command's name in a closed line, and the parts of one written whole.
+        case toolArguments
+        case toolSyntax(CodeToken.Kind)
+        /// What went wrong: in words, and in the output's own.
+        case toolAlert
+        case toolError
+        case gitAdded
+        case gitRemoved
+        case gitBranch
         case toolPlace
         case toolOutput
         case toolThought
@@ -147,6 +156,36 @@ nonisolated struct PreparedText: Sendable, Hashable {
         case .toolTarget:
             attributes = [
                 .font: style.codeFont(ofSize: style.toolPointSize - 0.5),
+                .foregroundColor: NSColor.labelColor,
+            ]
+        case .toolArguments:
+            attributes = [
+                .font: style.codeFont(ofSize: style.toolPointSize - 0.5),
+                .foregroundColor: TranscriptColors.quoteText,
+            ]
+        case .toolSyntax(let kind):
+            attributes = [
+                .font: style.codeFont(ofSize: style.toolPointSize - 0.5),
+                .foregroundColor: TranscriptColors.syntax(kind),
+            ]
+        case .toolAlert:
+            attributes = [
+                .font: style.textFont(ofSize: style.toolPointSize, weight: .medium),
+                .foregroundColor: TranscriptColors.alert,
+            ]
+        case .toolError:
+            attributes = [
+                .font: style.codeFont(ofSize: style.toolPointSize - 1),
+                .foregroundColor: TranscriptColors.alert,
+            ]
+        case .gitAdded, .gitRemoved:
+            attributes = [
+                .font: style.codeFont(ofSize: style.toolPointSize - 1),
+                .foregroundColor: run.role == .gitAdded ? TranscriptColors.added : TranscriptColors.alert,
+            ]
+        case .gitBranch:
+            attributes = [
+                .font: style.codeFont(ofSize: style.toolPointSize - 1),
                 .foregroundColor: NSColor.labelColor,
             ]
         case .toolPlace:

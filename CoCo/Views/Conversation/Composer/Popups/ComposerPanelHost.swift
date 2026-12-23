@@ -15,7 +15,9 @@ struct ComposerPanelHost: ViewModifier {
     private static let dropSwell: CGFloat = 6
 
     let panel   : ComposerPanel?
+    /// The room of the strips on the box, and how much of it they have risen to.
     let shoulder: CGFloat
+    let rise    : CGFloat
     /// Points the whole body bulges past its edges.
     let swell   : CGFloat
     let rim     : ComposerRim
@@ -90,11 +92,15 @@ struct ComposerPanelHost: ViewModifier {
     @State
     private var windowMarker = NSView()
 
+    /// Pieces of the chat, which the glass feels coming as it does files.
+    @Environment(PieceFlight.self)
+    private var pieces: PieceFlight?
+
     @Environment(\.accessibilityReduceMotion)
     private var reducesMotion
 
     private var shape: ComposerBodyShape {
-        ComposerBodyShape(bulge: bulge, shoulder: shoulder)
+        ComposerBodyShape(bulge: bulge, shoulder: shoulder, rise: rise)
             .inset(by: -swell - settle - (isHeld && !reducesMotion ? Self.dropSwell : 0))
     }
 
@@ -115,6 +121,11 @@ struct ComposerPanelHost: ViewModifier {
         isDropTarget || isAbsorbing
     }
 
+    /// Whether what is on the glass goes out of focus. Not under a piece of the chat: it goes among those words.
+    private var recedes: Bool {
+        isHeld && pieces?.load == nil
+    }
+
     private var isAbsorbing: Bool {
         absorbed != nil && isTakingIn
     }
@@ -128,7 +139,7 @@ struct ComposerPanelHost: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .modifier(Recede(isAway: isHeld))
+            .modifier(Recede(isAway: recedes))
             // The blur spreads what is near an edge past it.
             .clipShape(shape)
             // Inside the view the glass belongs to: laid over it, the panel would end up behind the glass.
@@ -198,6 +209,18 @@ struct ComposerPanelHost: ViewModifier {
             .onChange(of: landings) {
                 let row = frame.height - shoulder + ComposerTab.height / 2
                 close(in: ComposerMelt.Path(message: nil, from: row, to: row))
+                recoil()
+            }
+            .onChange(of: pieces?.pointer) { _, point in
+                let isOver = track(point.map { CGPoint(x: $0.x - frame.minX, y: $0.y - frame.minY) })
+                // Let go, it is read once more, after this.
+                if point != nil { pieces?.isOverComposer = isOver }
+            }
+            .onChange(of: pieces?.landings) {
+                guard let pieces else { return }
+
+                let rise = frame.maxY - pieces.landing.y
+                close(in: ComposerMelt.Path(message: nil, from: rise, to: rise, x: pieces.landing.x - frame.minX))
                 recoil()
             }
             .onChange(of: panel?.id) {
@@ -277,18 +300,18 @@ struct ComposerPanelHost: ViewModifier {
                     shape: shape,
                     x    : light.x,
                     rise : light.rise,
-                    // The absorption has a light of its own.
-                    glow : absorbed == nil ? drag?.closeness ?? 0 : 0
+                    // The absorption has a light of its own, and the words a piece goes among stay readable.
+                    glow : absorbed == nil ? (drag?.closeness ?? 0) * (pieces?.load == nil ? 1 : 0.4) : 0
                 )
                 shape
                     .strokeBorder(.primary.opacity(0.2), lineWidth: 1)
                     .opacity(isHeld ? 1 : 0)
                 Label("Drop to attach", systemImage: "paperclip")
                     .font(.system(size: 14, weight: .medium))
-                    .opacity(isDropTarget ? 1 : 0)
+                    .opacity(isDropTarget && recedes ? 1 : 0)
                     // Gone before the words under it are sharp again, and at once where the file sinks.
                     .animation(isHeld ? nil : .easeOut(duration: 0.07), value: isDropTarget)
-                    .accessibilityHidden(!isDropTarget)
+                    .accessibilityHidden(!isDropTarget || !recedes)
                 if let absorbed, !reducesMotion {
                     ComposerAbsorption(
                         shape   : shape,

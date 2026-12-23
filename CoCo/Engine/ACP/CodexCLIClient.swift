@@ -280,6 +280,7 @@ actor CodexCLIClient: ACPClientProtocol {
             case "agent_message":
                 if isDone, let text = item["text"]?.stringValue, !text.isEmpty {
                     updatesYield.yield(.agentMessageChunk(sessionID: sessionID, text: text))
+                    updatesYield.yield(.agentMessageEnded(sessionID: sessionID))
                 }
             case "command_execution":
                 let command = item["command"]?.stringValue ?? "command"
@@ -291,7 +292,9 @@ actor CodexCLIClient: ACPClientProtocol {
                             toolCallID: itemID,
                             title     : command,
                             kind      : .execute,
-                            status    : failed ? .failed : status
+                            status    : failed ? .failed : status,
+                            output    : isDone ? item["aggregated_output"]?.stringValue : nil,
+                            exitCode  : isDone ? item["exit_code"]?.intValue : nil
                         )
                     )
                 )
@@ -319,7 +322,8 @@ actor CodexCLIClient: ACPClientProtocol {
                             toolCallID: itemID,
                             title     : title,
                             kind      : .other,
-                            status    : failed ? .failed : status
+                            status    : failed ? .failed : status,
+                            output    : failed ? item["error"]?["message"]?.stringValue : nil
                         )
                     )
                 )

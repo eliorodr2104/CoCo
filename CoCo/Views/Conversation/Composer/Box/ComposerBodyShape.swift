@@ -16,18 +16,20 @@ nonisolated struct ComposerBodyShape: InsettableShape {
     private static let quarter: CGFloat = 0.5523
 
     var bulge = ComposerBulge()
-    /// Height of the strips standing on the box. Layout already animates it frame by frame.
+    /// The room the strips on the box have in `rect`, which they take and leave at once.
     var shoulder: CGFloat = 0
+    /// How high the shoulder stands, on its way to that room or back.
+    var rise    : CGFloat = 0
     var inset   : CGFloat = 0
 
     var animatableData: AnimatablePair<
         AnimatablePair<CGFloat, CGFloat>,
-        AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>>
+        AnimatablePair<CGFloat, AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>>>
     > {
         get {
             AnimatablePair(
                 AnimatablePair(bulge.left, bulge.right),
-                AnimatablePair(bulge.height, AnimatablePair(bulge.round, inset))
+                AnimatablePair(bulge.height, AnimatablePair(bulge.round, AnimatablePair(inset, rise)))
             )
         }
         set {
@@ -35,7 +37,8 @@ nonisolated struct ComposerBodyShape: InsettableShape {
             bulge.right  = newValue.first.second
             bulge.height = newValue.second.first
             bulge.round  = newValue.second.second.first
-            inset        = newValue.second.second.second
+            inset        = newValue.second.second.second.first
+            rise         = newValue.second.second.second.second
         }
     }
 
@@ -101,11 +104,11 @@ nonisolated struct ComposerBodyShape: InsettableShape {
     ) -> [Level] {
         let radius = min(max(Self.cornerRadius - inset, 0), min(box.width, box.height) / 2)
         var levels = [Level(wall: 0, top: box.minY, corner: radius)]
-        if shoulder > 0.05 {
+        if rise > 0.05 {
             levels.append(
                 Level(
-                    wall  : Self.shoulderInset(at: shoulder),
-                    top   : box.minY - shoulder,
+                    wall  : Self.shoulderInset(at: rise),
+                    top   : box.minY - rise,
                     corner: radius,
                     fillet: max(Self.shoulderFillet + inset, 0)
                 )

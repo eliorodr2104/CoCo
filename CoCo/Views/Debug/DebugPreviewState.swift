@@ -65,6 +65,11 @@ final class DebugPreviewState {
         set { composer.draftQuotes = newValue ? DebugSamples.quotes : [] }
     }
 
+    var showsFailure: Bool {
+        get { composer.offeredFailure != nil }
+        set { composer.offer(newValue ? DebugSamples.failure() : nil) }
+    }
+
     var showsAttachments: Bool {
         get { !composer.attachments.isEmpty }
         set {

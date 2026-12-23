@@ -86,6 +86,10 @@ final class TranscriptController: NSObject {
     @ObservationIgnored
     var workingDirectory: (() -> URL?)?
 
+    /// Reads the latest commits of the repository a folder is in.
+    @ObservationIgnored
+    var gitHistory: ((URL) async -> GitHistory?)?
+
     @ObservationIgnored
     var attachmentsFolder: ((UUID) -> URL)?
 
@@ -97,6 +101,46 @@ final class TranscriptController: NSObject {
 
     @ObservationIgnored
     var onInteractionAction: ((AgentInteractionAction) -> Void)?
+
+    /// Asks again what led to a message, or what it says when it is the person's.
+    @ObservationIgnored
+    var onReplay: ((UUID) -> Void)?
+
+    /// Opens a new chat that goes on from a message.
+    @ObservationIgnored
+    var onFork: ((UUID) -> Void)?
+
+    /// Carries pieces of the chat into the composer.
+    @ObservationIgnored
+    var pieceFlight: PieceFlight? {
+        didSet {
+            pieceGrip = pieceFlight.map(PieceGrip.init)
+            pieceGrip?.find = { [weak self] event in self?.piece(under: event) }
+        }
+    }
+
+    @ObservationIgnored
+    private var pieceGrip: PieceGrip?
+
+    /// Told what the last turn left broken, or nil, each time the end of the chat is read.
+    @ObservationIgnored
+    var onOpenFailure: ((MessageQuote?) -> Void)?
+
+    /// Failures from before this are history, not news.
+    @ObservationIgnored
+    var failuresSince = Date.now
+
+    /// What the message being written quotes already, so that it is not offered again.
+    @ObservationIgnored
+    var heldPieces: [MessageQuote] = [] {
+        didSet {
+            // Only the rows a piece came from or went back to have anything to show of it.
+            let moved = Set(heldPieces).symmetricDifference(oldValue).map(\.messageID)
+            guard !moved.isEmpty else { return }
+
+            reconfigureVisible(Set(rows.map(\.item.id)).intersection(moved.flatMap { [.message($0), .toolRun($0)] }))
+        }
+    }
 
     @ObservationIgnored
     var onRunTerminalCommand: ((TerminalCommandSuggestion) -> Void)?
@@ -146,6 +190,8 @@ final class TranscriptController: NSObject {
     @ObservationIgnored var window: TranscriptWindow?
     @ObservationIgnored var rows: [PreparedRow] = []
     @ObservationIgnored var expanded: Set<TranscriptItem.ID> = []
+    /// What the open Git steps are drawn with, nil for one that has nothing to draw.
+    @ObservationIgnored var graphs: [StepKey: GitGraph?] = [:]
     @ObservationIgnored var cache = LayoutMeasurementCache()
     @ObservationIgnored var interactionSizeCache: [InteractionSizeKey: CGSize] = [:]
     @ObservationIgnored var interactionHeightOverrides: [UUID: CGFloat] = [:]
@@ -168,9 +214,6 @@ final class TranscriptController: NSObject {
     @ObservationIgnored var resizeRelayout: Task<Void, Never>?
     @ObservationIgnored var lastResizeRelayout = ContinuousClock.now
     @ObservationIgnored var showsFocusRing = false
-    @ObservationIgnored var showsReplyButtons = true {
-        didSet { if showsReplyButtons != oldValue { reconfigureVisible(Set(rows.map(\.item.id))) } }
-    }
     @ObservationIgnored var heldMessages: Set<UUID> = []
     /// Whether the next message of the person's that arrives is held for its flight (`holdNextSent()`).
     @ObservationIgnored var holdsNextSent = false
@@ -191,17 +234,18 @@ final class TranscriptController: NSObject {
         self.pipeline = pipeline
         self.style = style
         self.pasteboard = pasteboard
-        self.indicatorPill = Self.makeIndicatorPill()
+        self.indicatorPill = Self.makeGlass(radius: Self.indicatorHeight / 2)
         self.view = NSView()
         super.init()
         assemble()
     }
 
-    private static func makeIndicatorPill() -> NSView {
+    /// Glass for something small that floats over the rows, or what stands in for it.
+    static func makeGlass(radius: CGFloat) -> NSView {
         if #available(macOS 26.0, *), !MotionPreferences.reducesTransparency {
             let glass          = NSGlassEffectView()
             glass.style        = .regular
-            glass.cornerRadius = Self.indicatorHeight / 2
+            glass.cornerRadius = radius
             if #available(macOS 27.0, *) {
                 glass.effectIsInteractive = true
             }
@@ -212,7 +256,7 @@ final class TranscriptController: NSObject {
         fallback.blendingMode         = .withinWindow
         fallback.state                = .active
         fallback.wantsLayer           = true
-        fallback.layer?.cornerRadius  = Self.indicatorHeight / 2
+        fallback.layer?.cornerRadius  = radius
         fallback.layer?.cornerCurve   = .continuous
         fallback.layer?.masksToBounds = true
         fallback.layer?.borderWidth   = 0.5

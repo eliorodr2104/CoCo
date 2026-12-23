@@ -47,11 +47,6 @@ nonisolated enum TranscriptWording {
         name.isEmpty ? "The response failed." : "\(name) could not finish this response."
     }
 
-    static func stopped(note: String) -> String {
-        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? "Response stopped" : trimmed
-    }
-
     static func delivery(_ delivery: MessageDelivery, badge: DeliveryBadge?) -> String? {
         if let badge {
             switch badge {
@@ -174,6 +169,7 @@ nonisolated enum TranscriptWording {
             var parts = [name]
             if isInterrupted { parts.append("interrupted") }
             if let content, !content.isEmpty { parts.append(content) }
+            if let turn = item.turn { parts.append(turn.label) }
             return parts.joined(separator: ", ")
         case .toolRun(let steps, let isExpanded, let ending, let duration):
             let summary = [toolSummary(steps, ending: ending), duration.map(self.duration)]
@@ -193,8 +189,8 @@ nonisolated enum TranscriptWording {
             return context(change, at: item.date)
         case .executionFailed(let reason, _):
             return reason.isEmpty ? failed(by: assistantName) : "\(failed(by: assistantName)) \(reason)"
-        case .executionInterrupted(let note):
-            return stopped(note: note)
+        case .turnEnded(let status):
+            return status.label
         case .activityNotShown:
             return activityNotShown
         }
@@ -223,6 +219,20 @@ nonisolated enum TranscriptWording {
             "Go to quoted message"
         case .openAttachment(let block, let tile):
             AttachmentShelf.actionName(tile, of: block, in: text)
+        case .copyError:
+            "Copy error"
+        case .askToFix:
+            "Ask to fix"
+        case .addPiece(let index):
+            text.blocks.indices.contains(index) && text.blocks[index].isCompleteCode ? "Add code to your message" : "Add to your message"
+        case .copyMessage:
+            "Copy message"
+        case .reply:
+            "Reply"
+        case .replay:
+            "Ask again"
+        case .fork:
+            "Fork from here"
         }
     }
 }

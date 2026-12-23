@@ -330,6 +330,7 @@ actor ClaudeCLIClient: ACPClientProtocol {
                 case "text":
                     if let text = item["text"]?.stringValue, !text.isEmpty {
                         updatesYield.yield(.agentMessageChunk(sessionID: sessionID, text: text))
+                        updatesYield.yield(.agentMessageEnded(sessionID: sessionID))
                     }
                 case "tool_use":
                     let callID = item["id"]?.stringValue ?? UUID().uuidString
@@ -366,7 +367,8 @@ actor ClaudeCLIClient: ACPClientProtocol {
                             toolCallID: callID,
                             title     : info.title,
                             kind      : info.kind,
-                            status    : isError ? .failed : .completed
+                            status    : isError ? .failed : .completed,
+                            output    : ACPToolCallUpdate.text(of: item["content"])
                         )
                     )
                 )

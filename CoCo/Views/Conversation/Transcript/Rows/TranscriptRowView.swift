@@ -34,18 +34,15 @@ final class TranscriptRowView: NSView {
     /// Called when the row's own action runs: a tool run expands or folds.
     var onActivate: (() -> Void)?
 
+    /// Called when words of a request's card are to be put in the message being written.
+    var onAddPart: ((InteractionPart) -> Void)?
+
     /// Called when a click or VoiceOver runs one of the row's actions.
     var onAction: ((RowAction) -> Void)?
 
     /// Asked for the row's context menu on a right or Control click, with the
     /// block and the row offset of the character under the pointer, if any.
     var onMenu: ((_ block: Int?, _ offset: Int?) -> NSMenu?)?
-
-    /// Called when VoiceOver's Reply runs on a message row.
-    var onReply: (() -> Void)?
-
-    /// Called when the footer Copy button copies the message's full text.
-    var onCopyMessage: (() -> Void)?
 
     /// Called when the user responds to or collapses an interactive agent bubble.
     var onInteractionAction: ((AgentInteractionAction) -> Void)?
@@ -60,10 +57,15 @@ final class TranscriptRowView: NSView {
     /// 0, where it rests; `flash()` animates it through the view's animator.
     @objc dynamic var flashAmount: CGFloat = 0 { didSet { needsDisplay = true } }
 
-    var isFocusedRow = false { didSet { needsDisplay = true } }
+    var isFocusedRow = false {
+        didSet {
+            needsDisplay = true
+            showMessageBar()
+        }
+    }
 
     /// Whether a focused row draws its outline: the keyboard's focus is outlined, a click's is not.
-    var showsFocusRing = false { didSet { if showsFocusRing != oldValue { needsDisplay = true } } }
+    var showsFocusRing = false { didSet { if showsFocusRing != oldValue { needsDisplay = true; showMessageBar() } } }
 
     var isOutlined: Bool { isFocusedRow && showsFocusRing }
 
@@ -81,6 +83,8 @@ final class TranscriptRowView: NSView {
         didSet {
             needsDisplay = true
             attachmentShelf?.focus(focusedAction)
+            messageBar?.focus(focusedAction)
+            failureActions.values.forEach { $0.focus(focusedAction) }
         }
     }
 
@@ -102,7 +106,7 @@ final class TranscriptRowView: NSView {
     var quoteStacks: [(text: TextStack, note: TextStack?)] = []
 
     /// Each finished code block's copy capsule control, by block, which turns into a check once copied.
-    var copyIcons  : [Int: CopyPill] = [:]
+    var copyIcons  : [Int: ActionPill] = [:]
     var copiedReset: Task<Void, Never>?
 
     /// A tool line's disclosure chevron, which turns to point down while the line is open.
@@ -127,6 +131,12 @@ final class TranscriptRowView: NSView {
         case code(block: Int)
     }
 
+    /// The commit under the pointer, by its block and its line there, and its light.
+    var litCommit: LitCommit? { didSet { if litCommit != oldValue { lightCommit(insteadOf: oldValue) } } }
+    var nodeLight: GitNodeLight?
+    /// The wave over its words.
+    var commitShimmer: ShimmerTextView?
+
     /// Where the row's links are, once asked for (`links`), and the one under the pointer.
     var placedLinks: [PlacedLink]?
     var hoveredLink: RowAction?
@@ -139,29 +149,39 @@ final class TranscriptRowView: NSView {
     var isHoveringLine = false { didSet { if isHoveringLine != oldValue { needsDisplay = true } } }
     var hoverArea: NSTrackingArea?
 
-    /// The footer's time, made and measured once per row and text size rather than on every draw:
+    /// The footer's time and how the turn ended, made and measured once per row and text size rather than on every draw:
     /// formatting the date and measuring it again cost most of a row's drawing.
-    var footerTime: (key: FooterTimeKey, text: NSAttributedString, size: CGSize)?
+    var footerWords: (key: FooterKey, time: NSAttributedString?, status: NSAttributedString?)?
 
-    struct FooterTimeKey: Equatable {
+    struct FooterKey: Equatable {
         let item     : TranscriptItem.ID
-        let date     : Date
+        let date     : Date?
+        let turn     : TurnStatus?
         let pointSize: CGFloat
     }
 
     override var isFlipped: Bool { true }
 
-    /// Whether a message offers Reply in a round button beside its bubble, on its outer side, while
-    /// the pointer is over the bubble or the button, while the conversation's flights ask for it.
-    var showsReplyButton = false {
-        didSet { if !showsReplyButton { showReply(false, animated: false) } }
-    }
+    /// The message's buttons, made the first time the pointer or the keyboard asks for them.
+    var messageBar     : MessageActionBar?
+    /// What can be done about each step that failed, by the block it is in.
+    var failureActions : [Int: ToolFailureActions] = [:]
+    /// The light that runs around a failure.
+    var failureLight   : NeonEdgeView?
+    /// What the message being written has already, and is not offered again.
+    var heldPieces     : [MessageQuote] = []
+    /// What of the row is in the hand, or on its way to the composer.
+    var liftedArea     : CGRect? { didSet { if liftedArea != oldValue { needsDisplay = true } } }
+    /// The icon of the line the agent is at when it thinks, which breathes.
+    var pulsingIcon    : PulsingIconView?
 
-    var replyButton      : NSButton?
-    var footerCopyButton : NSButton?
-    var footerReplyButton: NSButton?
-    var footerCopyReset  : Task<Void, Never>?
-    var interactionHost  : NSHostingView<AgentInteractionBubbleView>?
+    /// True while the pointer is over the row.
+    var isHoveringRow = false { didSet { if isHoveringRow != oldValue { showMessageBar() } } }
+
+    var interactionHost  : NSHostingView<InteractionCard>?
+    var shownInteraction : UUID?
+    /// What of the request's card can be taken, by name.
+    var interactionParts : [String: InteractionPart] = [:]
     var errorChipsHost   : NSHostingView<ErrorRecoveryChipsView>?
 }
 #endif

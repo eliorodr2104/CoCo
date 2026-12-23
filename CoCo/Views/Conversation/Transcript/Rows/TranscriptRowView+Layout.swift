@@ -41,7 +41,7 @@ extension TranscriptRowView {
         switch row.item.kind {
         case .personMessage:
             return (now.start + now.width - placed.start - placed.width).rounded()
-        case .daySeparator, .contextSeparator, .executionInterrupted, .activityNotShown:
+        case .daySeparator, .contextSeparator, .activityNotShown:
             return (now.start + now.width / 2 - placed.start - placed.width / 2).rounded()
         default:
             return now.start - placed.start
@@ -52,8 +52,10 @@ extension TranscriptRowView {
         let changed = newSize.width != frame.width
         super.setFrameSize(newSize)
         guard changed else { return }
+        litCommit = nil
         placeCopyIcons()
-        placeFooterActions()
+        placeMessageBar()
+        placeFailureActions()
         placePictures()
         needsDisplay = true
     }

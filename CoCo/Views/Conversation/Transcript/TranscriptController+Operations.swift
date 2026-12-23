@@ -59,7 +59,8 @@ extension TranscriptController {
         enqueue {
             guard generation == self.openGeneration else { return }
             let id = TranscriptItem.ID.message(messageID)
-            if let frame = self.frameMap()[id] {
+            // A piece can be of a tool line, which is only looked for among what is loaded.
+            if let id = [id, .toolRun(messageID)].first(where: { self.frameMap()[$0] != nil }), let frame = self.frameMap()[id] {
                 self.setVisibleTop(frame.minY)
                 self.focus(id)
                 return

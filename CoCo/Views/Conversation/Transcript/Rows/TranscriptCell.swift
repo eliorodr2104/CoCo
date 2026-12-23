@@ -15,7 +15,7 @@ final class TranscriptCell: NSCollectionViewItem {
     private var folded: NSImageView?
 
     /// How long a row takes to slide, open or fold.
-    private static let motion: CFTimeInterval = 0.22
+    static let motion: CFTimeInterval = 0.22
 
     /// How long a row that just arrived takes to enter (`playEntrance`).
     nonisolated static let entranceDuration: CFTimeInterval = 0.17
@@ -53,9 +53,10 @@ final class TranscriptCell: NSCollectionViewItem {
         rowView.shimmerSummary?.isHidden = true
         rowView.endArrivals()
         rowView.endLineMorph()
-        rowView.footerCopyReset?.cancel()
-        rowView.footerCopyButton?.isHidden  = true
-        rowView.footerReplyButton?.isHidden = true
+        rowView.isHoveringRow = false
+        rowView.pulsingIcon?.isHidden = true
+        rowView.failureLight?.stop()
+        rowView.liftedArea = nil
         rowView.interactionHost?.isHidden   = true
         rowView.errorChipsHost?.isHidden    = true
     }
@@ -78,6 +79,17 @@ final class TranscriptCell: NSCollectionViewItem {
         guard let height, height < layer.bounds.height else { return }
         // The edge that stays put is the row's top, wherever the layer's geometry puts it.
         let isFlipped = layer.contentsAreFlipped()
+        if let ground = rowView.ground {
+            let mask = Self.window(on: ground, of: layer.bounds.size, isFlipped: isFlipped)
+            layer.mask = mask
+            CATransaction.begin()
+            CATransaction.setCompletionBlock { [weak layer, weak mask] in
+                if let layer, layer.mask === mask { layer.mask = nil }
+            }
+            Self.animate(mask, from: height, to: layer.bounds.height, timing: timing)
+            CATransaction.commit()
+            return
+        }
         let whole     = layer.bounds
         let gained    = whole.height - height
         let kept      = CALayer()
@@ -107,6 +119,55 @@ final class TranscriptCell: NSCollectionViewItem {
         group.duration       = Self.motion
         group.timingFunction = timing
         opened.add(group, forKey: "open")
+        CATransaction.commit()
+    }
+
+    /// What shows a row on a ground of its own as it opens and closes: the ground's shape, from the row's top, so
+    /// its corners stay round and its colour whole at every height.
+    private static func window(on ground: CGRect, of size: CGSize, isFlipped: Bool) -> CALayer {
+        let window = CALayer()
+        window.backgroundColor = NSColor.black.cgColor
+        window.cornerRadius    = CoCoRadii.control
+        window.cornerCurve     = .continuous
+        window.anchorPoint     = CGPoint(x: 0, y: isFlipped ? 0 : 1)
+        window.frame           = CGRect(x: ground.minX, y: 0, width: ground.width, height: size.height)
+        return window
+    }
+
+    private static func animate(_ window: CALayer, from: CGFloat, to: CGFloat, timing: CAMediaTimingFunction) {
+        let grow = CABasicAnimation(keyPath: "bounds.size.height")
+        grow.fromValue             = from
+        grow.toValue               = to
+        grow.duration              = motion
+        grow.timingFunction        = timing
+        grow.fillMode              = .forwards
+        grow.isRemovedOnCompletion = false
+        window.add(grow, forKey: "window")
+    }
+
+    /// Shows `whole`, the row as it was open, over the row as it is now, and closes it down to that. For a row on a
+    /// ground of its own, which is one piece at every height.
+    func close(_ whole: NSImage) {
+        guard let ground = rowView.ground else { return fold(whole) }
+
+        folded?.removeFromSuperview()
+        let overlay = NSImageView(frame: CGRect(origin: .zero, size: whole.size))
+        overlay.image        = whole
+        overlay.imageScaling = .scaleNone
+        overlay.wantsLayer   = true
+        overlay.setAccessibilityElement(false)
+        view.addSubview(overlay)
+        folded = overlay
+        guard let layer = overlay.layer else { return }
+
+        let mask = Self.window(on: ground, of: whole.size, isFlipped: layer.contentsAreFlipped())
+        layer.mask = mask
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak self, weak overlay] in
+            overlay?.removeFromSuperview()
+            if let self, self.folded === overlay { self.folded = nil }
+        }
+        Self.animate(mask, from: whole.size.height, to: view.bounds.height, timing: CAMediaTimingFunction(name: .easeInEaseOut))
         CATransaction.commit()
     }
 

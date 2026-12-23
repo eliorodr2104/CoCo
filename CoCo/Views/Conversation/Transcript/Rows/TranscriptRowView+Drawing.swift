@@ -9,19 +9,27 @@ extension TranscriptRowView {
     override func draw(_ dirtyRect: NSRect) {
         guard let row else { return }
         let geometry = row.geometry
-        let isPerson: Bool
-        if case .personMessage = row.item.kind { isPerson = true } else { isPerson = false }
-
         let drift: CGFloat = 0
         drawSurface(row, geometry: geometry)
         if let avatar, let frame = geometry.avatar { avatar.draw(in: frame) }
         if let header = geometry.header { drawName(row, in: header) }
-        if let footer = geometry.footer { drawTime(row, in: footer, isPerson: isPerson) }
+        if let footer = geometry.footer { drawFooter(row, in: footer) }
+        // A box goes under all its parts, whichever of them is asked for.
+        for index in row.text.blocks.indices {
+            guard case .toolHeader = row.text.blocks[index].kind, Self.box(at: index, of: row).intersects(dirtyRect) else { continue }
+
+            drawOutcome(from: index, of: row)
+        }
         for index in row.text.blocks.indices
         where geometry.blocks.indices.contains(index) && geometry.blocks[index].offsetBy(dx: drift, dy: 0).intersects(dirtyRect) {
             drawBlock(at: index, of: row)
         }
         if let frame = geometry.badge, let badge = DeliveryBadge(row.item.kind) { draw(badge, in: frame) }
+        if let liftedArea {
+            // What was picked up is in the hand, and only faintly here.
+            (NSColor(named: style.theme.groundColorName) ?? .textBackgroundColor).withAlphaComponent(0.6).setFill()
+            NSBezierPath(cgPath: CoCoRadii.path(liftedArea, radius: ToolLineMetrics.boxRadius)).fill()
+        }
     }
 
     private func drawBlock(at index: Int, of row: PreparedRow) {
@@ -39,21 +47,22 @@ extension TranscriptRowView {
                 index   : index,
                 in      : frame
             )
+            if isHeld(index, of: row) { strokeHeld(frame, radius: CodeLanguageStyle.cornerRadius) }
         case .quote:
             drawQuoteBar(in: frame)
         case .rule:
             drawRule(in: frame)
         case .toolStep(let step):
             drawToolStep(step, of: row, in: frame)
-        case .toolOutput where focusedAction == .copyBlock(index: index):
-            let copy = RowGeometry.copyControl(in: frame, kind: block.kind)
-            strokeFocus(NSBezierPath(cgPath: CoCoRadii.path(copy, radius: CoCoRadii.mini)))
+        case .toolCommand:
+            drawBox(ToolLineMetrics.box(in: frame), isHeld: isHeld(index, of: row))
         default:
             break
         }
         // The Metal sweep draws them while they change.
         if index == 0, lineMorph != nil { return }
         guard stacks[index] != nil else { return }
+        if let graph = block.graph { drawGraph(graph, at: index) }
         drawInlineSurfaces(of: block, at: index)
         let isCode = block.isCompleteCode
         if isCode {
@@ -119,7 +128,6 @@ extension TranscriptRowView {
         case .line, .divider:
             // A quiet caption with no surface of its own; focus still outlines it.
             let frame = geometry.text.insetBy(dx: -6, dy: -2)
-            drawInterruptedRules(row, geometry: geometry)
             if row.item.kind == .thinking, let line = geometry.blocks.first {
                 drawLineMarks(row, header: line)
             } else if let header = Self.lineFrame(of: row) {
@@ -127,20 +135,6 @@ extension TranscriptRowView {
             } else if isOutlined {
                 strokeFocus(NSBezierPath(roundedRect: frame, xRadius: 4, yRadius: 4))
             }
-        }
-    }
-
-    /// A hairline on each side of the human control rows' content and of a stopped turn's line, from the column's
-    /// edge to a gap short of it.
-    private func drawInterruptedRules(_ row: PreparedRow, geometry: RowGeometry) {
-        guard case .executionInterrupted = row.item.kind else { return }
-        let gap: CGFloat = 12
-        let y = geometry.text.midY.rounded(.down)
-        NSColor.separatorColor.setFill()
-        for (start, end) in [(geometry.surface.minX, geometry.text.minX - gap),
-                             (geometry.text.maxX + gap, geometry.surface.maxX)]
-        where end > start {
-            NSRect(x: start, y: y, width: end - start, height: 1).fill()
         }
     }
 
@@ -217,29 +211,17 @@ extension TranscriptRowView {
     }
 
 
-    /// The time sits at the bubble's inner corner, in from its edge, past the
-    /// badge when there is one: bottom left under the person's, bottom right under the worker's.
-    private func drawTime(_ row: PreparedRow, in frame: CGRect, isPerson: Bool) {
-        guard row.item.endsGroup, style.showsTimes else { return }
-        let key = FooterTimeKey(
-            item     : row.item.id,
-            date     : row.item.date,
-            pointSize: style.captionPointSize - 1
-        )
-        if footerTime?.key != key {
-            // The colour is the dynamic tertiary label, so a kept string still follows the appearance.
-            let text = NSAttributedString(
-                string    : TranscriptWording.header(for: row.item, assistantName: assistantName).time,
-                attributes: [.font: style.textFont(ofSize: key.pointSize),
-                             .foregroundColor: NSColor.tertiaryLabelColor]
-            )
-            footerTime = (key, text, text.size())
+    /// How the turn ended at the column's start, and the time at its end, past the badge when there is one.
+    private func drawFooter(_ row: PreparedRow, in frame: CGRect) {
+        let words = footerWords(of: row)
+        if let status = words.status {
+            status.draw(at: CGPoint(x: frame.minX, y: frame.midY - status.size().height / 2))
         }
-        guard let (_, time, size) = footerTime else { return }
-        let badge = row.geometry.badge.map { $0.width + 4 } ?? 0
-        let x     = isPerson ? frame.minX + RowGeometry.footerInset + badge
-                             : frame.maxX - RowGeometry.footerInset - badge - size.width
-        time.draw(at: CGPoint(x: x, y: frame.midY - size.height / 2))
+        if let time = words.time {
+            let size  = time.size()
+            let badge = row.geometry.badge.map { $0.width + 4 } ?? 0
+            time.draw(at: CGPoint(x: frame.maxX - RowGeometry.footerInset - badge - size.width, y: frame.midY - size.height / 2))
+        }
     }
 
     /// The badge's symbol, quiet: its shape carries the meaning.

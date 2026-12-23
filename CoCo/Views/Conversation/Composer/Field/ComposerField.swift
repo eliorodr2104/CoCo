@@ -12,6 +12,8 @@ struct ComposerField: NSViewRepresentable {
     @Binding
     var text: String
 
+    /// The pieces of the chat in `text`, one for each of its marks (`PromptPieces`).
+    var pieces     : Binding<[MessageQuote]> = .constant([])
     let placeholder : String
     let onSubmit    : (() -> Void)?
     var returnSends : Bool = true
@@ -47,8 +49,9 @@ struct ComposerField: NSViewRepresentable {
         let view                         = ComposerScrollView()
         view.lineLimit                   = maximumLines
         view.textView.delegate           = context.coordinator
-        view.textView.string             = text
+        view.textView.replaceText(with: text, pieces: pieces.wrappedValue)
         context.coordinator.agreedText   = text
+        context.coordinator.agreedPieces = pieces.wrappedValue
         context.coordinator.focusRequest = focusRequest
         link?.view                       = view
         return view
@@ -85,10 +88,17 @@ struct ComposerField: NSViewRepresentable {
             }
         }
 
-        guard text != coordinator.agreedText else { return }
+        // A box takes more of the field than a few lines of words.
+        let lines = pieces.wrappedValue.contains { !PromptPieces.isInline($0) } ? maximumLines + 8 : maximumLines
+        if view.lineLimit != lines {
+            view.lineLimit = lines
+            view.updateHeight()
+        }
+        guard text != coordinator.agreedText || pieces.wrappedValue != coordinator.agreedPieces else { return }
 
-        textView.replaceText(with: text)
-        coordinator.agreedText = text
+        textView.replaceText(with: text, pieces: pieces.wrappedValue)
+        coordinator.agreedText   = text
+        coordinator.agreedPieces = pieces.wrappedValue
     }
 
     func sizeThatFits(
@@ -114,6 +124,7 @@ struct ComposerField: NSViewRepresentable {
 
         var field       : ComposerField
         var agreedText  : String = ""
+        var agreedPieces: [MessageQuote] = []
         var focusRequest: Int = 0
 
         init(field: ComposerField) {
@@ -121,13 +132,16 @@ struct ComposerField: NSViewRepresentable {
         }
 
         func textDidChange(_ notification: Notification) {
-            guard let textView = notification.object as? NSTextView,
+            guard let textView = notification.object as? ComposerTextView,
                   !textView.hasMarkedText() else {
                 return
             }
 
-            agreedText = textView.string
-            field.text = agreedText
+            textView.dropOrphanMarks()
+            agreedText   = textView.string
+            agreedPieces = textView.pieces
+            field.text   = agreedText
+            if field.pieces.wrappedValue != agreedPieces { field.pieces.wrappedValue = agreedPieces }
         }
     }
 }

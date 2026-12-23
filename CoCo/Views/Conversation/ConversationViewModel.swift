@@ -25,6 +25,9 @@ final class ConversationViewModel {
     /// Called when a live response finishes so the sidebar can update the thread's status.
     var onTurnFinished: ((_ conversationID: UUID) -> Void)?
 
+    /// Called with a chat copied from another up to one of its messages, ready to be filed and opened.
+    var onForked: ((_ origin: UUID, _ copy: UUID) -> Void)?
+
     /// Called when a response came whole, and not when it was stopped.
     var onAnswered: ((_ conversationID: UUID) -> Void)?
 
@@ -76,6 +79,9 @@ final class ConversationViewModel {
     /// Where the person writes about a passage they quote.
     let quoteCard = QuoteCardModel()
 
+    /// Carries pieces of the chat into the composer.
+    let pieces = PieceFlight()
+
     var preferences: ConversationPreferences
 
     private let source          : any ConversationStore
@@ -122,6 +128,8 @@ final class ConversationViewModel {
     private var interactionsByID         : [UUID: AgentInteraction] = [:]
     private var interactionConversation  : [UUID: UUID] = [:]
     private var requestsByInteraction    : [UUID: ACPPermissionRequest] = [:]
+    /// Chats whose agent has yet to be told what was said before it came, as in a fork.
+    private var awaitingHistory          : Set<UUID> = []
     private var awaitingPermission       : [UUID: ACPPermissionRequest] = [:]
     private var questionContinuations    : [UUID: CheckedContinuation<AgentInteraction.Resolution, Never>] = [:]
 
@@ -193,6 +201,22 @@ final class ConversationViewModel {
         }
         transcript.onReply = { [weak self] quote in
             self?.composer.beginReply(to: quote)
+        }
+        transcript.onReplay = { [weak self] messageID in
+            self?.replay(messageID)
+        }
+        transcript.onFork = { [weak self] messageID in
+            self?.fork(from: messageID)
+        }
+        transcript.pieceFlight = pieces
+        pieces.onTake = { [weak self] piece, point in
+            self?.composer.take(piece, at: point) ?? false
+        }
+        transcript.onOpenFailure = { [weak self] failure in
+            self?.composer.offer(failure)
+        }
+        composer.onQuotesChanged = { [weak self] quotes in
+            self?.transcript.heldPieces = quotes
         }
         transcript.onQuote = { [weak self] quote, origin in
             guard let self else { return }
@@ -362,7 +386,7 @@ final class ConversationViewModel {
                 in       : sampleID,
                 authorID : assistantID,
                 type     : .executionCompleted,
-                timestamp: now.addingTimeInterval(-220)
+                timestamp: now.addingTimeInterval(-217.5)
             )
             guard !Task.isCancelled else { return }
 
@@ -585,6 +609,79 @@ final class ConversationViewModel {
         startTurn(for: outgoing, in: conversationID)
     }
 
+    /// Asks again what the person asked in `messageID`, or in the message it answers, as a new message at the end
+    /// of the chat. While the agent answers it waits its turn like any other.
+    func replay(_ messageID: UUID) {
+        let id = conversationID
+        Task { [weak self] in
+            guard let self, let asked = await self.question(behind: messageID, in: id), self.conversationID == id else { return }
+
+            // The bytes of a pasted image are gone once it was sent.
+            let attachments = asked.attachments.filter { $0.path.map(FileManager.default.fileExists(atPath:)) ?? false }
+            if attachments.count < asked.attachments.count {
+                self.composer.attachmentNotice = "Asked again without the attachments that are no longer there."
+            }
+            let draft = QueuedDraft(
+                text          : asked.text,
+                attachments   : attachments,
+                quotes        : asked.quotes,
+                modelSelection: self.composer.modelSelection
+            )
+            if self.composer.isAnswering {
+                self.composer.enqueue(draft)
+            } else {
+                // At once: a glide would still be under way as the message comes in, and stop short of it.
+                self.transcript.scrollToBottom()
+                self.startTurn(for: draft, in: id)
+            }
+        }
+    }
+
+    /// The person's message `messageID` is, or answers.
+    private func question(
+        behind messageID: UUID,
+        in id           : UUID
+    ) async -> MessageSnapshot? {
+        guard let message = try? await source.message(messageID) else { return nil }
+        guard !message.isFromPerson else { return message }
+
+        let before = try? await source.messages(
+            in    : id,
+            around: message.sequence,
+            before: 200,
+            after : 0
+        )
+        return before?.last(where: \.isFromPerson)
+    }
+
+    /// Copies the chat up to `messageID` into a new one. This chat, its agent and their session stay as they are.
+    func fork(from messageID: UUID) {
+        let origin = conversationID
+        let copy   = UUID()
+        let model  = composer.modelSelection
+        Task { [weak self] in
+            guard let self, let cards = await self.source.fork(origin, through: messageID, into: copy) else { return }
+
+            for card in cards {
+                self.interactionsByID[card.id]        = card
+                self.interactionConversation[card.id] = copy
+            }
+            self.draftsByConversation[copy] = ThreadDraft(modelSelection: model)
+            self.onForked?(origin, copy)
+        }
+    }
+
+    /// What was said in `id` before the message just sent, for an agent that never was in it, as in a fork.
+    private func withHistory(
+        _ text: String,
+        in id : UUID
+    ) async -> String {
+        guard let messages = try? await source.messages(in: id, around: .max, before: 200, after: 0)
+        else { return text }
+
+        return ConversationFork.text(text, after: messages.dropLast()) ?? text
+    }
+
     /// Steers the current draft into the active turn's subcard so it dispatches ahead of queued
     /// messages once the current response ends (or immediately via `sendNow(_:)`).
     func steer() {
@@ -670,6 +767,7 @@ final class ConversationViewModel {
         }
         draftsByConversation[id]   = nil
         sessionsByConversation[id] = nil
+        awaitingHistory.remove(id)
         sessionBindingCandidates   = sessionBindingCandidates.filter { $0.value.conversationID != id }
         if conversationID == id {
             composer.applyDraft(ThreadDraft())
@@ -870,8 +968,10 @@ final class ConversationViewModel {
         if case .ready(_, let advertised) = await client.connectionState() {
             capabilities = advertised
         }
+        var text = QuoteDelivery.text(of: outgoing.text, quoting: outgoing.quotes)
+        if awaitingHistory.contains(id) { text = await withHistory(text, in: id) }
         let delivery = try await AttachmentDelivery.prepare(
-            text        : QuoteDelivery.text(of: outgoing.text, quoting: outgoing.quotes),
+            text        : text,
             attachments : outgoing.attachments,
             store       : attachmentStore,
             capabilities: capabilities
@@ -1006,6 +1106,10 @@ final class ConversationViewModel {
                    existing.connectionGeneration == generation {
                     sessionID = existing.sessionID
                 } else {
+                    // Asked before the session has a binding of its own.
+                    if !self.sessionBindingCandidates.keys.contains(where: { $0.conversationID == activeConversationID }) {
+                        self.awaitingHistory.insert(activeConversationID)
+                    }
                     self.sessionsByConversation.removeValue(forKey: activeConversationID)
                     let projectID = self.projectIDProvider?(activeConversationID)
                     let mcpServers = await self.acpRegistry.effectiveMCPServers(
@@ -1112,6 +1216,7 @@ final class ConversationViewModel {
                     sessionID: sessionID,
                     blocks   : delivery.blocks
                 )
+                self.awaitingHistory.remove(activeConversationID)
                 guard self.owns(turn) else {
                     self.adaptersByKey.removeValue(forKey: resolvedKey)
                     return
@@ -1461,8 +1566,8 @@ final class ConversationViewModel {
         var updated         = existing
         updated.resolution  = resolution
         updated.resolvedAt  = Date()
-        // Answered, it folds into its row, which opens it again.
-        updated.isCollapsed = true
+        // Answered, it stays as it is until the person folds it.
+        updated.isCollapsed = resolution == .cancelled
         interactionsByID[updated.id] = updated
 
         let targetConversation = interactionConversation[updated.id] ?? conversationID
@@ -1540,6 +1645,7 @@ final class ConversationViewModel {
     private static func sessionID(of update: ACPSessionUpdate) -> String? {
         switch update {
         case .agentMessageChunk(let id, _),
+             .agentMessageEnded(let id),
              .agentThoughtChunk(let id, _),
              .toolCall(let id, _),
              .toolCallUpdate(let id, _),

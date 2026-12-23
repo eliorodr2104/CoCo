@@ -68,16 +68,25 @@ extension TranscriptController {
 
 
     func perform(_ action: RowAction, in id: TranscriptItem.ID) {
-        guard let row = rows.first(where: { $0.item.id == id }) else { return }
+        guard let place = rows.firstIndex(where: { $0.item.id == id }) else { return }
+
+        let row = rows[place]
         switch action {
-        case .copyBlock(let index):
-            guard let text = row.copyText(ofBlock: index) else { return }
-            pasteboard.clearContents()
-            pasteboard.setString(text, forType: .string)
-            if let item = rows.firstIndex(where: { $0.item.id == id }),
-               let cell = collectionView.item(at: IndexPath(item: item, section: 0)) as? TranscriptCell {
-                cell.rowView.showCopied(block: index)
-            }
+        case .copyBlock, .copyError, .copyMessage:
+            guard let text = row.copyText(of: action) else { return }
+
+            put(text)
+            (collectionView.item(at: IndexPath(item: place, section: 0)) as? TranscriptCell)?.rowView.showCopied(action)
+        case .askToFix(let index):
+            sendFailure(ofStep: index, in: place)
+        case .addPiece(let index):
+            sendPiece(ofBlock: index, in: place)
+        case .reply:
+            reply(toRow: place)
+        case .replay:
+            if let messageID = row.item.messageID { onReplay?(messageID) }
+        case .fork:
+            if let messageID = row.item.messageID { onFork?(messageID) }
         case .openLink(let destination, _, _):
             if onOpenAppLink?(destination) == true { return }
             if let file = FileReference(destination) { return open(file) }

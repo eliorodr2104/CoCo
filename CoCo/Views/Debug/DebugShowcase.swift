@@ -27,6 +27,9 @@ enum DebugShowcase {
         )
         model.transcript.usesExternalScrollPill = true
         model.workingDirectoryProvider          = { _ in checkout }
+        model.transcript.gitHistory             = { _ in history }
+        // The sample has no sidebar to file a fork in, and opens it in its own place.
+        model.onForked                          = { [weak model] _, copy in model?.openConversation(copy) }
         Task {
             let sample = await fill(source, in: model.conversationID)
             await model.openSample(sample.interactions, expanding: sample.expandedTools)
@@ -106,6 +109,24 @@ enum DebugShowcase {
         _ = await say(richAnswer)
         _ = await event(.executionCompleted, after: 0.5)
 
+        // Git, shown rather than quoted, between two messages of one turn.
+        _ = await say("What did the last changes touch?", asPerson: true)
+        _ = await event(.executionStarted)
+        _ = await say("Let me look at the history first.")
+        await expanded.append(event(.toolStarted, "Ran git status…"))
+        _ = await event(.toolCompleted, "Ran git status", detail: statusOutput, after: 0.4)
+        for (command, output) in [
+            ("git diff --stat HEAD~2", diffOutput),
+            ("git log --oneline -4", logOutput),
+            ("git add -A && git commit -m \"Drop expired tokens on read\"", commitOutput),
+        ] {
+            _ = await event(.toolStarted, "Ran \(command)…")
+            _ = await event(.toolCompleted, "Ran \(command)", detail: output, after: 1.2)
+        }
+        _ = await say("Three files changed, and most of it is in the store.")
+        _ = await say("The commit is on `main` and has not been pushed yet. The branch is one commit ahead of `origin/main`.")
+        _ = await event(.executionCompleted, after: 103)
+
         // Tools that went well, open, and a permission that was given.
         _ = await say("Run the tests, please.", asPerson: true)
         _ = await event(.executionStarted)
@@ -117,10 +138,11 @@ enum DebugShowcase {
             )
         )
         await expanded.append(event(.toolCompleted, "Searched evictExpired"))
-        _ = await event(.toolStarted, "Ran swift test --filter TokenStoreTests…")
+        let test = "Ran \(longCommand)"
+        _ = await event(.toolStarted, "\(test)…")
         _ = await event(
             .toolCompleted,
-            "Ran swift test --filter TokenStoreTests",
+            test,
             detail: testOutput,
             after : 6.4
         )
@@ -133,7 +155,7 @@ enum DebugShowcase {
         _ = await event(.toolFailed, "Error: Edited Package.resolved")
         _ = await say("The lock file is read-only. I will push without touching it.")
         await expanded.append(event(.toolStarted, "Ran git push origin main…"))
-        _ = await event(.toolFailed, "Error: git push origin main", detail: pushOutput, after: 2.1)
+        _ = await event(.toolFailed, "Error: git push origin main", detail: "Exit code 1\n" + pushOutput, after: 2.1)
         _ = await event(
             .executionFailed,
             "Failed",
@@ -274,6 +296,59 @@ enum DebugShowcase {
     private static let testOutput = (1 ... 14)
         .map { "✔ Test \($0) passed after 0.00\($0 % 9 + 1) seconds." }
         .joined(separator: "\n") + "\n✔ Test run with 14 tests in 1 suite passed after 0.412 seconds."
+
+    private static let longCommand = "mkdir -p .build && xcodebuild test -project CoCo.xcodeproj -scheme CoCo "
+        + "-destination 'platform=macOS' -derivedDataPath .build/DerivedData -only-testing:CoCoTests/TokenStoreTests | tail -n 20"
+
+    private static let statusOutput = """
+    On branch main
+    Your branch is up to date with 'origin/main'.
+
+    Changes to be committed:
+      (use "git restore --staged <file>..." to unstage)
+    \tmodified:   CoCo/Engine/TokenStore.swift
+
+    Changes not staged for commit:
+      (use "git add <file>..." to update what will be committed)
+      (use "git restore <file>..." to discard changes in working directory)
+    \tmodified:   CoCo/Views/Shell/ShellView.swift
+    \tdeleted:    CoCo/Engine/TokenTimer.swift
+
+    Untracked files:
+      (use "git add <file>..." to include in what will be committed)
+    \tCoCoTests/Engine/TokenStoreTests.swift
+    """
+
+    private static let diffOutput = """
+     CoCo/Engine/TokenStore.swift            | 34 +++++++++++++++++++++++++---------
+     CoCo/Engine/TokenTimer.swift            | 18 ------------------
+     CoCoTests/Engine/TokenStoreTests.swift  | 41 +++++++++++++++++++++++++++++++++++++++++
+     3 files changed, 66 insertions(+), 27 deletions(-)
+    """
+
+    private static let logOutput = """
+    3bf9642 (HEAD -> main, origin/main) Cover file references and code fences
+    1a6fbfd Modernize agent rows and code blocks
+    11ae765 Record memory profiling root causes
+    fe064ee Cover multi-quote delivery
+    """
+
+    private nonisolated static let history = GitHistory([
+        .init(hash: "7d20c4e", parents: ["3bf9642"], subject: "Drop expired tokens on read", refs: [.init(kind: .branch, name: "main")], isHead: true, isUnpushed: true),
+        .init(hash: "9be51aa", parents: ["1a6fbfd"], subject: "Try a timer for the store", refs: [.init(kind: .branch, name: "token-timer", worktree: "tokens-timer")], isUnpushed: true),
+        .init(hash: "3bf9642", parents: ["1a6fbfd", "c40d7e2"], subject: "Cover file references and code fences", refs: [.init(kind: .remote, name: "origin/main")]),
+        .init(hash: "c40d7e2", parents: ["11ae765"], subject: "Name the language of a code fence"),
+        .init(hash: "1a6fbfd", parents: ["11ae765"], subject: "Modernize agent rows and code blocks"),
+        .init(hash: "11ae765", parents: ["fe064ee"], subject: "Record memory profiling root causes", refs: [.init(kind: .tag, name: "v0.4")]),
+        .init(hash: "fe064ee", parents: ["fc1adbc"], subject: "Cover multi-quote delivery"),
+    ])
+
+    private static let commitOutput = """
+    [main 7d20c4e] Drop expired tokens on read
+     3 files changed, 66 insertions(+), 27 deletions(-)
+     create mode 100644 CoCoTests/Engine/TokenStoreTests.swift
+     delete mode 100644 CoCo/Engine/TokenTimer.swift
+    """
 
     private static let pushOutput = """
     To github.com:sample/tokens.git

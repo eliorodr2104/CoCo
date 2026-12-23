@@ -3,6 +3,8 @@ import Foundation
 
 /// Translates streamed `ACPSessionUpdate` events into CoCo's `ConversationWriting` store so tool
 /// steps, reasoning chunks, streamed replies, and final completion render natively in the transcript.
+///
+/// What the agent says before and after its tools are messages of their own, in the order they came.
 @MainActor
 final class ACPTurnAdapter {
 
@@ -18,6 +20,8 @@ final class ACPTurnAdapter {
     private var thoughtLogged     = false
     private var hasFinished       = false
     private var seenToolCallIDs   = Set<String>()
+    /// What each call said of itself, which an agent need not say again as it ends.
+    private var calls             = [String: ACPToolCallUpdate]()
     private var startedTools      = Set<String>()
 
     init(
@@ -46,6 +50,7 @@ final class ACPTurnAdapter {
     func consume(_ update: ACPSessionUpdate) async {
         switch update {
         case .agentThoughtChunk(_, let text):
+            await endMessage()
             accumulatedThought += text
             let line = accumulatedThought.trimmingCharacters(in: .whitespacesAndNewlines)
             if !thoughtLogged, !line.isEmpty {
@@ -59,8 +64,12 @@ final class ACPTurnAdapter {
                 onRefresh()
             }
 
-        case .toolCall(_, let call), .toolCallUpdate(_, let call):
+        case .toolCall(_, let reported), .toolCallUpdate(_, let reported):
+            let call = Self.merged(reported, into: calls[reported.toolCallID])
+            calls[call.toolCallID] = call
+            // Only a new call: one that ends late may do so in the middle of a sentence.
             if startedTools.insert(call.toolCallID).inserted {
+                await endMessage()
                 onToolStarted()
             }
             let eventType: ConversationEventType = switch call.status {
@@ -79,7 +88,8 @@ final class ACPTurnAdapter {
                 in      : conversationID,
                 authorID: assistantID,
                 type    : eventType,
-                summary : summary
+                summary : summary,
+                detail  : Self.detail(of: call)
             )
             onRefresh()
 
@@ -92,7 +102,7 @@ final class ACPTurnAdapter {
                     text    : accumulatedText,
                     delivery: .responding
                 )
-            } else {
+            } else if accumulatedText.contains(where: { !$0.isWhitespace }) {
                 let created = await store.appendMessage(
                     in      : conversationID,
                     authorID: assistantID,
@@ -102,6 +112,9 @@ final class ACPTurnAdapter {
                 assistantMessageID = created.id
             }
             onRefresh()
+
+        case .agentMessageEnded:
+            await endMessage()
 
         case .turnCompleted:
             await finishIfNeeded()
@@ -115,20 +128,69 @@ final class ACPTurnAdapter {
         guard !hasFinished else { return }
         hasFinished = true
 
-        if let messageID = assistantMessageID {
-            await store.updateMessage(
-                messageID,
-                in      : conversationID,
-                text    : accumulatedText,
-                delivery: .completed
-            )
-        }
+        await endMessage()
         _ = await store.appendEvent(
             in      : conversationID,
             authorID: assistantID,
             type    : .executionCompleted
         )
         onRefresh()
+    }
+
+    /// The message under way is whole: more words make another.
+    private func endMessage() async {
+        guard let messageID = assistantMessageID else {
+            accumulatedText = ""
+            return
+        }
+
+        let text = accumulatedText
+        assistantMessageID = nil
+        accumulatedText    = ""
+        await store.updateMessage(
+            messageID,
+            in      : conversationID,
+            text    : text,
+            delivery: .completed
+        )
+    }
+
+    private static func merged(
+        _ call    : ACPToolCallUpdate,
+        into known: ACPToolCallUpdate?
+    ) -> ACPToolCallUpdate {
+        guard let known else { return call }
+
+        return ACPToolCallUpdate(
+            toolCallID: call.toolCallID,
+            title     : call.title ?? known.title,
+            kind      : call.kind ?? known.kind,
+            status    : call.status ?? known.status,
+            locations : call.locations.isEmpty ? known.locations : call.locations,
+            output    : call.output ?? known.output,
+            exitCode  : call.exitCode ?? known.exitCode
+        )
+    }
+
+    /// The most characters of a tool's output kept at each end, as every one of them is saved with the chat.
+    private static let keptOutput = (start: 6_000, end: 6_000)
+
+    /// What a command printed, or what any tool failed with; not what a tool read, which is in the file.
+    private static func detail(of call: ACPToolCallUpdate) -> String? {
+        guard call.status == .failed || call.status == .completed && call.kind == .execute else { return nil }
+
+        var text = call.output ?? ""
+        // `utf8.count` is known without walking an output that can be very long.
+        if text.utf8.count > keptOutput.start + keptOutput.end + 200 {
+            text = "\(text.prefix(keptOutput.start))\n\(ToolStep.cutMark)\n\(text.suffix(keptOutput.end))"
+        }
+        text = text
+            .replacing(/\u{1B}\[[0-9;?]*[ -\/]*[@-~]/, with: "")
+            .replacing(/<\/?tool_use_error>/, with: "")
+            .trimmingCharacters(in: .newlines)
+        // As Claude writes it, so every agent's reads the same.
+        if let code = call.exitCode, code != 0, !text.hasPrefix("Exit code ") { text = "Exit code \(code)\n\(text)" }
+        return text.isEmpty ? nil : text
     }
 
     private static func formatToolSummary(_ call: ACPToolCallUpdate) -> String {

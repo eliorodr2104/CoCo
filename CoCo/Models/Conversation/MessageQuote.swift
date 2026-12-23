@@ -1,12 +1,26 @@
 import Foundation
 
-/// A passage of an earlier message that a new one refers to, with what the person wants to say about it.
+/// A passage of an earlier message that a new one refers to, with what the person wants to say about it. It can
+/// also be a piece of what the agent did: a step that failed, a command, what it printed, some code.
 nonisolated struct MessageQuote: Codable, Sendable, Hashable, Identifiable {
 
+    enum Kind: Codable, Sendable, Hashable {
+        case passage
+        /// A step that failed, whole: `title` is its command or what it was at.
+        case failure(title: String, exitCode: Int?)
+        case command
+        case output
+        case code(language: String?, file: String?)
+        /// Words of a message, dragged into another rather than quoted.
+        case excerpt
+    }
+
     let id       : UUID
+    /// The message, or the tool line, it is from.
     let messageID: UUID
     let authorID : UUID?
     let text     : String
+    let kind     : Kind
     /// The person's own words about the passage. Never blank: that is no note.
     private(set) var note: String?
 
@@ -15,12 +29,14 @@ nonisolated struct MessageQuote: Codable, Sendable, Hashable, Identifiable {
         messageID: UUID,
         authorID : UUID?,
         text     : String,
+        kind     : Kind = .passage,
         note     : String? = nil
     ) {
         self.id        = id
         self.messageID = messageID
         self.authorID  = authorID
         self.text      = text
+        self.kind      = kind
         self.note      = Self.cleaned(note)
     }
 
@@ -31,6 +47,7 @@ nonisolated struct MessageQuote: Codable, Sendable, Hashable, Identifiable {
         id            = try container.decodeIfPresent(UUID.self, forKey: .id) ?? messageID
         authorID      = try container.decodeIfPresent(UUID.self, forKey: .authorID)
         text          = try container.decode(String.self, forKey: .text)
+        kind          = try container.decodeIfPresent(Kind.self, forKey: .kind) ?? .passage
         note          = Self.cleaned(try container.decodeIfPresent(String.self, forKey: .note))
     }
 
@@ -38,7 +55,25 @@ nonisolated struct MessageQuote: Codable, Sendable, Hashable, Identifiable {
 
     /// The first non-empty line, trimmed, for rows with room for one.
     var excerpt: String {
-        text.firstWrittenLine ?? ""
+        if case .failure(let title, let exitCode) = kind {
+            return title + (exitCode.map { " · exit code \($0)" } ?? "")
+        }
+        return text.firstWrittenLine ?? ""
+    }
+
+    var isFailure: Bool {
+        if case .failure = kind { true } else { false }
+    }
+
+    /// Whether it stands among the words of the message being written (`PromptPieces`), and is not about it as a
+    /// quoted passage or a whole failure is.
+    var isBlock: Bool {
+        kind != .passage && !isFailure
+    }
+
+    /// Whether it says the same as `other`, whatever is written about either.
+    func isSame(as other: MessageQuote) -> Bool {
+        messageID == other.messageID && text == other.text && isFailure == other.isFailure
     }
 
     func with(note: String?) -> MessageQuote {

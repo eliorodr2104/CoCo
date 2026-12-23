@@ -45,6 +45,17 @@ enum DebugSamples {
         )
     }
 
+    /// A new one each time: a failure is proposed once.
+    static func failure() -> MessageQuote {
+        MessageQuote(
+            messageID: UUID(),
+            authorID : UUID(),
+            text     : "git push origin main\nExit code 1\nerror: failed to push some refs to 'github.com:sample/tokens.git'",
+            kind     : .failure(title: "git push origin main", exitCode: 1),
+            note     : ToolFailure.request
+        )
+    }
+
     static let thread = SidebarThread(title: "Sample chat", lastMessageAt: .now, status: .finished)
 
     // MARK: - Usage

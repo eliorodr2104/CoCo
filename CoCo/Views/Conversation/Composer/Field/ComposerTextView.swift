@@ -67,6 +67,9 @@ final class ComposerTextView: NSTextView {
         }
     }
 
+    /// Where a piece of the chat held over the field would go.
+    var pieceInsertion: Int?
+
     private var isShowingPlaceholder: Bool = false
     private var interpretedEvent    : NSEvent?
 
@@ -226,13 +229,14 @@ final class ComposerTextView: NSTextView {
     }
 
     /// Replaces all text from outside the keyboard, discarding pending compositions and undo history.
-    func replaceText(with text: String) {
+    func replaceText(with text: String, pieces: [MessageQuote] = []) {
         if hasMarkedText() {
             inputContext?.discardMarkedText()
             unmarkText()
         }
 
-        string = text
+        string = ""
+        textStorage?.setAttributedString(composed(text, with: pieces))
         undoManager?.removeAllActions(withTarget: self)
         if let textStorage {
             undoManager?.removeAllActions(withTarget: textStorage)
@@ -256,6 +260,7 @@ final class ComposerTextView: NSTextView {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
+        drawInsertion()
 
         isShowingPlaceholder = isEmpty && !placeholder.isEmpty && !hidesPlaceholder
         updateGhostHelp()

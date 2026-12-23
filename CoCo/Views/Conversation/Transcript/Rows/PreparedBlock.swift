@@ -15,8 +15,16 @@ nonisolated struct PreparedBlock: Sendable, Hashable {
         case toolSummary
         /// One line of an opened tool line, `index` its step.
         case toolStep(index: Int)
-        /// A step's command and what it printed, `index` its step.
+        /// A step's command in a box of its own, `index` its step, as in all that follow.
+        case toolCommand(index: Int)
+        /// The box of what came of it: how it went, what it printed or what Git said shown rather than quoted,
+        /// and what sums it up. Any but the first can be missing.
+        case toolHeader(index: Int)
         case toolOutput(index: Int)
+        case git(index: Int)
+        case toolFooter(index: Int)
+        /// What can be done about a step that failed, in the last band of its box. It has buttons and no words.
+        case toolActions(index: Int)
         case attachments(AttachmentShelf)
     }
 
@@ -47,10 +55,13 @@ nonisolated struct PreparedBlock: Sendable, Hashable {
     private(set) var kind: Kind
     private(set) var string: String = ""
     private(set) var runs: [PreparedText.Run] = []
+    /// The commits its lines are, drawn beside them.
+    let graph: GitGraph?
 
-    init(id: ID = ID(offset: 0, part: 0), kind: Kind) {
+    init(id: ID = ID(offset: 0, part: 0), kind: Kind, graph: GitGraph? = nil) {
         self.id = id
         self.kind = kind
+        self.graph = graph
     }
 
     var length: Int { (string as NSString).length }
@@ -59,7 +70,10 @@ nonisolated struct PreparedBlock: Sendable, Hashable {
 
     /// Whether it has a Copy button of its own.
     var isCopyable: Bool {
-        if case .toolOutput = kind { true } else { isCompleteCode }
+        switch kind {
+        case .toolCommand, .toolHeader: true
+        default: isCompleteCode
+        }
     }
 
     /// What reads better on a ground of its own among the words around it.
@@ -71,7 +85,7 @@ nonisolated struct PreparedBlock: Sendable, Hashable {
     /// The inline code and the files' chips of a block of prose, each whole.
     var inlineSurfaces: [InlineSurface] {
         switch kind {
-        case .text, .heading, .quote, .table: break
+        case .text, .heading, .quote, .table, .toolHeader, .git: break
         default: return []
         }
         var surfaces: [InlineSurface] = []
@@ -80,7 +94,7 @@ nonisolated struct PreparedBlock: Sendable, Hashable {
             let isFile: Bool
             switch run.role {
             case .file, .filePlace:    isFile = true
-            case .code, .codeOnAccent: isFile = false
+            case .code, .codeOnAccent, .gitBranch: isFile = false
             default: continue
             }
             if isFile, let last = surfaces.last, last.isFile, link == run.link, NSMaxRange(last.range) == run.range.location {
@@ -169,10 +183,57 @@ nonisolated struct PreparedBlock: Sendable, Hashable {
         // A thought is read whole where its line is opened.
         case .toolStep where runs.first?.role == .toolThought: break
         case .toolSummary, .toolStep: Self.applySingleLine(to: result)
-        case .toolOutput: Self.applyHangingIndents(to: result, style: style)
+        case .toolCommand: Self.applyHangingIndents(to: result, style: style, spacing: 4)
+        case .toolOutput: Self.applyHangingIndents(to: result, style: style, spacing: 6)
+        case .toolHeader, .toolFooter: Self.applySingleLine(to: result)
+        case .git where graph != nil: Self.applyGraphIndent(to: result, graph: graph)
+        case .git: Self.applyGitColumns(to: result, titles: runs.filter { $0.role == .toolTitle }, style: style)
         default: break
         }
         return result
+    }
+
+    /// Counts end in the same column and names start in the same one; a line too long ends in dots.
+    private static func applyGitColumns(
+        to text: NSMutableAttributedString,
+        titles : [PreparedText.Run],
+        style  : TranscriptStyle
+    ) {
+        let column    = ("0" as NSString).size(withAttributes: [.font: style.codeFont(ofSize: style.toolPointSize - 1)]).width
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingTail
+        paragraph.lineSpacing   = 8
+        paragraph.tabStops      = [
+            NSTextTab(textAlignment: .right, location: 5 * column),
+            NSTextTab(textAlignment: .right, location: 11 * column),
+            NSTextTab(textAlignment: .left, location: 12.5 * column),
+            NSTextTab(textAlignment: .left, location: 19 * column),
+        ]
+        text.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: text.length))
+
+        // A group's name stands clear of the group above.
+        guard let titled = paragraph.mutableCopy() as? NSMutableParagraphStyle else { return }
+
+        titled.paragraphSpacingBefore = 9
+        for run in titles where run.range.location > 0 && (text.string as NSString).character(at: run.range.location - 1) == 0x0A {
+            text.addAttribute(.paragraphStyle, value: titled, range: (text.string as NSString).paragraphRange(for: run.range))
+        }
+    }
+
+    private static func applyGraphIndent(to text: NSMutableAttributedString, graph: GitGraph?) {
+        let indent    = graph.map(GitGraphMetrics.indent) ?? 0
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode       = .byTruncatingTail
+        paragraph.lineSpacing         = 8
+        paragraph.firstLineHeadIndent = indent
+        paragraph.headIndent          = indent
+        text.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: text.length))
+
+        // What a ring is stands clear of the commits.
+        guard graph?.hasUnpushed == true, let key = paragraph.mutableCopy() as? NSMutableParagraphStyle else { return }
+
+        key.paragraphSpacingBefore = 8
+        text.addAttribute(.paragraphStyle, value: key, range: (text.string as NSString).range(of: RowPreparation.unpushedKey, options: .backwards))
     }
 
     private static func applySingleLine(to text: NSMutableAttributedString) {
@@ -189,7 +250,11 @@ nonisolated struct PreparedBlock: Sendable, Hashable {
     static let codeHangColumns = 2
     static let codeHangLimitColumns = 24
 
-    private static func applyHangingIndents(to text: NSMutableAttributedString, style: TranscriptStyle) {
+    private static func applyHangingIndents(
+        to text: NSMutableAttributedString,
+        style  : TranscriptStyle,
+        spacing: CGFloat? = nil
+    ) {
         let font = style.codeFont()
         let column = (" " as NSString).size(withAttributes: [.font: font]).width
         let source = text.string as NSString
@@ -210,7 +275,7 @@ nonisolated struct PreparedBlock: Sendable, Hashable {
                 offset += 1
             }
             let paragraph = NSMutableParagraphStyle()
-            paragraph.lineSpacing = style.codeLineSpacing
+            paragraph.lineSpacing = spacing ?? style.codeLineSpacing
             paragraph.firstLineHeadIndent = 0
             paragraph.headIndent = CGFloat(min(columns, codeHangLimitColumns) + codeHangColumns) * column
             paragraph.tabStops = []
@@ -255,6 +320,22 @@ nonisolated extension PreparedBlock.Kind {
     /// A finished code block: it has a box, and its long lines run past the box's edge instead of wrapping.
     var isCompleteCode: Bool {
         if case .code(_, _, true) = self { true } else { false }
+    }
+
+    /// The tool's step it belongs to.
+    var step: Int? {
+        switch self {
+        case .toolStep(let index), .toolCommand(let index), .toolHeader(let index), .toolOutput(let index), .git(let index), .toolFooter(let index), .toolActions(let index): index
+        default: nil
+        }
+    }
+
+    /// Whether it is a part of the box of what came of a step.
+    var isOutcome: Bool {
+        switch self {
+        case .toolHeader, .toolOutput, .git, .toolFooter, .toolActions: true
+        default: false
+        }
     }
 }
 #endif

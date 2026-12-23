@@ -63,6 +63,8 @@ struct ComposerScrollPill: ViewModifier {
 
     let pill       : TranscriptController.ScrollPill?
     let isSuppressed: Bool
+    /// How far the strips are out of the composer's box, over which the pill stands.
+    let shoulder   : CGFloat
     let onTap      : () -> Void
 
     @Environment(\.accessibilityReduceMotion)
@@ -117,12 +119,19 @@ struct ComposerScrollPill: ViewModifier {
     private var glassGap: CGFloat {
         guard !boxFrame.isEmpty else { return Self.gap }
 
-        return Self.gap + max(boxFrame.minY - composerFrame.minY, 0)
+        return Self.gap + room
+    }
+
+    /// The room of the strips, which the layout gives them before they are there.
+    private var room: CGFloat {
+        boxFrame.isEmpty ? 0 : max(boxFrame.minY - composerFrame.minY, 0)
     }
 
     func body(content: Content) -> some View {
         ZStack(alignment: .top) {
             pillLayer
+                .offset(y: room)
+                .offset(y: -shoulder)
                 .zIndex(0)
 
             content
@@ -362,12 +371,14 @@ extension View {
     func composerScrollPill(
         pill        : TranscriptController.ScrollPill?,
         isSuppressed: Bool = false,
+        shoulder    : CGFloat = 0,
         onTap       : @escaping () -> Void
     ) -> some View {
         modifier(
             ComposerScrollPill(
                 pill        : pill,
                 isSuppressed: isSuppressed,
+                shoulder    : shoulder,
                 onTap       : onTap
             )
         )

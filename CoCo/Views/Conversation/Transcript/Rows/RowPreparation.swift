@@ -189,7 +189,7 @@ nonisolated enum RowPreparation {
         case .toolRun(let steps, let isExpanded, let ending, _):
             return toolLine(steps, isExpanded: isExpanded, ending: ending)
         case .agentInteraction(let interaction):
-            guard interaction.isResolved else { return PreparedText() }
+            guard interaction.isCollapsed else { return PreparedText() }
             var summary = PreparedBlock(kind: .toolSummary)
             summary.append(interaction.headingText, role: .toolCaption)
             // "Denied" says it all; an approval says how far it goes.
@@ -212,84 +212,15 @@ nonisolated enum RowPreparation {
         case .executionFailed(let reason, _):
             var titleBlock = PreparedBlock(kind: .text)
             titleBlock.append(TranscriptWording.failed(by: assistantName), role: .alert)
-            guard !reason.isEmpty else {
-                return PreparedText(blocks: [titleBlock])
-            }
-            var bodyBlock = PreparedBlock(kind: .text)
-            bodyBlock.append(reason, role: .detail)
-            return PreparedText(blocks: [titleBlock, bodyBlock])
-        case .executionInterrupted(let note):
-            return PreparedText(TranscriptWording.stopped(note: note), role: .caption)
+            var blocks = [titleBlock]
+            if !reason.isEmpty { blocks.append(PreparedText(reason, role: .detail).blocks[0]) }
+            if let turn = item.turn { blocks.append(PreparedText(turn.label, role: .toolCaption).blocks[0]) }
+            return PreparedText(blocks: blocks)
+        case .turnEnded(let status):
+            return PreparedText(status.label, role: .toolCaption)
         case .activityNotShown:
             return PreparedText(TranscriptWording.activityNotShown, role: .caption)
         }
-    }
-
-    /// The line itself, then with the line open one block per step and one for each step's box.
-    private static func toolLine(
-        _ steps   : [ToolStep],
-        isExpanded: Bool,
-        ending    : TranscriptItem.TurnEnding?
-    ) -> PreparedText {
-        var blocks: [PreparedBlock] = []
-        if let step = ending == nil ? steps.last : steps.count == 1 ? steps[0] : nil {
-            blocks.append(stepLine(step, kind: .toolSummary, isLive: ending == nil))
-        } else {
-            var summary = PreparedBlock(kind: .toolSummary)
-            summary.append(TranscriptWording.toolSummary(steps, ending: ending), role: .toolTitle)
-            blocks.append(summary)
-        }
-        guard isExpanded else { return PreparedText(blocks: blocks) }
-
-        for (index, step) in steps.enumerated() {
-            // The line above already says all of a single step but what is in its box.
-            if steps.count > 1 || !step.hasBox {
-                blocks.append(stepLine(step, kind: .toolStep(index: index), isLive: step.state == .running))
-            }
-            if step.hasBox {
-                blocks.append(stepBox(step, index: index))
-            }
-        }
-        return PreparedText(blocks: blocks)
-    }
-
-    private static func stepLine(
-        _ step: ToolStep,
-        kind  : PreparedBlock.Kind,
-        isLive: Bool
-    ) -> PreparedBlock {
-        var block = PreparedBlock(kind: kind)
-        // Under the header the icon alone says it is a thought.
-        if step.kind != .thought || kind == .toolSummary {
-            block.append(step.label(isLive: isLive), role: .toolCaption)
-            block.append(step.kind == .thought ? "  " : " ", role: .toolCaption)
-        }
-        if kind != .toolSummary, step.showsCommandInBox {
-            if step.state != .failed { block.append("command", role: .toolCaption) }
-            return block
-        }
-        if step.kind == .thought, kind != .toolSummary {
-            block.append(step.name, role: .toolThought)
-            return block
-        }
-        block.append(step.name, role: step.isCode ? .toolTarget : kind == .toolSummary ? .toolTitle : .toolCaption)
-        if let place = step.place {
-            block.append("  \(place)", role: .toolPlace)
-        }
-        return block
-    }
-
-    private static func stepBox(_ step: ToolStep, index: Int) -> PreparedBlock {
-        var block = PreparedBlock(kind: .toolOutput(index: index))
-        if step.showsCommandInBox {
-            block.append("$ ", role: .toolOutput)
-            block.append(step.target, role: .toolTarget)
-        }
-        if let output = step.shownOutput {
-            if step.showsCommandInBox { block.append("\n", role: .toolOutput) }
-            block.append(output, role: .toolOutput)
-        }
-        return block
     }
 }
 #endif

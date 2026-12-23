@@ -27,19 +27,26 @@ nonisolated struct ACPToolCallUpdate: Sendable, Hashable {
     let kind      : Kind?
     let status    : Status?
     let locations : [String]
+    /// What the tool printed, and how its command ended, when the agent says.
+    let output    : String?
+    let exitCode  : Int?
 
     init(
         toolCallID: String,
         title     : String? = nil,
         kind      : Kind? = nil,
         status    : Status? = nil,
-        locations : [String] = []
+        locations : [String] = [],
+        output    : String? = nil,
+        exitCode  : Int? = nil
     ) {
         self.toolCallID = toolCallID
         self.title      = title
         self.kind       = kind
         self.status     = status
         self.locations  = locations
+        self.output     = output
+        self.exitCode   = exitCode
     }
 
     init?(json: JSONValue) {
@@ -55,7 +62,28 @@ nonisolated struct ACPToolCallUpdate: Sendable, Hashable {
             title     : json["title"]?.stringValue,
             kind      : kind,
             status    : status,
-            locations : paths
+            locations : paths,
+            output    : Self.text(of: json["rawOutput"]) ?? Self.text(of: json["content"]),
+            exitCode  : json["rawOutput"]?["exit_code"]?.intValue ?? json["rawOutput"]?["exitCode"]?.intValue
         )
+    }
+
+    /// The words in a tool's result, which agents write as a string, as a list of blocks or under a name.
+    static func text(of result: JSONValue?) -> String? {
+        let text: String? = switch result {
+        case .string(let text):
+            text
+        case .array(let blocks):
+            blocks.compactMap { block in
+                block["text"]?.stringValue ?? block["content"]?["text"]?.stringValue
+            }
+            .joined(separator: "\n")
+        case .object(let fields):
+            ["formatted_output", "aggregated_output", "output"].lazy.compactMap { Self.text(of: fields[$0]) }.first
+                ?? [fields["stdout"], fields["stderr"]].compactMap { Self.text(of: $0) }.joined(separator: "\n")
+        default:
+            nil
+        }
+        return text.flatMap { $0.isEmpty ? nil : $0 }
     }
 }

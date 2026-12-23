@@ -97,7 +97,10 @@ nonisolated enum PersonTextRendering {
             if inner.count >= 2, inner.first == " ", inner.last == " ", inner.contains(where: { $0 != " " }) {
                 inner = String(inner.dropFirst().dropLast())
             }
+            // Room for the ground code has, as in an answer (`MarkdownRendering`).
+            block.append("\u{202F}", role: .bodyOnAccent)
             block.append(inner, role: .codeOnAccent)
+            block.append("\u{202F}", role: .bodyOnAccent)
             written = end.start + end.length
             run     = close + 1
         }

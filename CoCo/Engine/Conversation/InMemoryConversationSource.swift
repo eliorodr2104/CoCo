@@ -205,4 +205,22 @@ actor InMemoryConversationSource: ConversationWindowSource, ConversationWriting 
         eventsByConversation[conversation] = list
         onMutation?()
     }
+
+    func fork(
+        _ conversation: UUID,
+        through messageID: UUID,
+        into copy: UUID
+    ) -> [AgentInteraction]? {
+        guard let fork = ConversationFork(
+            messages: messagesByConversation[conversation] ?? [],
+            events: eventsByConversation[conversation] ?? [],
+            through: messageID,
+            into: copy
+        ) else { return nil }
+
+        messagesByConversation[copy] = fork.messages
+        eventsByConversation[copy] = fork.events
+        onMutation?()
+        return fork.events.compactMap(\.interaction)
+    }
 }

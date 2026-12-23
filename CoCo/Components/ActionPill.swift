@@ -1,9 +1,36 @@
 #if os(macOS)
 import AppKit
 
-/// The Copy button of the transcript's code and output boxes, which says so once it has copied.
+/// A small button of the transcript: an icon, with words or not. One that copies says so once it has.
 @MainActor
-final class CopyPill: NSButton {
+final class ActionPill: NSButton {
+
+    var symbolName = "doc.on.doc" {
+        didSet { if symbolName != oldValue { restyle() } }
+    }
+
+    var label = "Copy" {
+        didSet { if label != oldValue { restyle() } }
+    }
+
+    var symbolSize: CGFloat = 9.5 {
+        didSet { if symbolSize != oldValue { restyle() } }
+    }
+
+    /// Whether it has a ground at rest, where nothing else says it is a button.
+    var isFilled = false {
+        didSet { if isFilled != oldValue { wash() } }
+    }
+
+    /// A colour of its own, for the one button that matters; nil for the labels' own.
+    var tint: NSColor? {
+        didSet { if tint != oldValue { restyle() } }
+    }
+
+    /// Whether the keyboard has reached it.
+    var isOutlined = false {
+        didSet { if isOutlined != oldValue { wash() } }
+    }
 
     /// Without words it is only the icon, for a small corner.
     var showsTitle = true {
@@ -61,16 +88,16 @@ final class CopyPill: NSButton {
     }
 
     private func restyle() {
-        let tint: NSColor = isCopied ? .systemGreen : isHovered ? .labelColor : .secondaryLabelColor
-        image = NSImage(systemSymbolName: isCopied ? "checkmark" : "doc.on.doc", accessibilityDescription: nil)?
+        let tint: NSColor = isCopied ? .systemGreen : self.tint ?? (isHovered ? .labelColor : .secondaryLabelColor)
+        image = NSImage(systemSymbolName: isCopied ? "checkmark" : symbolName, accessibilityDescription: nil)?
             .withSymbolConfiguration(
-                NSImage.SymbolConfiguration(pointSize: 9.5, weight: isCopied ? .bold : .medium)
+                NSImage.SymbolConfiguration(pointSize: symbolSize, weight: isCopied ? .bold : .medium)
                     .applying(NSImage.SymbolConfiguration(paletteColors: [tint]))
             )
         // The symbol sits low beside the capitals.
         if showsTitle, let image { image.alignmentRect = image.alignmentRect.offsetBy(dx: 0, dy: -0.5) }
         attributedTitle = NSAttributedString(
-            string    : showsTitle ? isCopied ? "\u{2009}Copied" : "\u{2009}Copy" : "",
+            string    : showsTitle ? "\u{2009}" + (isCopied ? "Copied" : label) : "",
             attributes: [
                 .font           : NSFont.systemFont(ofSize: 10.5, weight: .medium),
                 .foregroundColor: tint,
@@ -83,8 +110,17 @@ final class CopyPill: NSButton {
 
     private func wash() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(isHovered ? 0.1 : 0).cgColor
+            layer?.backgroundColor = (tint ?? .labelColor).withAlphaComponent((isHovered ? 0.1 : isFilled ? 0.06 : 0) * (tint == nil ? 1 : 2.2)).cgColor
+            layer?.borderColor     = NSColor.keyboardFocusIndicatorColor.cgColor
+            layer?.borderWidth     = isOutlined ? 2 : 0
         }
+    }
+
+    /// As wide as what it shows, with room at its ends.
+    var naturalWidth: CGFloat {
+        guard showsTitle else { return RowGeometry.footerActionHeight }
+
+        return ((image?.size.width ?? 0) + attributedTitle.size().width + 20).rounded(.up)
     }
 
     override func layout() {

@@ -81,6 +81,8 @@ struct ShellView: View {
             }
             return sidebar.draftProject?.folderURL
         }
+        let git = GitWorkspaceService()
+        conversation.transcript.gitHistory = { try? await git.history(at: $0) }
         conversation.projectIDProvider = { [weak sidebar] id in
             guard let sidebar else { return nil }
 
@@ -96,6 +98,12 @@ struct ShellView: View {
                 id   : id,
                 in   : sidebar.draftProjectID,
                 title: text
+            )
+        }
+        conversation.onForked = { [weak sidebar] origin, copy in
+            sidebar?.fileFork(
+                copy,
+                of: origin
             )
         }
         conversation.onTurnStarted = { [weak sidebar] id in
@@ -422,25 +430,29 @@ struct ShellView: View {
             VStack(spacing: 0) {
                 statusBanners(for: activeProjectID)
 
-                TranscriptHost(
-                    controller      : conversation.transcript,
-                    bottomInset     : conversation.composer.height,
-                    preferences     : effectivePreferences,
-                    editorTypography: editorTypography,
-                    theme           : services.activeTheme
-                )
+                ComposerHeightReader(composer: conversation.composer) { height in
+                    TranscriptHost(
+                        controller      : conversation.transcript,
+                        bottomInset     : height,
+                        preferences     : effectivePreferences,
+                        editorTypography: editorTypography,
+                        theme           : services.activeTheme
+                    )
+                }
             }
 
             ZStack {
                 if isChatEmpty {
-                    NewChatHomeView(
-                        services   : services,
-                        projectName: sidebar.draftProject?.name
-                    )
-                    .padding(
-                        .bottom,
-                        conversation.composer.height + 24
-                    )
+                    ComposerHeightReader(composer: conversation.composer) { height in
+                        NewChatHomeView(
+                            services   : services,
+                            projectName: sidebar.draftProject?.name
+                        )
+                        .padding(
+                            .bottom,
+                            height + 24
+                        )
+                    }
                     .transition(
                         .asymmetric(
                             insertion: .identity,
@@ -482,11 +494,16 @@ struct ShellView: View {
                 },
                 onChooseFolder        : chooseFolderForDraft,
                 flight                : conversation.flight,
+                pieces                : conversation.pieces,
                 scrollPill            : conversation.transcript.scrollPill,
                 onScrollToBottom      : {
                     conversation.transcript.scrollToBottom(animated: true)
                 }
             )
+        }
+        // Over the chat and the composer both, which a piece goes between.
+        .overlay {
+            PieceFlightView(flight: conversation.pieces)
         }
         .id(ObjectIdentifier(conversation))
         .onChange(of: sidebar.projects) { _, updated in

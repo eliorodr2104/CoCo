@@ -22,6 +22,14 @@ nonisolated enum TranscriptColors {
         appearance.isDark ? .systemRed : .systemRed.blended(withFraction: 0.25, of: .black) ?? .systemRed
     }
 
+    /// Lines a change added, dark enough for words on a light theme.
+    static let added = NSColor(name: nil) { appearance in
+        appearance.isDark ? .systemGreen : .systemGreen.blended(withFraction: 0.45, of: .black) ?? .systemGreen
+    }
+
+    /// The ground of a tool line that failed.
+    static var failureSurface: NSColor { alert.withAlphaComponent(0.09) }
+
     static func syntax(_ kind: CodeToken.Kind) -> NSColor {
         let assetName: String = switch kind {
         case .comment: "SyntaxComment"

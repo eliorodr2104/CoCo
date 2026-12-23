@@ -45,6 +45,8 @@ extension TranscriptController {
             add("Copy \(bubbles.count) Messages") { [weak self] in self?.copySelection() }
         } else if row.item.messageID != nil {
             add("Copy Message") { [weak self] in self?.put(row.item.copyText) }
+            add("Ask Again") { [weak self] in self?.perform(.replay, in: id) }
+            add("Fork From Here") { [weak self] in self?.perform(.fork, in: id) }
         }
         if RowGeometry.shape(of: row.item.kind) == .bubble, row.item.messageID != nil {
             add("Select Message") { [weak self] in self?.click(id, modifiers: []) }
@@ -52,6 +54,7 @@ extension TranscriptController {
         let actions = RowAction.actions(in: row.text)
         if let block, actions.contains(.copyBlock(index: block)) {
             add(row.text.blocks[block].isCompleteCode ? "Copy Code" : "Copy Output") { [weak self] in self?.perform(.copyBlock(index: block), in: id) }
+            add("Add to Message") { [weak self] in self?.perform(.addPiece(block: block), in: id) }
         }
         let link = actions.first { action in
             guard case .openLink(_, let linkBlock, let range) = action, linkBlock == block, let offset
@@ -91,20 +94,6 @@ extension TranscriptController {
         }
     }
 
-    /// Copies the full source text of the row `id`.
-    func copyMessage(_ id: TranscriptItem.ID) {
-        guard let row = rows.first(where: { $0.item.id == id }) else { return }
-
-        put(row.item.copyText)
-    }
-
-    /// Replies to the row `id`, as VoiceOver's Reply asks.
-    func reply(to id: TranscriptItem.ID) {
-        guard let index = rows.firstIndex(where: { $0.item.id == id }) else { return }
-
-        reply(toRow: index)
-    }
-
     /// Command R: replies to the focused message.
     func replyToFocused() {
         guard let index = focusedIndex else { return }
@@ -127,7 +116,7 @@ extension TranscriptController {
         (sender.representedObject as? MenuAction)?.run()
     }
 
-    private func put(_ text: String) {
+    func put(_ text: String) {
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
     }

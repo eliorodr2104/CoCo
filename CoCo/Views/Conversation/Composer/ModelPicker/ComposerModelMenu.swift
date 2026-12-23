@@ -14,8 +14,9 @@ struct ComposerModelMenu: View {
     @Binding
     var isBrowsing: Bool
 
-    @Binding
-    var anchorFrame: CGRect
+    /// Told where the button is, in global space. Not a binding, which the composer would be made again for each
+    /// time the button moves.
+    let onPlace: (CGRect) -> Void
 
     @State
     private var isHovered: Bool = false
@@ -98,7 +99,7 @@ struct ComposerModelMenu: View {
         .onGeometryChange(for: CGRect.self) { proxy in
             proxy.frame(in: .global)
         } action: { frame in
-            anchorFrame = frame
+            onPlace(frame)
         }
         .contextMenu {
             if !efforts.isEmpty {

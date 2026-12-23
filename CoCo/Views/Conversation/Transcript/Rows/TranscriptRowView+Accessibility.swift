@@ -39,11 +39,7 @@ extension TranscriptRowView {
                 return true
             }
         }
-        let reply   = NSAccessibilityCustomAction(name: "Reply") { [weak self] in
-            self?.onReply?()
-            return true
-        }
-        setAccessibilityCustomActions(row.item.isQuotable ? [reply] + actions : actions)
+        setAccessibilityCustomActions(actions)
     }
 
     private func blockElements(_ row: PreparedRow) -> [NSAccessibilityElement] {
@@ -52,7 +48,7 @@ extension TranscriptRowView {
             element.setAccessibilityParent(self)
             element.setAccessibilityFrameInParentSpace(frame)
             switch block.kind {
-            case .rule:
+            case .rule, .toolActions:
                 return nil
             case .heading:
                 // macOS 15 has no heading role; the heading is read as text there.
@@ -70,7 +66,7 @@ extension TranscriptRowView {
                 element.setAccessibilityRole(.staticText)
                 element.setAccessibilityRoleDescription("table")
                 element.setAccessibilityValue(PreparedText.plain(block.string).replacingOccurrences(of: "\n", with: ", "))
-            case .text, .quote, .toolSummary, .toolStep, .toolOutput:
+            case .text, .quote, .toolSummary, .toolStep, .toolCommand, .toolHeader, .toolOutput, .git, .toolFooter:
                 element.setAccessibilityRole(.staticText)
                 element.setAccessibilityValue(PreparedText.plain(block.string))
             case .attachments(let shelf):

@@ -10,16 +10,13 @@ import AppKit
 @MainActor
 final class TranscriptLayout: NSCollectionViewLayout {
 
-    /// The room between rows of a group and between groups, and above the first row and below the
-    /// last, the column's.
-    static let groupSpacing   : CGFloat = 6
-    static let ordinarySpacing: CGFloat = 10
-    static let verticalInset  : CGFloat = 22
+    /// The room above the first row and below the last.
+    static let verticalInset: CGFloat = 22
 
     /// One entry per row, in row order. Set together, then invalidate.
-    /// `continuesGroup` is whether a row sits close under the one above.
-    var heights       : [CGFloat] = []
-    var continuesGroup: [Bool]    = []
+    /// `spacings` is the room above each row (`RowSpacing`); the first one's is not used.
+    var heights : [CGFloat] = []
+    var spacings: [CGFloat] = []
 
     /// Room above the first row and below the last that a floating header
     /// and composer cover, in points.
@@ -39,10 +36,7 @@ final class TranscriptLayout: NSCollectionViewLayout {
         var placed: [CGRect] = []
         placed.reserveCapacity(heights.count)
         for (index, height) in heights.enumerated() {
-            if index > 0 {
-                y += continuesGroup.indices.contains(index) && continuesGroup[index]
-                    ? Self.groupSpacing : Self.ordinarySpacing
-            }
+            if index > 0, spacings.indices.contains(index) { y += spacings[index] }
             placed.append(CGRect(x: 0, y: y, width: width, height: height))
             y += height
         }

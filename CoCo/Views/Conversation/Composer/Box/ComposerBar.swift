@@ -36,6 +36,7 @@ struct ComposerBar: View {
     private var attachHandler  : (([AttachmentSource]) -> Void)?
     private var attachedCount  : Int = 0
     private var hasNotes       : Bool = false
+    private var pieces         : Binding<[MessageQuote]> = .constant([])
     private var steerAction    : (() -> Void)?
     private var focusAction    : ((Bool) -> Void)?
 
@@ -99,6 +100,7 @@ struct ComposerBar: View {
     private var field: ComposerField {
         ComposerField(
             text        : $draft,
+            pieces      : pieces,
             placeholder : placeholder,
             onSubmit    : canSend || canQueue ? onSend : nil,
             returnSends : returnSends,
@@ -162,6 +164,13 @@ struct ComposerBar: View {
         var copy           = self
         copy.attachHandler = handler
         copy.attachedCount = handler == nil ? 0 : count
+        return copy
+    }
+
+    /// The pieces of the chat that stand among the draft's words.
+    func pieces(_ pieces: Binding<[MessageQuote]>) -> ComposerBar {
+        var copy    = self
+        copy.pieces = pieces
         return copy
     }
 

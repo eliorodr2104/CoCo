@@ -13,12 +13,40 @@ final class ComposerViewModel {
     let recipient: String
     let defaultModelSelection: ModelSelection
 
-    var draft                : String = ""
-    /// What the next message quotes, in the order it was quoted.
-    var draftQuotes          : [MessageQuote] = []
-    var attachments          : [MessageAttachment] = [] {
-        didSet { onAttachmentsChanged?() }
+    var draft                : String = "" {
+        didSet { settleOffer() }
     }
+    /// What the next message quotes, in the order it was quoted.
+    var draftQuotes          : [MessageQuote] = [] {
+        didSet {
+            guard draftQuotes != oldValue else { return }
+
+            settleOffer()
+            onQuotesChanged?(draftQuotes)
+        }
+    }
+    /// Called with what the draft quotes whenever that changes, so the chat does not offer it twice.
+    @ObservationIgnored
+    var onQuotesChanged      : (([MessageQuote]) -> Void)?
+    /// Puts a piece where the person is writing, or at a point of the field, when there is a field.
+    @ObservationIgnored
+    var insertPiece          : ((MessageQuote, CGPoint?) -> Bool)?
+    /// The pieces of the chat among the draft's words, one for each of its marks (`PromptPieces`).
+    var pieces               : [MessageQuote] {
+        get { draftQuotes.filter(\.isBlock) }
+        set { draftQuotes = draftQuotes.filter { !$0.isBlock } + newValue }
+    }
+    var attachments          : [MessageAttachment] = [] {
+        didSet {
+            settleOffer()
+            onAttachmentsChanged?()
+        }
+    }
+    /// What the last turn left broken, proposed for the next message until something else is written.
+    private(set) var offeredFailure: MessageQuote?
+    /// The ones that were turned down, or taken once: nothing is proposed twice.
+    @ObservationIgnored
+    private var settledFailures: [MessageQuote] = []
     var attachmentNotice     : String?
     #if os(macOS)
     let previews = AttachmentPreviews()
@@ -169,6 +197,8 @@ final class ComposerViewModel {
 
     /// Restores a thread's saved draft and pending queues, resetting live model state and page indices.
     func applyDraft(_ saved: ThreadDraft) {
+        // It is about the chat that is left, which proposes it again when it is back.
+        offeredFailure     = nil
         draft              = saved.text
         draftQuotes        = saved.quotes
         attachments        = saved.attachments
@@ -361,9 +391,9 @@ final class ComposerViewModel {
         guard hasContent else { return nil }
 
         let taken = QueuedDraft(
-            text          : draft.trimmingCharacters(in: .whitespacesAndNewlines),
+            text          : PromptPieces.written(draft, with: pieces).trimmingCharacters(in: .whitespacesAndNewlines),
             attachments   : attachments,
-            quotes        : draftQuotes,
+            quotes        : draftQuotes.filter { !$0.isBlock },
             modelSelection: modelSelection
         )
         draft              = ""
@@ -387,6 +417,12 @@ final class ComposerViewModel {
         queue.append(queued)
         onDraftChanged?()
         return queued
+    }
+
+    /// Puts a message that was not written here at the end of the queue.
+    func enqueue(_ message: QueuedDraft) {
+        queue.append(message)
+        onDraftChanged?()
     }
 
     /// Removes and returns the oldest queued draft for automatic dispatch after a turn ends.
@@ -480,10 +516,62 @@ final class ComposerViewModel {
 
     /// Quotes a message, unless the draft already quotes the same words of it, and goes back to the field.
     func beginReply(to quote: MessageQuote) {
-        if !draftQuotes.contains(where: { $0.messageID == quote.messageID && $0.text == quote.text }) {
+        if !draftQuotes.contains(where: quote.isSame) {
             saveQuote(quote)
         }
         requestFocus()
+    }
+
+    /// Puts a piece of the chat in the draft: a failure among its quotes, anything else among its words, at
+    /// `point` or where the person is writing. False when it is there already: nothing is there twice.
+    func take(_ piece: MessageQuote, at point: CGPoint? = nil) -> Bool {
+        guard !draftQuotes.contains(where: piece.isSame) else { return false }
+
+        if !piece.isBlock {
+            saveQuote(piece)
+        } else if insertPiece?(piece, point) != true {
+            draftQuotes.append(piece)
+            draft.append(PromptPieces.mark)
+        }
+        requestFocus()
+        onDraftChanged?()
+        return true
+    }
+
+    /// Proposes `failure`, or takes back what was proposed when there is none.
+    func offer(_ failure: MessageQuote?) {
+        guard let failure, !settledFailures.contains(where: failure.isSame) else {
+            if offeredFailure != nil { offeredFailure = nil }
+            return
+        }
+        // The same one keeps its row.
+        guard offeredFailure?.isSame(as: failure) != true else { return }
+
+        offeredFailure = failure
+        settleOffer()
+    }
+
+    /// Puts the failure proposed in the draft, where its row stays.
+    func takeOffer() {
+        guard let failure = offeredFailure else { return }
+
+        declineOffer()
+        _ = take(failure)
+    }
+
+    func declineOffer() {
+        guard let failure = offeredFailure else { return }
+
+        settledFailures.append(failure)
+        offeredFailure = nil
+    }
+
+    /// The person is already at something else.
+    private func settleOffer() {
+        guard offeredFailure != nil, !(draft.isEmpty && draftQuotes.isEmpty && attachments.isEmpty && outgoing.isEmpty)
+        else { return }
+
+        declineOffer()
     }
 
     /// Adds `quote` to the draft, or puts it in the place of the one it is a new version of.

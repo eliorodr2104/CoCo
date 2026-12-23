@@ -12,6 +12,8 @@ extension ComposerBox {
         var attachments: AnyView?
         /// The browser open out of the box's top edge.
         var panel      : ComposerPanel?
+        /// How far the strips on the box are out of it.
+        var rise       : CGFloat = 0
         var rim        = ComposerRim()
         /// Attached files are being read, and are not in `attachments` yet.
         var isTakingIn = false

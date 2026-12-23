@@ -4,6 +4,8 @@ import Foundation
 nonisolated enum ACPSessionUpdate: Sendable, Hashable {
 
     case agentMessageChunk(sessionID: String, text: String)
+    /// The message under way is whole: what the agent says next is another one.
+    case agentMessageEnded(sessionID: String)
     case agentThoughtChunk(sessionID: String, text: String)
     case toolCall(sessionID: String, update: ACPToolCallUpdate)
     case toolCallUpdate(sessionID: String, update: ACPToolCallUpdate)

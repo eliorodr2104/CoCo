@@ -11,14 +11,17 @@ nonisolated enum AgentInteractionAction: Sendable, Equatable {
 
 /// Tailless agent-side bubble for permission requests and multiple-choice questions.
 ///
-/// While pending, users answer or approve directly inside the transcript. Once resolved it folds into a
-/// tool-style row, which opens it again in a compiled read-only state.
+/// While pending, users answer or approve directly inside the transcript. Once resolved it stays, lit once in
+/// green or red and read-only, until the person folds it into a tool-style row, which opens it again.
 struct AgentInteractionBubbleView: View {
 
     let interaction   : AgentInteraction
     let style         : TranscriptStyle
     let onAction      : (AgentInteractionAction) -> Void
     var onHeightChange: ((CGFloat) -> Void)?
+    /// Told where the words that can be taken into the message are, and asked to put some there.
+    var onPlacePart   : (InteractionPart) -> Void = { _ in }
+    var onAddPart     : (InteractionPart) -> Void = { _ in }
 
     private static let padding: CGFloat = 14
     /// Boxes and choices nest in the card's corners, as a tool card's boxes do.
@@ -44,6 +47,10 @@ struct AgentInteractionBubbleView: View {
 
     @State
     private var lastReportedHeight: CGFloat = 0
+
+    /// Counts the answers given here, each of which sets off the light.
+    @State
+    private var answers = 0
 
     @FocusState
     private var isOtherFocused: Bool
@@ -109,6 +116,18 @@ struct AgentInteractionBubbleView: View {
             }
         }
         .background(Color(style.theme.surfaceColorName), in: CoCoRadii.shape(CoCoRadii.card))
+        .overlay {
+            // What the light leaves behind. Only its strength is animated: its shape has to stay on the card's
+            // edge as the answer changes the card's height.
+            CoCoRadii.shape(CoCoRadii.card)
+                .strokeBorder(headerIconColor, lineWidth: 1)
+                .animation(.easeOut(duration: 0.5)) { $0.opacity(outcomeStrength) }
+                .allowsHitTesting(false)
+        }
+        .coordinateSpace(.named(InteractionPart.space))
+        .background {
+            NeonEdge(color: headerIconColor, radius: CoCoRadii.card, trigger: answers)
+        }
         .onGeometryChange(for: CGFloat.self) { proxy in
             proxy.size.height
         } action: { newHeight in
@@ -118,10 +137,10 @@ struct AgentInteractionBubbleView: View {
             lastReportedHeight = rounded
             onHeightChange?(rounded)
         }
-        .onChange(of: interaction.id) {
-            selectedOptionIDs  = []
-            otherText          = ""
-            lastReportedHeight = 0
+        .onChange(of: interaction.resolution) { old, new in
+            guard old == nil, let new, new != .cancelled else { return }
+
+            answers += 1
         }
     }
 
@@ -143,6 +162,30 @@ struct AgentInteractionBubbleView: View {
             }
 
             Spacer(minLength: 0)
+
+            if interaction.isResolved {
+                Button("Fold", systemImage: "chevron.up") {
+                    onAction(.toggleCollapse(interactionID: interaction.id))
+                }
+                .labelStyle(.iconOnly)
+                .font(.system(size: 10, weight: .semibold))
+                .buttonStyle(.plain)
+                .foregroundStyle(quiet)
+                .frame(width: 24, height: 20)
+                .contentShape(Rectangle())
+                .pointerStyle(.link)
+                .help("Fold into one line.")
+            }
+        }
+        // The button that folds it comes with the answer, and the card keeps its height.
+        .frame(height: 20)
+    }
+
+    /// How much of its colour the card keeps on its edge once answered.
+    private var outcomeStrength: Double {
+        switch interaction.resolution {
+        case .approved, .answered, .denied: 0.45
+        case .cancelled, nil:               0
         }
     }
 
@@ -157,7 +200,6 @@ struct AgentInteractionBubbleView: View {
                         Font(style.codeFont(ofSize: 12) as CTFont)
                     )
                     .foregroundStyle(interaction.isResolved ? .secondary : .primary)
-                    .textSelection(.enabled)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
                     .frame(
@@ -168,6 +210,7 @@ struct AgentInteractionBubbleView: View {
                         Color(style.theme.groundColorName),
                         in: CoCoRadii.shape(Self.innerRadius)
                     )
+                    .interactionPart(part("prompt", interaction.promptText, kind: .command), onPlace: onPlacePart, onAdd: onAddPart)
             } else {
                 Text(interaction.promptText)
                     .font(
@@ -181,6 +224,8 @@ struct AgentInteractionBubbleView: View {
                         horizontal: false,
                         vertical  : true
                     )
+                    .contentShape(Rectangle())
+                    .interactionPart(part("prompt", interaction.promptText), onPlace: onPlacePart, onAdd: onAddPart)
             }
 
             if let detail = interaction.detailText, !detail.isEmpty {
@@ -191,68 +236,82 @@ struct AgentInteractionBubbleView: View {
                         horizontal: false,
                         vertical  : true
                     )
+                    .contentShape(Rectangle())
+                    .interactionPart(part("detail", detail), onPlace: onPlacePart, onAdd: onAddPart)
             }
         }
     }
 
-    @ViewBuilder
+    private func part(
+        _ id  : String,
+        _ text: String,
+        kind  : MessageQuote.Kind = .excerpt
+    ) -> InteractionPart {
+        InteractionPart(id: id, text: text, kind: kind, radius: Self.innerRadius)
+    }
+
+    /// What is pressed to answer, and, in the same room, what was answered: a card that changed height by a few
+    /// points under the pointer would look like a fault.
+    private func answerBar(outcome: String?, @ViewBuilder buttons: () -> some View) -> some View {
+        HStack(spacing: 8) {
+            Spacer(minLength: 0)
+            buttons()
+        }
+        .buttonBorderShape(.capsule)
+        .controlSize(.small)
+        .opacity(outcome == nil ? 1 : 0)
+        .disabled(outcome != nil)
+        .accessibilityHidden(outcome != nil)
+        .overlay(alignment: .trailing) {
+            if let outcome { compiledOutcomePill(outcome) }
+        }
+        .padding(.top, 2)
+    }
+
     private func permissionSection(options: [ACPPermissionOption]) -> some View {
-        if let outcome = interaction.outcomeSummary {
-            compiledOutcomePill(outcome)
-        } else {
-            HStack(spacing: 8) {
-                Spacer(minLength: 0)
-
-                Button("Cancel") {
-                    onAction(
-                        .choosePermission(
-                            interactionID: interaction.id,
-                            optionID     : nil
-                        )
+        answerBar(outcome: interaction.outcomeSummary) {
+            Button("Cancel") {
+                onAction(
+                    .choosePermission(
+                        interactionID: interaction.id,
+                        optionID     : nil
                     )
-                }
-                .buttonStyle(.bordered)
-                .tint(.primary)
-                .buttonBorderShape(.capsule)
-                .controlSize(.small)
+                )
+            }
+            .buttonStyle(.bordered)
+            .tint(.primary)
 
-                // What refuses first and what allows last, with the least of it filled, where a dialog has its
-                // main button.
-                let main = options.first(where: \.allows)
-                ForEach(options.filter { !$0.allows } + options.filter { $0.allows && $0 != main } + [main].compactMap(\.self)) { option in
-                    if option == main {
-                        Button {
-                            onAction(
-                                .choosePermission(
-                                    interactionID: interaction.id,
-                                    optionID     : option.optionID
-                                )
+            // What refuses first and what allows last, with the least of it filled, where a dialog has its
+            // main button.
+            let main = options.first(where: \.allows)
+            ForEach(options.filter { !$0.allows } + options.filter { $0.allows && $0 != main } + [main].compactMap(\.self)) { option in
+                if option == main {
+                    Button {
+                        onAction(
+                            .choosePermission(
+                                interactionID: interaction.id,
+                                optionID     : option.optionID
                             )
-                        } label: {
-                            Text(option.name)
-                                .foregroundStyle(prominentLabel)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(accent)
-                        .buttonBorderShape(.capsule)
-                        .controlSize(.small)
-                    } else {
-                        Button(option.name) {
-                            onAction(
-                                .choosePermission(
-                                    interactionID: interaction.id,
-                                    optionID     : option.optionID
-                                )
-                            )
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(.primary)
-                        .buttonBorderShape(.capsule)
-                        .controlSize(.small)
+                        )
+                    } label: {
+                        Text(option.name)
+                            .foregroundStyle(prominentLabel)
                     }
+                    .buttonStyle(.borderedProminent)
+                    .tint(accent)
+                } else {
+                    Button(option.name) {
+                        onAction(
+                            .choosePermission(
+                                interactionID: interaction.id,
+                                optionID     : option.optionID
+                            )
+                        )
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.primary)
                 }
             }
-            .padding(.top, 2)
         }
     }
 
@@ -299,57 +358,46 @@ struct AgentInteractionBubbleView: View {
                         allowsMultiple: allowsMultiple
                     )
                 }
+                .interactionPart(
+                    part("option.\(option.id)", [option.label, option.detail].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " — ")),
+                    onPlace: onPlacePart,
+                    onAdd  : onAddPart
+                )
             }
 
             if allowsOther {
-                if interaction.isResolved {
-                    if let resolvedOther {
-                        compiledOutcomePill("Other: \(resolvedOther)")
-                    }
-                } else {
-                    otherAnswerField(allowsMultiple: allowsMultiple)
-                }
+                otherAnswerField(allowsMultiple: allowsMultiple, answer: resolvedOther)
             }
         }
 
-        if interaction.isPending {
-            let canSubmit = !selectedOptionIDs.isEmpty || !trimmedOther.isEmpty
-            HStack(spacing: 8) {
-                Spacer(minLength: 0)
-
-                Button("Skip") {
-                    onAction(.cancel(interactionID: interaction.id))
-                }
-                .buttonStyle(.bordered)
-                .tint(.primary)
-                .buttonBorderShape(.capsule)
-                .controlSize(.small)
-
-                Button {
-                    submitQuestionIfValid(allowsMultiple: allowsMultiple)
-                } label: {
-                    Text("Submit")
-                        .foregroundStyle(prominentLabel)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(accent)
-                .buttonBorderShape(.capsule)
-                .controlSize(.small)
-                .disabled(!canSubmit)
+        answerBar(outcome: interaction.isPending ? nil : interaction.resolution == .cancelled ? "Skipped" : "Submitted") {
+            Button("Skip") {
+                onAction(.cancel(interactionID: interaction.id))
             }
-            .padding(.top, 2)
-        } else if case .cancelled = interaction.resolution {
-            compiledOutcomePill("Skipped")
+            .buttonStyle(.bordered)
+            .tint(.primary)
+
+            Button {
+                submitQuestionIfValid(allowsMultiple: allowsMultiple)
+            } label: {
+                Text("Submit")
+                    .foregroundStyle(prominentLabel)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(accent)
+            .disabled(selectedOptionIDs.isEmpty && trimmedOther.isEmpty)
         }
     }
 
-    private func otherAnswerField(allowsMultiple: Bool) -> some View {
+    /// Stays where it is once answered, with what was written, or faint if nothing was.
+    private func otherAnswerField(allowsMultiple: Bool, answer: String?) -> some View {
         // A capsule while it is one line high, which opens downwards as more is written.
         let shape = CoCoRadii.shape(Self.fieldHeight / 2)
 
         return TextField(
             "Other answer…",
-            text: $otherText,
+            // What was written here keeps its lines; what comes from a saved chat was not written here.
+            text: interaction.isResolved && otherText.isEmpty ? .constant(answer ?? "") : $otherText,
             axis: .vertical
         )
         .textFieldStyle(.plain)
@@ -364,7 +412,7 @@ struct AgentInteractionBubbleView: View {
             alignment: .leading
         )
         .background(
-            Color.primary.opacity(isOtherFocused ? 0.07 : 0.05),
+            answer == nil ? Color.primary.opacity(interaction.isResolved ? 0.02 : isOtherFocused ? 0.07 : 0.05) : headerIconColor.opacity(0.18),
             in: shape
         )
         .overlay {
@@ -372,6 +420,14 @@ struct AgentInteractionBubbleView: View {
         }
         .onSubmit {
             submitQuestionIfValid(allowsMultiple: allowsMultiple)
+        }
+        .disabled(interaction.isResolved)
+        .overlay {
+            if let answer {
+                Color.clear
+                    .contentShape(shape)
+                    .interactionPart(part("other", answer), onPlace: onPlacePart, onAdd: onAddPart)
+            }
         }
     }
 
@@ -389,12 +445,12 @@ struct AgentInteractionBubbleView: View {
                     )
                 )
                 .foregroundStyle(.secondary)
-                .lineLimit(2)
+                .lineLimit(1)
         }
         .padding(.horizontal, 9)
-        .padding(.vertical, 5)
+        .padding(.vertical, 3)
         .background(
-            Color.primary.opacity(0.045),
+            headerIconColor.opacity(interaction.resolution == .cancelled ? 0.06 : 0.14),
             in: Capsule()
         )
     }

@@ -34,7 +34,8 @@ nonisolated struct TranscriptItem: Sendable, Hashable, Identifiable {
         case daySeparator(label: String)
         case contextSeparator(ContextChange)
         case executionFailed(reason: String, suggestions: [TerminalCommandSuggestion] = [])
-        case executionInterrupted(note: String)
+        /// The end of a turn whose last word was no message, which would say it itself (`turn`).
+        case turnEnded(TurnStatus)
         case activityNotShown
     }
 
@@ -46,10 +47,21 @@ nonisolated struct TranscriptItem: Sendable, Hashable, Identifiable {
     var endsGroup = false
     var quotes: [MessageQuote] = []
     var attachments: [MessageAttachment] = []
+    /// How the turn ended, on the last thing it said.
+    var turn: TurnStatus?
+
+    /// How a turn ended here, when one did.
+    var ending: TurnEnding? {
+        switch kind {
+        case .turnEnded(let status): status.ending
+        case .executionFailed:       .failed
+        default:                     turn?.ending
+        }
+    }
 
     var isSeparator: Bool {
         switch kind {
-        case .daySeparator, .contextSeparator, .executionInterrupted: true
+        case .daySeparator, .contextSeparator: true
         default: false
         }
     }
@@ -57,17 +69,18 @@ nonisolated struct TranscriptItem: Sendable, Hashable, Identifiable {
     var disclosure: Bool? {
         switch kind {
         case .toolRun(_, let isExpanded, _, _): isExpanded
-        case .agentInteraction(let interaction) where interaction.isResolved: !interaction.isCollapsed
+        // Open, it is a card with a button of its own to fold it.
+        case .agentInteraction(let interaction) where interaction.isCollapsed: false
         default: nil
         }
     }
 
-    /// A tool line of a turn still going.
     /// Whether it is a question or a permission the agent waits on.
     var isPendingRequest: Bool {
         if case .agentInteraction(let interaction) = kind { interaction.isPending } else { false }
     }
 
+    /// A tool line of a turn still going.
     var isRunningTools: Bool {
         if case .toolRun(_, _, nil, _) = kind { true } else { false }
     }
@@ -95,10 +108,10 @@ nonisolated struct TranscriptItem: Sendable, Hashable, Identifiable {
             TranscriptWording.context(change, at: date)
         case .executionFailed(let reason, _):
             reason
-        case .executionInterrupted(let note):
-            note
         case .activityNotShown:
             TranscriptWording.activityNotShown
+        case .turnEnded(let status):
+            status.label
         case .thinking:
             ""
         }
@@ -113,7 +126,8 @@ nonisolated struct TranscriptItem: Sendable, Hashable, Identifiable {
             continuesGroup: continuesGroup ?? self.continuesGroup,
             endsGroup: endsGroup,
             quotes: quotes,
-            attachments: attachments
+            attachments: attachments,
+            turn: turn
         )
     }
 }

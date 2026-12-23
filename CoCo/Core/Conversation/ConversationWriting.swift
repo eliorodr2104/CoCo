@@ -47,6 +47,14 @@ nonisolated protocol ConversationWriting: Sendable {
         _ interaction  : AgentInteraction,
         in conversation: UUID
     ) async
+
+    /// Copies `conversation` up to one of its messages into the empty `copy`, leaving it as it is. Returns the
+    /// cards that were copied, or nil when the message is not there.
+    func fork(
+        _ conversation   : UUID,
+        through messageID: UUID,
+        into copy        : UUID
+    ) async -> [AgentInteraction]?
 }
 
 extension ConversationWriting {

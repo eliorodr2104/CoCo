@@ -168,6 +168,7 @@ final class SidebarViewModel {
         id       : UUID = UUID(),
         in projectID: UUID?,
         title    : String,
+        status   : SidebarThreadStatus = .working,
         now      : Date = Date()
     ) -> SidebarThread {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -183,7 +184,7 @@ final class SidebarViewModel {
             id           : id,
             title        : displayTitle,
             lastMessageAt: now,
-            status       : .working
+            status       : status
         )
 
         let targetID = projectID ?? draftProjectID ?? projects.first?.id
@@ -201,6 +202,21 @@ final class SidebarViewModel {
         selectedThreadID = thread.id
         onStateChanged?()
         return thread
+    }
+
+    /// Files `copy`, a chat forked from `origin`, in the same project and selects it.
+    func fileFork(
+        _ copy  : UUID,
+        of origin: UUID
+    ) {
+        let owner = projects.first { $0.threads.contains { $0.id == origin } }
+        let title = owner?.threads.first { $0.id == origin }?.title ?? "New chat"
+        createThread(
+            id    : copy,
+            in    : owner?.id,
+            title : title.hasPrefix("Fork of ") ? title : "Fork of \(title)",
+            status: .idle
+        )
     }
 
     func updateStatus(

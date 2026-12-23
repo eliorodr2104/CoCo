@@ -6,8 +6,10 @@ import SwiftUI
 struct QuoteCardView: View {
 
     let model: QuoteCardModel
-    /// The rows above the composer's field, in global space.
-    let shelf: CGRect
+    /// The rows above the composer's field, in global space. Read only with a card open: they move with every frame
+    /// of a strip that rises.
+    @Binding
+    var shelf: CGRect
 
     /// This view's corner in global space, which everything about the card is in.
     @State

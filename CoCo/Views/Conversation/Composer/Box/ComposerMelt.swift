@@ -12,6 +12,8 @@ struct ComposerMelt: View, Animatable {
         let message: OutgoingMessage?
         let from   : CGFloat
         let to     : CGFloat
+        /// From the body's leading edge; nil for over the first words of the row.
+        var x      : CGFloat?
     }
 
     /// From the body's leading edge, over the first words of the row.
@@ -33,7 +35,7 @@ struct ComposerMelt: View, Animatable {
 
         ComposerDropLight(
             shape: shape,
-            x    : Self.x,
+            x    : path.x ?? Self.x,
             rise : path.to,
             glow : 0,
             ring : 95 * left,

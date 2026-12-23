@@ -2,7 +2,7 @@
 import AppKit
 
 /// Paddings and columns of a tool line. The line and its steps share them: the icon, on the edge of the text
-/// above and below, the words, and right after the words the chevron, the mark and the time.
+/// above and below, the words with the chevron right after them, and the time at the column's end.
 nonisolated enum ToolLineMetrics {
 
     static let icon   : CGFloat = 16
@@ -14,19 +14,29 @@ nonisolated enum ToolLineMetrics {
     static let columnGap: CGFloat = 6
     static let timeWidth: CGFloat = 52
     /// What the words leave free after them.
-    static let trailingInset = 3 * columnGap + 2 * mark + timeWidth
+    static let trailingInset = 2 * columnGap + mark + timeWidth
 
-    static let headerVertical: CGFloat = 5
-    static let stepVertical  : CGFloat = 5
+    static let headerVertical: CGFloat = 6
+    static let stepVertical  : CGFloat = 6
     /// Between the line and its first step, and below the last one.
-    static let stepsInset    : CGFloat = 2
+    static let stepsInset    : CGFloat = 5
+    /// Between a step's words and its boxes, between the two, and from there to the next step.
+    static let boxGap        : CGFloat = 5
+    static let boxesGap      : CGFloat = 8
+    static let stepGap       : CGFloat = 12
 
-    /// What a step printed hangs under its words, beside the thread, with no box around it.
-    static let outputMargin = NSEdgeInsets(top: 2, left: textInset, bottom: 8, right: 0)
-    /// The Copy button at its end.
-    static let copySide: CGFloat = 22
+    /// The boxes under a step's words, beside the thread.
+    static let boxPadding: CGFloat = 13
+    static let boxRadius = CoCoRadii.control
+    /// The Copy button at a box's end, and the room words leave it.
+    static let copySide    : CGFloat = 22
+    static let controlsRoom: CGFloat = copySide + 10
     /// How far around the words the hover and the focus reach.
-    static let outset: CGFloat = 6
+    static let outset: CGFloat = 8
+    /// The bar beside a line that failed.
+    static let failureBar: CGFloat = 2.5
+    /// The band of a failure's box with what can be done about it.
+    static let actionsHeight: CGFloat = 38
 
     static func icon(in line: CGRect) -> CGRect {
         CGRect(x: line.minX, y: line.midY - icon / 2, width: icon, height: icon)
@@ -36,21 +46,9 @@ nonisolated enum ToolLineMetrics {
         CGRect(x: header.maxX - trailingInset + columnGap, y: header.midY - mark / 2, width: mark, height: mark)
     }
 
-    /// The mark comes after the chevron, or in its place in a line that does not open.
-    static func stateMark(
-        in line: CGRect,
-        opens  : Bool
-    ) -> CGRect {
-        chevron(in: line).offsetBy(dx: opens ? mark + columnGap : 0, dy: 0)
-    }
-
-    static func output(in frame: CGRect) -> CGRect {
-        CGRect(
-            x     : frame.minX + outputMargin.left,
-            y     : frame.minY + outputMargin.top,
-            width : frame.width - outputMargin.left - outputMargin.right,
-            height: frame.height - outputMargin.top - outputMargin.bottom
-        )
+    /// The box in a block's frame, which has the room beside the thread too.
+    static func box(in frame: CGRect) -> CGRect {
+        CGRect(x: frame.minX + textInset, y: frame.minY, width: frame.width - textInset, height: frame.height)
     }
 }
 #endif

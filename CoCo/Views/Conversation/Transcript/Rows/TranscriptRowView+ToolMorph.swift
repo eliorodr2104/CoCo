@@ -15,6 +15,7 @@ extension TranscriptRowView {
         addSubview(morph)
         lineMorph                 = morph
         shimmerSummary?.isHidden  = true
+        pulsingIcon?.isHidden     = true
         chevron?.alphaValue       = 0
         needsDisplay              = true
         morph.play(from: before, to: after, duration: 0.5) { [weak self, weak morph] in
@@ -32,7 +33,10 @@ extension TranscriptRowView {
         self.lineMorph      = nil
         chevron?.alphaValue = 1
         needsDisplay        = true
-        if let row { showShimmers(row) }
+        if let row {
+            showShimmers(row)
+            showPulse(row)
+        }
     }
 
     /// Whether the line is about to say something else on screen, and so has words to turn from.

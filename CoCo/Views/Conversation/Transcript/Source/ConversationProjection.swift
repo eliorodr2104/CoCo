@@ -52,27 +52,18 @@ nonisolated enum ConversationProjection {
         var currentSteps: [ToolStep] = []
         var currentToolID: TranscriptItem.ID?
         var currentToolDate: Date?
-        var currentToolLastDate: Date?
         var currentToolAuthor: UUID?
 
-        func flushToolRun(ending: TranscriptItem.TurnEnding?, endedAt: Date? = nil) {
+        func flushToolRun(ending: TranscriptItem.TurnEnding?) {
             guard let id = currentToolID, let date = currentToolDate, !currentSteps.isEmpty else {
                 currentSteps = []
                 currentToolID = nil
                 currentToolDate = nil
-                currentToolLastDate = nil
                 currentToolAuthor = nil
                 return
             }
-            let duration: TimeInterval?
-            if ending != nil {
-                let start = executionStartDate ?? date
-                let end = endedAt ?? currentToolLastDate ?? date
-                let elapsed = end.timeIntervalSince(start)
-                duration = elapsed > 0 ? elapsed : nil
-            } else {
-                duration = nil
-            }
+            // Its own time: the turn's is said once, at its end.
+            let duration = ending == nil ? nil : ToolStep.span(of: currentSteps)
             let isExpanded = expanded.contains(id) != opensToolSteps
             items.append(
                 TranscriptItem(
@@ -91,8 +82,21 @@ nonisolated enum ConversationProjection {
             currentSteps = []
             currentToolID = nil
             currentToolDate = nil
-            currentToolLastDate = nil
             currentToolAuthor = nil
+        }
+
+        /// How the turn under way ended, said by its last reply. Returns it when there is none to say it.
+        func endTurn(_ ending: TranscriptItem.TurnEnding, at date: Date) -> TurnStatus? {
+            let elapsed = executionStartDate.map { date.timeIntervalSince($0) }
+            let status  = TurnStatus(ending: ending, duration: elapsed.flatMap { $0 > 0 ? $0 : nil })
+            let isKnown = activeExecutionID != nil
+            activeExecutionID = nil
+            executionStartDate = nil
+            repliesInExecution = 0
+            guard isKnown, let last = items.indices.last, case .assistantReply = items[last].kind else { return status }
+
+            items[last].turn = status
+            return nil
         }
 
         func ensureDaySeparator(for date: Date) {
@@ -137,31 +141,38 @@ nonisolated enum ConversationProjection {
                         currentToolDate = event.timestamp
                         currentToolAuthor = event.authorID
                     }
-                    currentToolLastDate = event.timestamp
                     ToolStep.record(event, in: &currentSteps)
                 case .executionCompleted:
-                    flushToolRun(ending: .completed, endedAt: event.timestamp)
-                    activeExecutionID = nil
-                    executionStartDate = nil
-                    repliesInExecution = 0
-                case .executionStopped:
-                    flushToolRun(ending: .stopped, endedAt: event.timestamp)
-                    ensureDaySeparator(for: event.timestamp)
-                    items.append(
-                        TranscriptItem(
-                            id: .event(event.id),
-                            kind: .executionInterrupted(note: event.summary.isEmpty ? TranscriptWording.stopped(note: "") : event.summary),
-                            date: event.timestamp,
-                            authorID: event.authorID,
-                            continuesGroup: false
+                    flushToolRun(ending: .completed)
+                    if let status = endTurn(.completed, at: event.timestamp), !items.isEmpty {
+                        items.append(
+                            TranscriptItem(
+                                id: .event(event.id),
+                                kind: .turnEnded(status),
+                                date: event.timestamp,
+                                authorID: event.authorID,
+                                continuesGroup: false
+                            )
                         )
-                    )
-                    activeExecutionID = nil
-                    executionStartDate = nil
-                    repliesInExecution = 0
+                        lastMessageDate = nil
+                    }
+                case .executionStopped:
+                    flushToolRun(ending: .stopped)
+                    if let status = endTurn(.stopped, at: event.timestamp) {
+                        ensureDaySeparator(for: event.timestamp)
+                        items.append(
+                            TranscriptItem(
+                                id: .event(event.id),
+                                kind: .turnEnded(status),
+                                date: event.timestamp,
+                                authorID: event.authorID,
+                                continuesGroup: false
+                            )
+                        )
+                    }
                     lastMessageDate = nil
                 case .executionFailed:
-                    flushToolRun(ending: .failed, endedAt: event.timestamp)
+                    flushToolRun(ending: .failed)
                     ensureDaySeparator(for: event.timestamp)
                     items.append(
                         TranscriptItem(
@@ -172,11 +183,11 @@ nonisolated enum ConversationProjection {
                             ),
                             date: event.timestamp,
                             authorID: event.authorID,
-                            continuesGroup: false
+                            continuesGroup: false,
+                            turn: executionStartDate == nil ? nil : endTurn(.failed, at: event.timestamp)
                         )
                     )
                     activeExecutionID = nil
-                    executionStartDate = nil
                     repliesInExecution = 0
                     lastMessageDate = nil
                 case .contextCompacted:
@@ -242,10 +253,7 @@ nonisolated enum ConversationProjection {
                 let continues = sameSide && closeEnough && currentToolID == nil
 
                 if !message.isFromPerson {
-                    flushToolRun(
-                        ending: activeExecutionID == nil ? .completed : nil,
-                        endedAt: message.createdAt
-                    )
+                    flushToolRun(ending: activeExecutionID == nil ? .completed : nil)
                     if activeExecutionID != nil {
                         repliesInExecution += 1
                     }
@@ -321,10 +329,22 @@ nonisolated enum ConversationProjection {
             )
         }
 
-        // Mark the final bubble of each contiguous group.
+        // Mark the final bubble of each contiguous group. What the agent says on its way to an answer ends none.
         for index in items.indices {
-            let nextContinues = items.indices.contains(index + 1) ? items[index + 1].continuesGroup : false
-            items[index].endsGroup = !nextContinues
+            guard items.indices.contains(index + 1) else {
+                items[index].endsGroup = true
+                continue
+            }
+            let next = items[index + 1]
+            let isOnItsWay = if case .assistantReply = items[index].kind, items[index].turn == nil {
+                switch next.kind {
+                case .assistantReply, .toolRun, .thinking, .agentInteraction: true
+                default: false
+                }
+            } else {
+                false
+            }
+            items[index].endsGroup = !next.continuesGroup && !isOnItsWay
         }
 
         return items

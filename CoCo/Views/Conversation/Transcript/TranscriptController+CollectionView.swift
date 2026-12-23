@@ -99,11 +99,9 @@ extension TranscriptController {
     static let indicatorHeight: CGFloat = 32
 
     func setHeights() {
-        layout.heights        = rows.map(\.geometry.height)
-        // A card keeps its room even between two rows of one group.
-        layout.continuesGroup = rows.indices.map { index in
-            guard index > 0, case .toolRun = rows[index - 1].item.kind else { return rows[index].item.continuesGroup }
-            return false
+        layout.heights  = rows.map(\.geometry.height)
+        layout.spacings = rows.indices.map { index in
+            index == 0 ? 0 : RowSpacing.between(rows[index - 1].item, and: rows[index].item)
         }
     }
 
@@ -111,6 +109,7 @@ extension TranscriptController {
         let row = rows[index]
         let id  = row.item.id
         cell.rowView.thumbnails = thumbnails
+        cell.rowView.heldPieces = heldPieces
         cell.rowView.configure(
             row,
             style: style,
@@ -121,14 +120,12 @@ extension TranscriptController {
         cell.rowView.focusedAction = focusedAction?.id == id ? focusedAction?.action : nil
         cell.rowView.showsFocusRing = showsFocusRing
         cell.rowView.isBubbleSelected = row.item.messageID.map(bubbleSelection.contains) ?? false
-        cell.rowView.showsReplyButton = showsReplyButtons
         cell.isHeld = row.item.messageID.map(heldMessages.contains) == true
         cell.rowView.onPointer  = { [weak self] phase, location in self?.pointer(phase, at: location) }
         cell.rowView.onActivate = { [weak self] in self?.toggle(id) }
         cell.rowView.onAction   = { [weak self] action in self?.perform(action, in: id) }
         cell.rowView.onMenu     = { [weak self] block, offset in self?.menu(for: id, block: block, offset: offset) }
-        cell.rowView.onReply    = { [weak self] in self?.reply(to: id) }
-        cell.rowView.onCopyMessage = { [weak self] in self?.copyMessage(id) }
+        cell.rowView.onAddPart = { [weak self] part in self?.sendPart(part, in: id) }
         cell.rowView.onInteractionAction = { [weak self] action in
             self?.onInteractionAction?(action)
         }
@@ -167,12 +164,18 @@ extension TranscriptController {
             let rowID = rows[indexPath.item].item.id
             guard let old = drawn[rowID], let cell = collectionView.item(at: indexPath) as? TranscriptCell else { continue }
             let new = layout.frames[indexPath.item]
-            cell.slide(from: (old.minY - drawnTop) - (new.minY - top), openingFrom: rowID == id ? old.height : nil)
-            if rowID == id, let folding { cell.fold(folding) }
+            cell.slide(from: (old.minY - drawnTop) - (new.minY - top), openingFrom: rowID == id && !isOpenCard(rows[indexPath.item]) ? old.height : nil)
+            if rowID == id, let folding { cell.close(folding) }
         }
     }
 
-    /// What closing the tool line `id` takes off its row, drawn from the cell still showing it
+    /// A request's card, which stays a card as it is answered: nothing of it opens or closes, and a mask over it
+    /// would cut its light.
+    private func isOpenCard(_ row: PreparedRow) -> Bool {
+        if case .agentInteraction(let interaction) = row.item.kind { !interaction.isCollapsed } else { false }
+    }
+
+    /// What closing the tool line `id` takes off its row, or all of it for one on a ground of its own, drawn from the cell still showing it
     /// open; nil when the line opens, is off screen, or Reduce Motion is on.
     func closingCard(
         of id  : TranscriptItem.ID,
@@ -180,10 +183,12 @@ extension TranscriptController {
     ) -> NSImage? {
         guard !MotionPreferences.reducesMotion,
               let index  = rows.firstIndex(where: { $0.item.id == id }),
-              let height = next.first(where: { $0.item.id == id })?.geometry.height,
+              let closed = next.first(where: { $0.item.id == id }), !isOpenCard(closed),
               let view   = (collectionView.item(at: IndexPath(item: index, section: 0)) as? TranscriptCell)?.rowView,
-              view.bounds.height > height
+              view.bounds.height > closed.geometry.height
         else { return nil }
+
+        let height = view.ground == nil ? closed.geometry.height : 0
         let lost = CGRect(x: 0, y: height, width: view.bounds.width, height: view.bounds.height - height)
         guard let bitmap = view.bitmapImageRepForCachingDisplay(in: lost) else { return nil }
         view.cacheDisplay(

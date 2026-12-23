@@ -22,7 +22,9 @@ nonisolated struct ToolStep: Sendable, Hashable {
 
     /// The most lines of output a step shows, so a row's height stays bounded without scrolling inside it.
     static let shownOutputLines = 12
-    private static let shownLineLength = 400
+    static let shownLineLength = 400
+    /// The line in place of the middle of an output too long to keep.
+    static let cutMark = "… the middle of the output is left out …"
 
     let kind     : Kind
     let target   : String
@@ -30,8 +32,14 @@ nonisolated struct ToolStep: Sendable, Hashable {
     private(set) var state   : State
     private(set) var duration: TimeInterval?
     private(set) var output  : String?
+    /// How its command ended, when the agent said.
+    private(set) var exitCode: Int?
+    /// Whether it runs Git, which has an icon and a view of its own.
+    let isGit: Bool
     /// The verb the agent used for a finished step, as in "Created".
     private var verb: String?
+    /// The commits it is drawn with, once its line is open.
+    var graph: GitGraph?
 
     init(_ event: ConversationEvent) {
         var text = event.summary.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -56,7 +64,13 @@ nonisolated struct ToolStep: Sendable, Hashable {
         }
 
         startedAt = event.timestamp
-        output    = event.detail.flatMap { $0.isEmpty ? nil : $0 }
+        isGit     = kind == .command && !ShellCommand(target).gitCalls.isEmpty
+        var detail = event.detail ?? ""
+        if let match = detail.prefixMatch(of: /Exit code (-?\d+)\s*/) {
+            exitCode = Int(match.1)
+            detail.removeSubrange(match.range)
+        }
+        output    = detail.isEmpty ? nil : detail
         state     = switch event.type {
         case .toolFailed:                  .failed
         // A thought is reported once, as it starts.
@@ -74,6 +88,7 @@ nonisolated struct ToolStep: Sendable, Hashable {
         }
         steps[index].state  = step.state
         steps[index].output = step.output ?? steps[index].output
+        steps[index].exitCode = step.exitCode
         if step.state != .running {
             steps[index].duration = step.startedAt.timeIntervalSince(steps[index].startedAt)
             steps[index].verb     = step.verb
@@ -133,7 +148,7 @@ nonisolated struct ToolStep: Sendable, Hashable {
         case .tool where target.hasPrefix("mcp__"):
             return target.components(separatedBy: "__").last ?? target
         case .command:
-            return target.replacingOccurrences(of: "\n", with: " ")
+            return command.line
         default:
             return target
         }
@@ -163,12 +178,31 @@ nonisolated struct ToolStep: Sendable, Hashable {
         }
     }
 
-    /// A command too long for its line, or one that printed something, goes in a box of its own.
+    var command: ShellCommand { ShellCommand(target) }
+
+    /// A command that does not fit its line, or one with something under it, is written whole in a box of its own.
     var showsCommandInBox: Bool {
-        kind == .command && (output != nil || target.count > 52 || target.contains("\n"))
+        kind == .command && (output != nil || state == .failed || target.count > 52 || target.contains("\n"))
     }
 
-    var hasBox: Bool { showsCommandInBox || output != nil }
+    var hasBox: Bool { showsCommandInBox || output != nil || state == .failed || graph != nil }
+
+    /// What a Git command that went well printed, when it can be shown as more than words.
+    var report: GitReport? {
+        guard isGit, state == .completed, let output, !output.contains(Self.cutMark) else { return nil }
+
+        return GitReport(command: command, output: output)
+    }
+
+    var failure: ToolFailure? {
+        state == .failed ? ToolFailure(exitCode: exitCode, output: output) : nil
+    }
+
+    /// All that is known of what went wrong, as the tool said it.
+    var failureText: String? {
+        let text = [exitCode.map { "Exit code \($0)" }, output].compactMap(\.self).joined(separator: "\n")
+        return text.isEmpty ? nil : text
+    }
 
     /// The end of the output, where a command says how it went.
     var shownOutput: String? {
@@ -184,10 +218,12 @@ nonisolated struct ToolStep: Sendable, Hashable {
 
     /// What its box holds, all of it: the command and everything it printed.
     var boxText: String {
-        [showsCommandInBox ? target : nil, output].compactMap(\.self).joined(separator: "\n")
+        [showsCommandInBox ? target : nil, failureText].compactMap(\.self).joined(separator: "\n")
     }
 
-    var symbolName: String { Self.symbolName(of: kind) }
+    var symbolName: String { isGit ? Self.gitSymbolName : Self.symbolName(of: kind) }
+
+    static let gitSymbolName = "arrow.triangle.branch"
 
     static func symbolName(of kind: Kind) -> String {
         switch kind {

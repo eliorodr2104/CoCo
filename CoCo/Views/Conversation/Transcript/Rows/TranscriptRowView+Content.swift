@@ -17,7 +17,6 @@ extension TranscriptRowView {
         let previousRow = self.row?.item.id == row.item.id ? self.row : nil
         let oldStacks   = stacks
         if previousRow == nil { isHoveringLine = false }
-        if previousRow == nil { showReply(false, animated: false) }
         if previousRow == nil { endArrivals() }
         if previousRow == nil { endBlurMorph() }
         if previousRow == nil { endLineMorph() }
@@ -26,6 +25,7 @@ extension TranscriptRowView {
         if previousRow == nil { flashAmount = 0 }
         if previousRow == nil { codeOffsets = [:] }
         if previousRow?.text != row.text { hover(over: nil) }
+        if previousRow?.text != row.text || previousRow?.geometry != row.geometry { litCommit = nil }
         let hadLinks    = placedLinks?.isEmpty == false
         placedLinks     = nil
         self.row        = row
@@ -40,25 +40,46 @@ extension TranscriptRowView {
                previous.text.blocks[index] == block, previous.geometry.blockTexts[index].width == frame.width {
                 return oldStacks[index]
             }
-            return block.kind == .rule ? nil : RowPreparation.textStack(block.attributed(style), width: frame.width)
+            return block.kind == .rule || block.string.isEmpty && block.kind.isOutcome ? nil : RowPreparation.textStack(block.attributed(style), width: frame.width)
         }
         quoteStacks     = Self.quoteStacks(of: row, style: style)
         showInteraction(row)
         showErrorSuggestions(row)
         showShimmers(row)
         showCopyIcons(row, keepsCopied: previous != nil)
-        showFooterActions(row, keepsCopied: previous != nil)
+        showFailureActions(row, keepsCopied: previous != nil)
+        showPulse(row)
+        placeMessageBar()
         showAttachments(row)
         showChevron(row, wasExpanded: Self.isExpanded(previousRow))
         configureAccessibility(row)
         // Only when the summary or a quote moved or came and went: every other update keeps the same cursor.
         if Self.lineFrame(of: row) != oldLine || row.geometry.quotes != oldQuotes || hadLinks
-            || row.text.blocks.contains(where: { $0.runs.contains { $0.link != nil } }) {
+            || row.text.blocks.contains(where: { $0.isCopyable || $0.runs.contains { $0.link != nil } }) {
             window?.invalidateCursorRects(for: self)
         }
         needsDisplay = true
+        if previousRow == nil { failureLight?.stop() }
+        if let previousRow, Self.saysMore(of: row, than: previousRow) {
+            // Once the line has opened, which uncovers it bit by bit and would cut the light.
+            let opens = previousRow.item.disclosure != row.item.disclosure && !MotionPreferences.reducesMotion
+            Task { [weak self] in
+                if opens { try? await Task.sleep(for: .seconds(TranscriptCell.motion)) }
+                guard let self, self.row?.item.id == row.item.id, self.row?.item.disclosure == row.item.disclosure else { return }
+
+                self.lightFailures()
+            }
+        }
         if let previousRow, case .assistantReply = row.item.kind { fadeInArrival(after: previousRow) }
         if oldWords != nil { morphLine(from: oldWords) }
+    }
+
+    /// Whether `row` has a failure that `previous` had not, or shows it whole for the first time.
+    private static func saysMore(of row: PreparedRow, than previous: PreparedRow) -> Bool {
+        func failures(_ row: PreparedRow) -> Int {
+            if case .toolRun(let steps, _, _, _) = row.item.kind { steps.count { $0.state == .failed } } else { 0 }
+        }
+        return failures(row) > failures(previous) || failures(row) > 0 && row.item.disclosure == true && previous.item.disclosure == false
     }
 
     /// Hosts the SwiftUI tailless bubble for an expanded agent interaction row.
@@ -71,7 +92,7 @@ extension TranscriptRowView {
         }
 
         let interactionID = interaction.id
-        let content = AgentInteractionBubbleView(
+        let content = InteractionCard(bubble: AgentInteractionBubbleView(
             interaction   : interaction,
             style         : style,
             onAction      : { [weak self] action in
@@ -79,9 +100,19 @@ extension TranscriptRowView {
             },
             onHeightChange: { [weak self] newHeight in
                 self?.onInteractionHeightChange?(interactionID, newHeight)
+            },
+            onPlacePart   : { [weak self] part in
+                self?.interactionParts[part.id] = part
+            },
+            onAddPart     : { [weak self] part in
+                self?.onAddPart?(part)
             }
-        )
-        let host: NSHostingView<AgentInteractionBubbleView>
+        ))
+        if shownInteraction != interactionID {
+            shownInteraction = interactionID
+            interactionParts = [:]
+        }
+        let host: NSHostingView<InteractionCard>
         if let existing = interactionHost {
             host = existing
             host.rootView = content
@@ -172,7 +203,9 @@ extension TranscriptRowView {
     /// Right after the line's words.
     private func disclosureSlot(in row: PreparedRow) -> CGRect? {
         guard row.text.blocks.first?.kind == .toolSummary else { return nil }
-        return Self.lineFrame(of: row).map { ToolLineMetrics.chevron(in: $0).integral }
+        return row.item.disclosure == nil ? nil : row.geometry.blocks.first.map { line in
+            ToolLineMetrics.chevron(in: line).integral
+        }
     }
 
     func placePictures() {

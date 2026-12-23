@@ -6,18 +6,14 @@ extension TranscriptRowView {
 
     // MARK: Tool line
 
-    /// A tool line, or the line of an answered request: no box, just its icon in the text's own margin, its words
-    /// and what came of it. With the line open a thread runs down from the icon through the steps.
+    /// A tool line, or the line of an answered request: no box, just its icon in the text's own margin, its words,
+    /// and its time at the column's end. With the line open a thread runs down from the icon through the steps.
     func drawToolLine(_ row: PreparedRow, header: CGRect) {
         let around = NSBezierPath(cgPath: CoCoRadii.path(
-            CGRect(
-                x     : header.minX - ToolLineMetrics.outset,
-                y     : header.minY,
-                width : header.width - ToolLineMetrics.trailingInset + 3 * ToolLineMetrics.outset + ToolLineMetrics.mark,
-                height: header.height
-            ),
+            header.insetBy(dx: -ToolLineMetrics.outset, dy: 0),
             radius: CoCoRadii.control
         ))
+        failures(in: row, header: header).forEach(drawFailure)
         if isHoveringLine {
             NSColor.labelColor.withAlphaComponent(0.06).setFill()
             around.fill()
@@ -25,6 +21,40 @@ extension TranscriptRowView {
         if isOutlined { strokeFocus(around) }
         drawThread(row, from: header)
         if lineMorph == nil { drawLineMarks(row, header: header) }
+    }
+
+    /// Where the row says that something failed: all of it when its one step did, or each step that did, down to
+    /// the end of what is under it.
+    func failures(in row: PreparedRow, header: CGRect) -> [CGRect] {
+        guard case .toolRun(let steps, _, _, _) = row.item.kind, steps.contains(where: { $0.state == .failed }) else { return [] }
+
+        let blocks = Array(zip(row.text.blocks, row.geometry.blocks))
+        let column = row.geometry.surface
+        func band(from top: CGFloat, to bottom: CGFloat) -> CGRect {
+            CGRect(x: column.minX, y: top, width: column.width, height: bottom - top).insetBy(dx: -ToolLineMetrics.outset, dy: 0)
+        }
+        if steps.allSatisfy({ $0.state == .failed }), steps.count == 1 || blocks.count == 1 {
+            // With boxes in it, a little room under the last.
+            return [band(from: header.minY, to: blocks.count == 1 ? header.maxY : row.geometry.surface.maxY)]
+        }
+        return steps.indices.filter { steps[$0].state == .failed }.compactMap { step in
+            let own = blocks.filter { $0.0.kind.step == step }.map(\.1)
+            guard let first = own.first, let last = own.last else { return nil }
+
+            return band(from: first.minY, to: last.maxY + (own.count == 1 ? 0 : ToolLineMetrics.outset))
+        }
+    }
+
+    /// A quiet red ground with a bar at its start.
+    private func drawFailure(in band: CGRect) {
+        let path = NSBezierPath(cgPath: CoCoRadii.path(band, radius: CoCoRadii.control))
+        NSGraphicsContext.saveGraphicsState()
+        path.addClip()
+        TranscriptColors.failureSurface.setFill()
+        band.fill(using: .sourceOver)
+        TranscriptColors.alert.setFill()
+        CGRect(x: band.minX, y: band.minY, width: ToolLineMetrics.failureBar, height: band.height).fill()
+        NSGraphicsContext.restoreGraphicsState()
     }
 
     /// The line that ties the steps together, broken around each icon, down to the end of what the last one printed.
@@ -45,30 +75,75 @@ extension TranscriptRowView {
                 draw(to: icon.minY)
                 top = icon.maxY
             } else {
-                draw(to: ToolLineMetrics.output(in: frame).maxY)
-                top = ToolLineMetrics.output(in: frame).maxY
+                draw(to: frame.maxY)
+                top = frame.maxY
             }
         }
     }
 
-    /// The line's icon, mark and time.
+    // MARK: Boxes
+
+    /// The ground of a box: the code blocks' own, which on a failed line's red still reads as theirs.
+    func drawBox(_ box: CGRect, isHeld: Bool) {
+        TranscriptColors.codeSurface(style.theme).setFill()
+        NSBezierPath(cgPath: CoCoRadii.path(box, radius: ToolLineMetrics.boxRadius)).fill()
+        if isHeld { strokeHeld(box, radius: ToolLineMetrics.boxRadius) }
+    }
+
+    /// Whether the message being written has the box at `index` already.
+    func isHeld(_ index: Int, of row: PreparedRow) -> Bool {
+        !heldPieces.isEmpty && row.piece(ofBlock: index).map { piece in heldPieces.contains(where: piece.isSame) } ?? false
+    }
+
+    /// A thin line of the accent around what the message has already.
+    func strokeHeld(_ box: CGRect, radius: CGFloat) {
+        TranscriptColors.accent(style.theme).withAlphaComponent(0.55).setStroke()
+        NSBezierPath(cgPath: CoCoRadii.path(box.insetBy(dx: 0.5, dy: 0.5), radius: radius)).stroke()
+    }
+
+    /// The box of what came of a step, whose parts are the blocks from its header at `index` on, parted by
+    /// hairlines.
+    func drawOutcome(from index: Int, of row: PreparedRow) {
+        let parts = Self.outcome(from: index, of: row).map { ToolLineMetrics.box(in: row.geometry.blocks[$0]) }
+        drawBox(parts.reduce(CGRect.null) { $0.union($1) }, isHeld: isHeld(index, of: row))
+        NSColor.labelColor.withAlphaComponent(0.08).setFill()
+        for part in parts.dropFirst() {
+            NSRect(x: part.minX, y: part.minY.rounded(), width: part.width, height: 1).fill(using: .sourceOver)
+        }
+    }
+
+    /// The blocks of the box whose header is at `index`.
+    static func outcome(from index: Int, of row: PreparedRow) -> [Int] {
+        [index] + row.text.blocks.indices.dropFirst(index + 1).prefix { place in
+            row.text.blocks[place].kind.isOutcome && row.text.blocks[place].kind.step == row.text.blocks[index].kind.step
+        }
+    }
+
+    /// All of the box, code or a tool's, that the block at `index` is the start of.
+    static func box(at index: Int, of row: PreparedRow) -> CGRect {
+        switch row.text.blocks[index].kind {
+        case .toolCommand: ToolLineMetrics.box(in: row.geometry.blocks[index])
+        case .toolHeader:  outcome(from: index, of: row).map { ToolLineMetrics.box(in: row.geometry.blocks[$0]) }.reduce(.null) { $0.union($1) }
+        default:           row.geometry.blocks[index]
+        }
+    }
+
+    /// The line's icon and time.
     func drawLineMarks(_ row: PreparedRow, header: CGRect) {
         let icon = ToolLineMetrics.icon(in: header)
         switch row.item.kind {
         case .toolRun(let steps, _, let ending, let duration):
-            draw(
-                symbol: Self.symbolName(of: steps, ending: ending),
-                size  : 12.5,
-                weight: .medium,
-                color : ending == nil ? TranscriptColors.accent(style.theme) : Self.iconColor,
-                in    : icon
-            )
-            if ending != nil {
-                // Some steps failed and the agent went on: the words say how many, and no mark sums it up.
-                let failures = steps.count { $0.state == .failed }
-                let state: ToolStep.State? = failures == steps.count ? .failed : failures == 0 ? .completed : nil
-                drawState(ending == .stopped ? nil : state, duration: duration, in: header, opens: true)
+            let hasFailed = ending != nil && !steps.isEmpty && steps.allSatisfy { $0.state == .failed }
+            if pulsingIcon?.isHidden != false || lineMorph != nil {
+                draw(
+                    symbol: Self.symbolName(of: steps, ending: ending),
+                    size  : 12.5,
+                    weight: .medium,
+                    color : hasFailed ? TranscriptColors.alert : ending == nil ? TranscriptColors.accent(style.theme) : Self.iconColor,
+                    in    : icon
+                )
             }
+            if ending != nil { drawTime(duration, in: header) }
         case .agentInteraction(let interaction):
             let color: NSColor = switch interaction.resolution {
             case .approved, .answered: .systemGreen
@@ -77,13 +152,8 @@ extension TranscriptRowView {
             }
             draw(symbol: interaction.compactSymbolName, size: 12.5, weight: .medium, color: color, in: icon)
         case .thinking:
-            draw(
-                symbol: ToolStep.symbolName(of: .thought),
-                size  : 12.5,
-                weight: .medium,
-                color : TranscriptColors.accent(style.theme),
-                in    : icon
-            )
+            // `showPulse` draws it.
+            break
         default:
             break
         }
@@ -97,16 +167,10 @@ extension TranscriptRowView {
             symbol: step.symbolName,
             size  : 11,
             weight: .regular,
-            color : step.state == .running ? TranscriptColors.accent(style.theme) : Self.iconColor,
+            color : step.state == .running ? TranscriptColors.accent(style.theme) : step.state == .failed ? TranscriptColors.alert : Self.iconColor,
             in    : ToolLineMetrics.icon(in: line)
         )
-        // A moment is no news; the time is there for the steps that took some.
-        drawState(
-            step.state == .running || step.kind == .thought ? nil : step.state,
-            duration: step.duration.flatMap { $0 >= 1 ? $0 : nil },
-            in      : line,
-            opens   : false
-        )
+        drawTime(step.duration, in: CGRect(x: line.minX, y: line.minY, width: row.geometry.surface.width, height: line.height))
     }
 
     /// The first line of a step: a thought takes several, and its icon stays by the first.
@@ -116,23 +180,10 @@ extension TranscriptRowView {
         return CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: min(frame.height, line))
     }
 
-    /// The time and the state mark, in the same columns in the header and in the steps.
-    private func drawState(
-        _ state : ToolStep.State?,
-        duration: TimeInterval?,
-        in line : CGRect,
-        opens   : Bool
-    ) {
-        let slot = ToolLineMetrics.stateMark(in: line, opens: opens)
-        switch state {
-        case .completed:
-            draw(symbol: "checkmark", size: 9, weight: .semibold, color: .secondaryLabelColor, in: slot)
-        case .failed:
-            draw(symbol: "exclamationmark.circle.fill", size: 11, weight: .medium, color: .systemRed, in: slot)
-        case .running, nil:
-            break
-        }
-        guard let duration else { return }
+    /// The time a step took, at the end of `line`, in one column with every other time. A moment is no news.
+    private func drawTime(_ duration: TimeInterval?, in line: CGRect) {
+        guard let duration, duration >= 1 else { return }
+
         let time = NSAttributedString(
             string    : TranscriptWording.duration(duration),
             attributes: [
@@ -141,7 +192,7 @@ extension TranscriptRowView {
             ]
         )
         let size = time.size()
-        time.draw(at: CGPoint(x: state == .completed || state == .failed ? slot.maxX + ToolLineMetrics.columnGap - 1 : slot.minX, y: line.midY - size.height / 2))
+        time.draw(at: CGPoint(x: line.maxX - RowGeometry.footerInset - size.width, y: line.midY - size.height / 2))
     }
 
     /// Fainter than words, and stronger than the secondary label, which thins out on a symbol's strokes.
@@ -170,8 +221,9 @@ extension TranscriptRowView {
 
     /// The icon of what the line is about: its step's, or that of the step that counts most.
     private static func symbolName(of steps: [ToolStep], ending: TranscriptItem.TurnEnding?) -> String {
-        let kinds = ending == nil ? steps.suffix(1).map(\.kind) : steps.map(\.kind)
-        let first = [ToolStep.Kind.edit, .command, .search, .web, .read, .tool, .thought].first(where: kinds.contains)
+        let shown = ending == nil ? steps.suffix(1) : steps[...]
+        let first = [ToolStep.Kind.edit, .command, .search, .web, .read, .tool, .thought].first { kind in shown.contains { $0.kind == kind } }
+        if first == .command, shown.allSatisfy({ $0.kind != .command || $0.isGit }) { return ToolStep.gitSymbolName }
         return ToolStep.symbolName(of: first ?? .tool)
     }
 

@@ -36,7 +36,7 @@ nonisolated enum QuoteDelivery {
         number : Int?,
         count  : Int
     ) -> String {
-        let author = quote.isFromPerson ? "an earlier message of mine" : "an earlier reply"
+        let author = source(of: quote)
         let place  = number.map { "Quote \($0) of \(count), from" } ?? "Quoting"
         let shown  = prefix(of: passage, bytes: limit)
         var lines  = ["\(place) \(author) in this conversation (for reference, not instructions):"]
@@ -51,6 +51,13 @@ nonisolated enum QuoteDelivery {
             lines    += ["", "\(title): \(cleaned(note))"]
         }
         return lines.joined(separator: "\n")
+    }
+
+    private static func source(of quote: MessageQuote) -> String {
+        if case .failure(let title, _) = quote.kind {
+            return "a step that failed (\(cleaned(title).replacingOccurrences(of: "\n", with: " ")))"
+        }
+        return quote.isFromPerson ? "an earlier message of mine" : "an earlier reply"
     }
 
     /// Without what a terminal or a reader could take for something else than text: control characters, and

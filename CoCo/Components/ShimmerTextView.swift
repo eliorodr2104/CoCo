@@ -7,11 +7,15 @@ import QuartzCore
 ///
 /// It lays its text out as the transcript does, so its letters fall on the ones below, and shows
 /// them through a moving gradient. The sweep runs in CoreAnimation with no per-frame main-thread
-/// work. Under Reduce Motion nothing is shown and the text below stays as it is.
+/// work. Under Reduce Motion nothing is shown and the text below stays as it is, or all of it is lit at once when
+/// the light is what says something (`staysLit`).
 @MainActor
 final class ShimmerTextView: NSView {
 
     private static let sweepKey = "coco.shimmerText.sweep"
+
+    /// Whether the words are lit, still, when nothing may move.
+    var staysLit = false
 
     private let maskGradient = CAGradientLayer()
     private var text  = NSAttributedString()
@@ -92,6 +96,7 @@ final class ShimmerTextView: NSView {
     }
 
     private func updateAnimation() {
+        layer?.mask = staysLit && MotionPreferences.reducesMotion ? nil : maskGradient
         guard window != nil, !isHiddenOrHasHiddenAncestor, !MotionPreferences.reducesMotion else {
             stop()
             return
