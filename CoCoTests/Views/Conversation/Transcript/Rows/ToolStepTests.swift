@@ -82,6 +82,8 @@ struct ToolStepTests {
         #expect(shown.hasPrefix("… 18 earlier lines\nline 19\n"))
         #expect(shown.hasSuffix("line 30"))
         #expect(ToolStep(event(.toolCompleted, "Ran x", detail: "one\ntwo\n")).shownOutput == "one\ntwo")
+        // Its Copy button gives all of it.
+        #expect(ToolStep(event(.toolCompleted, "Ran x", detail: text)).boxText.contains("line 1\nline 2\n"))
     }
 
     @Test("A finished line counts files once and says what failed")

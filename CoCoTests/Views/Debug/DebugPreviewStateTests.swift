@@ -43,6 +43,16 @@ struct DebugPreviewStateTests {
         #expect(!state.hasStrips)
     }
 
+    @Test("The sample chat is a model of its own, gone when it is hidden")
+    func showsShowcase() {
+        let state = DebugPreviewState()
+        #expect(state.showcase == nil)
+        state.showsShowcase = true
+        #expect(state.showsShowcase)
+        state.showsShowcase = false
+        #expect(state.showcase == nil)
+    }
+
     @Test("The sidebar's reflection changes nothing the app saves, and brings a row of its own when there is none")
     func flashesWithoutSaving() {
         let state   = DebugPreviewState()
