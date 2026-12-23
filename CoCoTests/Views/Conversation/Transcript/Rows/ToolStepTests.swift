@@ -96,4 +96,44 @@ struct ToolStepTests {
         #expect(TranscriptWording.toolSummary(steps, ending: .completed) == "Changed 1 file and ran 1 command · 1 failed")
         #expect(TranscriptWording.toolSummary([], ending: .stopped) == "Completed · stopped")
     }
+
+    @Test("A failure says its exit code, why, and what to ask, and nothing it does not know")
+    func failure() throws {
+        let step = ToolStep(event(.toolFailed, "Error: Ran git push", detail: "Exit code 1\nTo x\nerror: failed to push"))
+        #expect(step.exitCode == 1 && step.output == "To x\nerror: failed to push")
+        #expect(step.failure?.reason == "error: failed to push")
+        #expect(step.failure?.headline(over: step.shownOutput) == "Exit code 1")
+        #expect(step.failure?.headline(over: nil) == "Exit code 1 · error: failed to push")
+
+        let silent = ToolStep(event(.toolFailed, "Error: Edited a.swift"))
+        #expect(silent.failureText == nil && silent.failure?.headline(over: nil) == nil)
+        #expect(RowAction.failureActions(of: silent, at: 0) == [.askToFix(step: 0)])
+        #expect(!ToolFailure.isError("Executed 12 tests, with 0 failures"))
+    }
+
+    @Test("What a command printed is read line by line, with what sums it up apart")
+    func outcome() {
+        let tests = ToolOutcome((1...14).map { "✔ Test \($0) passed" }.joined(separator: "\n") + "\n✔ Test run with 14 tests passed", isFailure: false)
+        #expect(tests.passed == 14 && tests.failed == 0 && tests.hidden == 2)
+        #expect(tests.summary == "Test run with 14 tests passed")
+        #expect(tests.lines.first == .init(mark: .passed, text: "Test 3 passed"))
+
+        let failure = ToolOutcome("To x\nerror: no\n2 files", isFailure: true)
+        #expect(failure.lines.map(\.mark) == [.plain, .failed, .plain] && failure.summary == nil)
+        #expect(ToolOutcome("Build complete!", isFailure: false).summary == nil)
+    }
+
+    @Test("Only the last step that moved commits is drawn with them, and each log with its own")
+    func histories() {
+        let steps = [
+            ToolStep(event(.toolCompleted, "Ran git log --oneline -1", detail: "3bf9642 One")),
+            ToolStep(event(.toolCompleted, "Ran git commit -m x", detail: "[main 7d20c4e] x")),
+            ToolStep(event(.toolCompleted, "Ran git push")),
+            ToolStep(event(.toolCompleted, "Ran git checkout -- a.swift")),
+            ToolStep(event(.toolFailed, "Error: Ran git push")),
+        ]
+        let found = ToolStep.histories(in: steps)
+        #expect(found.map(\.index) == [0, 2])
+        #expect(found.map(\.history) == [.listed(["3bf9642"]), .latest])
+    }
 }

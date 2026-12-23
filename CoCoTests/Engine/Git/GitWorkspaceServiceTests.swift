@@ -272,6 +272,35 @@ struct GitWorkspaceServiceTests {
         #expect(worktrees.last?.branchName == "wt-branch")
     }
 
+    @Test("The history says where branches, remotes and worktrees stand, and what is not pushed")
+    func readsHistory() async throws {
+        let repo = try TempRepo.create()
+        defer { repo.cleanup() }
+
+        let remote = repo.containerURL.appendingPathComponent("remote.git").path
+        try repo.git("init", "-b", "main")
+        try repo.git("commit", "--allow-empty", "-m", "one")
+        #expect(try await GitWorkspaceService().history(at: repo.rootURL).commits.map(\.isUnpushed) == [false])
+
+        try repo.git("init", "--bare", remote)
+        try repo.git("remote", "add", "origin", remote)
+        try repo.git("push", "-u", "origin", "main")
+        try repo.git("worktree", "add", "-b", "side", repo.containerURL.appendingPathComponent("linked").path)
+        try repo.git(arguments: ["commit", "--allow-empty", "-m", "on side"], cwd: repo.containerURL.appendingPathComponent("linked"))
+        try repo.git("commit", "--allow-empty", "-m", "two, with \"quotes\"")
+        try repo.git("merge", "--no-ff", "-m", "merge", "side")
+        try repo.git("tag", "v1")
+
+        let commits = try await GitWorkspaceService().history(at: repo.rootURL).commits
+        #expect(commits.first?.subject == "merge" && commits.first?.parents.count == 2 && commits.first?.isHead == true)
+        #expect(commits.first?.refs == [.init(kind: .branch, name: "main"), .init(kind: .tag, name: "v1")])
+        #expect(commits.last?.refs == [.init(kind: .remote, name: "origin/main")])
+        #expect(commits.first { $0.subject == "on side" }?.refs == [.init(kind: .branch, name: "side", worktree: "linked")])
+        #expect(commits.filter { !$0.isUnpushed }.map(\.subject) == ["one"])
+
+        await #expect(throws: GitError.self) { try await GitWorkspaceService().history(at: repo.containerURL) }
+    }
+
     @Test("Pre-cancelled task returns GitError.cancelled")
     func cancelledReadReturnsCancelled() async throws {
         let repo = try TempRepo.create()

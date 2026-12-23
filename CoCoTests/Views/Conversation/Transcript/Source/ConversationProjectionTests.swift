@@ -72,4 +72,37 @@ struct ConversationProjectionTests {
         await source.appendInteraction(AgentInteraction(kind: question, createdAt: start + 4), in: id, authorID: UUID())
         #expect(try await working().isEmpty)
     }
+
+    @Test("A turn says how it ended and how long it took once, on its last message or on a line of its own", arguments: [
+        (ConversationEventType.executionCompleted, true, "Finished · 2m 05s"), (.executionStopped, true, "Stopped · 2m 05s"),
+        (.executionCompleted, false, "Finished"),
+    ])
+    func turnStatus(ending: ConversationEventType, isStartKnown: Bool, label: String) async throws {
+        let source = InMemoryConversationSource()
+        let id     = UUID()
+        let start  = Date(timeIntervalSince1970: 1_000)
+        if isStartKnown { await source.appendEvent(in: id, type: .executionStarted, timestamp: start) }
+        await source.appendMessage(in: id, authorID: UUID(), text: "Looking.", createdAt: start + 1)
+        await source.appendEvent(in: id, type: .toolCompleted, summary: "Read a.swift", timestamp: start + 2)
+        await source.appendMessage(in: id, authorID: UUID(), text: "Yes.", createdAt: start + 3)
+        await source.appendEvent(in: id, type: ending, timestamp: start + 125)
+
+        let items = ConversationProjection.project(try await TranscriptWindow.opening(id, around: nil, from: source))
+        let said  = items.compactMap { item in item.turn?.label ?? { if case .turnEnded(let status) = item.kind { status.label } else { nil } }() }
+        #expect(said == [label])
+        // What it says on its way has no time of its own.
+        #expect(items.first { $0.copyText == "Looking." }?.endsGroup == false)
+    }
+
+    @Test("Two messages of the agent's stand further apart than two of its tools, and turns furthest")
+    func spacing() {
+        func item(_ kind: TranscriptItem.Kind) -> TranscriptItem {
+            TranscriptItem(id: .event(UUID()), kind: kind, date: .now, authorID: nil, continuesGroup: true)
+        }
+        let reply  = item(.assistantReply(text: "a", isInterrupted: false))
+        let person = item(.personMessage(text: "a", delivery: .completed, badge: nil))
+        let tools  = item(.toolRun(steps: [], isExpanded: false, ending: .completed, duration: nil))
+        #expect(RowSpacing.between(tools, and: tools) < RowSpacing.between(reply, and: reply))
+        #expect(RowSpacing.between(reply, and: reply) < RowSpacing.between(reply, and: person))
+    }
 }

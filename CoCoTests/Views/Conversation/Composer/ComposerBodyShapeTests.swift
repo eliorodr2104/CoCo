@@ -64,7 +64,7 @@ nonisolated struct ComposerBodyShapeTests {
                     height: start.height + (end.height - start.height) * progress,
                     round : start.round + (end.round - start.round) * progress
                 )
-                let bounds = ComposerBodyShape(bulge: bulge, shoulder: shoulder)
+                let bounds = ComposerBodyShape(bulge: bulge, shoulder: shoulder, rise: shoulder)
                     .path(in: body(shoulder: shoulder))
                     .boundingRect
                 #expect(bounds.minX >= -0.01 && bounds.maxX <= 600.01)
@@ -77,7 +77,7 @@ nonisolated struct ComposerBodyShapeTests {
 
     @Test("The shoulder stands 14 points in on each side and leaves the box's corners alone")
     func raisesTheShoulder() {
-        let path = ComposerBodyShape(shoulder: 98).path(in: body(shoulder: 98))
+        let path = ComposerBodyShape(shoulder: 98, rise: 98).path(in: body(shoulder: 98))
         #expect(path.contains(CGPoint(x: 15, y: -30)))
         #expect(!path.contains(CGPoint(x: 13, y: -30)))
         #expect(!path.contains(CGPoint(x: 2, y: 2)))
@@ -90,5 +90,15 @@ nonisolated struct ComposerBodyShapeTests {
         #expect(ComposerProjectPopover.row(after: 2, step: 1, through: 2) == 0)
         #expect(ComposerProjectPopover.row(after: 0, step: -1, through: 2) == 2)
         #expect(ComposerProjectPopover.row(after: nil, step: 1, through: 0) == 0)
+    }
+
+    @Test("The shoulder rises and sinks on a box that stays where it is")
+    func risesOnTheBox() {
+        // Its room is there before it is, and gone before it is.
+        for (room, rise) in [(58, 0), (58, 20), (58, 58), (0, 58), (0, 20)] as [(CGFloat, CGFloat)] {
+            let bounds = ComposerBodyShape(shoulder: room, rise: rise).path(in: body(shoulder: room)).boundingRect
+            #expect(abs(bounds.minY + rise) < 0.01)
+            #expect(abs(bounds.maxY - 84) < 0.01)
+        }
     }
 }

@@ -9,7 +9,8 @@ nonisolated struct ComposerDragTests {
     /// A box 100 high with 40 of strips and a panel on its left.
     private let shape = ComposerBodyShape(
         bulge   : ComposerBulge(left: 14, right: 214, height: 200, round: 20),
-        shoulder: 40
+        shoulder: 40,
+        rise    : 40
     )
 
     @Test("Only the outline takes a file: not the notch beside the shoulder nor the room beside a panel")

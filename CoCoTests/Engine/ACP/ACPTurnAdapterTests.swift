@@ -1,0 +1,64 @@
+#if os(macOS)
+import Foundation
+import Testing
+@testable import CoCo
+
+@MainActor
+struct ACPTurnAdapterTests {
+
+    @Test("What the agent says before and after a tool are two messages, and a late end splits none")
+    func messages() async throws {
+        let source  = InMemoryConversationSource()
+        let chat    = UUID()
+        let adapter = ACPTurnAdapter(store: source, conversationID: chat, onRefresh: {})
+        func call(_ id: String, _ status: ACPToolCallUpdate.Status, output: String? = nil) -> ACPSessionUpdate {
+            .toolCall(sessionID: "s", update: ACPToolCallUpdate(
+                toolCallID: id, title: status == .inProgress ? "git status" : nil, kind: status == .inProgress ? .execute : nil,
+                status: status, output: output
+            ))
+        }
+        await adapter.beginTurn()
+        await adapter.consume(.agentMessageChunk(sessionID: "s", text: "Let me look."))
+        await adapter.consume(call("a", .inProgress))
+        await adapter.consume(.agentMessageChunk(sessionID: "s", text: "It is "))
+        // Said without its title, as some agents do.
+        await adapter.consume(call("a", .completed, output: "\u{1B}[32mOn branch main\u{1B}[0m"))
+        await adapter.consume(.agentMessageChunk(sessionID: "s", text: "clean."))
+        await adapter.consume(.agentMessageEnded(sessionID: "s"))
+        await adapter.consume(.agentMessageChunk(sessionID: "s", text: "Done."))
+        await adapter.finishIfNeeded()
+
+        let state = await source.exportState()
+        #expect(state.messages[chat]?.map(\.text) == ["Let me look.", "It is clean.", "Done."])
+        #expect(state.messages[chat]?.allSatisfy { $0.delivery == .completed } == true)
+        #expect(state.events[chat]?.first { $0.type == .toolCompleted }?.detail == "On branch main")
+    }
+
+    @Test("A long output keeps its ends, a failure its exit code, and what a tool read is not kept")
+    func outputs() async throws {
+        let source  = InMemoryConversationSource()
+        let chat    = UUID()
+        let adapter = ACPTurnAdapter(store: source, conversationID: chat, onRefresh: {})
+        let long    = "start" + String(repeating: "x", count: 50_000) + "end"
+        for (id, kind, status, output, code) in [
+            ("a", .execute, .completed, long, nil), ("b", .execute, .failed, "no", 2), ("c", .read, .completed, "secret", nil),
+        ] as [(String, ACPToolCallUpdate.Kind, ACPToolCallUpdate.Status, String, Int?)] {
+            await adapter.consume(.toolCall(sessionID: "s", update: ACPToolCallUpdate(
+                toolCallID: id, title: id, kind: kind, status: status, output: output, exitCode: code
+            )))
+        }
+        let details = await source.exportState().events[chat]?.map(\.detail) ?? []
+        #expect(details[0]?.hasPrefix("start") == true && details[0]?.hasSuffix("end") == true && (details[0]?.count ?? 0) < 13_000)
+        #expect(details[1] == "Exit code 2\nno")
+        #expect(details[2] == nil)
+    }
+
+    @Test("A tool's result is read in each of the forms agents write it")
+    func results() {
+        #expect(ACPToolCallUpdate.text(of: .string("a")) == "a")
+        #expect(ACPToolCallUpdate.text(of: .array([.object(["type": .string("content"), "content": .object(["text": .string("b")])])])) == "b")
+        #expect(ACPToolCallUpdate.text(of: .object(["stdout": .string("c"), "stderr": .string("d")])) == "c\nd")
+        #expect(ACPToolCallUpdate.text(of: .null) == nil)
+    }
+}
+#endif
