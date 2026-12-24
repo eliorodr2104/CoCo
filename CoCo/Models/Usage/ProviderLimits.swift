@@ -21,6 +21,11 @@ nonisolated struct ProviderLimits: Sendable, Hashable {
         self.readAt  = readAt
     }
 
+    /// Without the windows that have started again since, of which nothing is known. Nil when none is left.
+    func current(at now: Date = .now) -> ProviderLimits? {
+        ProviderLimits(windows: windows.filter { ($0.resetsAt ?? .distantFuture) > now }, readAt: readAt)
+    }
+
     /// Reads Claude Code's `rate_limit_event`.
     init?(claudeEvent json: JSONValue, readAt: Date = .now) {
         let windows = json["rate_limit_info"]?["unifiedWindows"]

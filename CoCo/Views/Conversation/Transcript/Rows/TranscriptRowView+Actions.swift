@@ -52,7 +52,7 @@ extension TranscriptRowView {
             bar.frame = CGRect(x: end - bar.frame.width, y: footer.minY, width: bar.frame.width, height: footer.height)
         } else {
             // With nothing before it, its first icon and not its ground is on the column's edge.
-            let start = footer.minX + (words.status.map { $0.size().width + 8 } ?? -5)
+            let start = changesLink.map { $0.frame.maxX + 6 } ?? footer.minX + (words.status.map { $0.size().width + 8 } ?? -5)
             bar.setFrameOrigin(CGPoint(x: start.rounded(), y: footer.minY))
         }
     }

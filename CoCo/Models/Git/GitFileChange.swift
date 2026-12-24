@@ -11,17 +11,6 @@ nonisolated struct GitFileChange: Sendable, Equatable, Identifiable {
         case untracked
         case conflicted
 
-        var shortCode: String {
-            switch self {
-            case .modified:   "M"
-            case .added:      "A"
-            case .deleted:    "D"
-            case .renamed:    "R"
-            case .untracked:  "U"
-            case .conflicted: "!"
-            }
-        }
-
         var label: String {
             switch self {
             case .modified:   "Modified"
@@ -40,6 +29,11 @@ nonisolated struct GitFileChange: Sendable, Equatable, Identifiable {
     let additions: Int?
     let deletions: Int?
     let isBinary: Bool
+
+    var name: String { (path as NSString).lastPathComponent }
+
+    /// Where it is under the repository's root, empty for the root itself.
+    var folder: String { (path as NSString).deletingLastPathComponent }
 
     var id: String {
         if let oldPath {

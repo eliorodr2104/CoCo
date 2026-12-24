@@ -23,6 +23,8 @@ actor CodexCLIClient: ACPClientProtocol {
     private let updatesYield: AsyncStream<ACPSessionUpdate>.Continuation
     private let decoder     = JSONDecoder()
     private let launch      : @Sendable (CLICommand) throws(ACPError) -> any CLIRunning
+    /// Says how full a thread's context is, which `codex exec` does not.
+    private let contextReader: CodexContextReader?
 
     private var state        : ACPConnectionState = .disconnected
     private var resolvedPath : String?
@@ -33,6 +35,7 @@ actor CodexCLIClient: ACPClientProtocol {
     init(
         profile: ACPAgentProfile = ACPAgentProfile.defaultProfiles[.codex]
             ?? ACPAgentProfile(provider: .codex, bridge: .codexCLI, executable: "codex"),
+        contextReader: CodexContextReader? = nil,
         launch : @escaping @Sendable (CLICommand) throws(ACPError) -> any CLIRunning = { command throws(ACPError) in
             try CLIProcess(command)
         }
@@ -40,6 +43,7 @@ actor CodexCLIClient: ACPClientProtocol {
         self.provider = profile.provider
         self.profile  = profile
         self.launch   = launch
+        self.contextReader = contextReader
 
         var captured: AsyncStream<ACPSessionUpdate>.Continuation?
         self.updates = AsyncStream<ACPSessionUpdate> { continuation in
@@ -197,6 +201,13 @@ actor CodexCLIClient: ACPClientProtocol {
         }
         let (status, diagnostics) = await tool.result()
         guard !runs.end(runID, for: sessionID) else { return Self.cancelled }
+
+        if let contextReader, let threadID = sessions[sessionID]?.threadID,
+           let context = await contextReader.context(of: threadID) {
+            usage[sessionID, default: TurnUsage()].contextTokens = context.contextTokens
+            usage[sessionID]?.contextWindow = context.contextWindow
+            usage[sessionID]?.wasCompacted  = context.wasCompacted
+        }
 
         if let failure {
             throw .rpcError(code: ACPError.toolFailure, message: failure)

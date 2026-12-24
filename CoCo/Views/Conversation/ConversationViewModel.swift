@@ -15,6 +15,10 @@ final class ConversationViewModel {
     typealias ConversationStore = ConversationWindowSource & ConversationWriting
 
     private(set) var conversationID: UUID
+
+    /// What the agent session of each chat has used so far.
+    var sessionUsage: [UUID: SessionUsage] = [:]
+
     let assistantName : String
     let transcript    : TranscriptController
     let composer      : ComposerViewModel
@@ -128,7 +132,10 @@ final class ConversationViewModel {
     private var interactionsByID         : [UUID: AgentInteraction] = [:]
     private var interactionConversation  : [UUID: UUID] = [:]
     private var requestsByInteraction    : [UUID: ACPPermissionRequest] = [:]
-    /// Chats whose agent has yet to be told what was said before it came, as in a fork.
+    /// The agent each chat was last with, for as long as this launch knows.
+    private var lastProvider             : [UUID: ModelProvider] = [:]
+    /// Chats whose agent has yet to be told what was said before it came: in a fork, after another agent, after a
+    /// relaunch.
     private var awaitingHistory          : Set<UUID> = []
     private var awaitingPermission       : [UUID: ACPPermissionRequest] = [:]
     private var questionContinuations    : [UUID: CheckedContinuation<AgentInteraction.Resolution, Never>] = [:]
@@ -211,6 +218,9 @@ final class ConversationViewModel {
         transcript.pieceFlight = pieces
         pieces.onTake = { [weak self] piece, point in
             self?.composer.take(piece, at: point) ?? false
+        }
+        pieces.onTakeNotes = { [weak self] notes in
+            self?.composer.take(notes)
         }
         transcript.onOpenFailure = { [weak self] failure in
             self?.composer.offer(failure)
@@ -669,6 +679,7 @@ final class ConversationViewModel {
                 self.interactionConversation[card.id] = copy
             }
             self.draftsByConversation[copy] = ThreadDraft(modelSelection: model)
+            self.lastProvider[copy]         = await self.previousProvider(in: origin)
             self.onForked?(origin, copy)
         }
     }
@@ -766,6 +777,8 @@ final class ConversationViewModel {
         let dropped = draft(for: id)
         draftsByConversation[id]   = nil
         sessionsByConversation[id] = nil
+        lastProvider[id]           = nil
+        sessionUsage[id]           = nil
         awaitingHistory.remove(id)
         sessionBindingCandidates   = sessionBindingCandidates.filter { $0.value.conversationID != id }
         if conversationID == id {
@@ -1032,6 +1045,39 @@ final class ConversationViewModel {
         transcript.revealQuoted(messageID)
     }
 
+    /// The agent `id` was last with, from what is on disk when this launch has not seen one.
+    private func previousProvider(in id: UUID) async -> ModelProvider? {
+        if let known = lastProvider[id] { return known }
+
+        let events = try? await source.events(inConversation: id, from: .distantPast, before: .distantFuture, limit: .max)
+        if let handoff = events?.last(where: { $0.handoff != nil })?.handoff { return handoff.to }
+
+        let bound = Set(sessionBindingCandidates.keys.filter { $0.conversationID == id }.map(\.provider))
+        return bound.count == 1 ? bound.first : nil
+    }
+
+    /// Says in the chat that another agent goes on with it, before the first message that agent is given.
+    private func noteHandoff(
+        to selection: ModelSelection,
+        in id       : UUID
+    ) async {
+        guard let previous = await previousProvider(in: id), previous != selection.provider else { return }
+
+        lastProvider[id] = selection.provider
+        // Nothing was said yet that another agent could go on from.
+        guard let messages = try? await source.messages(in: id, around: .max, before: 200, after: 0),
+              messages.contains(where: { !$0.isFromPerson }) else { return }
+
+        await source.appendHandoff(
+            ProviderHandoff(
+                from : previous,
+                to   : selection.provider,
+                model: composer.title(of: selection)
+            ),
+            in: id
+        )
+    }
+
     private func startTurn(
         for outgoing           : QueuedDraft,
         in activeConversationID: UUID,
@@ -1059,6 +1105,8 @@ final class ConversationViewModel {
         runs[activeConversationID]?.replyTask = Task { [weak self] in
             await stopping?.value
             guard let self else { return }
+            await self.noteHandoff(to: requestedSelection, in: activeConversationID)
+            guard self.owns(turn) else { return }
             _ = await source.appendMessage(
                 in         : activeConversationID,
                 authorID   : nil,
@@ -1118,10 +1166,8 @@ final class ConversationViewModel {
                    existing.connectionGeneration == generation {
                     sessionID = existing.sessionID
                 } else {
-                    // Asked before the session has a binding of its own.
-                    if !self.sessionBindingCandidates.keys.contains(where: { $0.conversationID == activeConversationID }) {
-                        self.awaitingHistory.insert(activeConversationID)
-                    }
+                    // A session begins knowing nothing, whoever answered in this chat before it.
+                    self.awaitingHistory.insert(activeConversationID)
                     self.sessionsByConversation.removeValue(forKey: activeConversationID)
                     let projectID = self.projectIDProvider?(activeConversationID)
                     let mcpServers = await self.acpRegistry.effectiveMCPServers(
@@ -1144,6 +1190,7 @@ final class ConversationViewModel {
                         profilePath         : resolvedProfilePath,
                         profileID           : nil
                     )
+                    self.sessionUsage[activeConversationID] = SessionUsage(provider: provider)
 
                     if let remoteID = await client.remoteSessionID(for: sessionID),
                        !remoteID.isEmpty {
@@ -1222,6 +1269,8 @@ final class ConversationViewModel {
 
                 turn.promptedAt = .now
                 turn.model      = requestedSelection.model
+                self.lastProvider[activeConversationID]        = provider
+                self.sessionUsage[activeConversationID]?.model = requestedSelection.model
                 self.runs[activeConversationID]?.turn = turn
 
                 _ = try await client.prompt(
@@ -1646,6 +1695,11 @@ final class ConversationViewModel {
                         connectionGeneration: generation
                     )
                     if let adapter = self.adaptersByKey[key] {
+                        // It answers, so it has what it was told.
+                        if self.runs[adapter.conversationID]?.turn?.promptedAt != nil {
+                            self.awaitingHistory.remove(adapter.conversationID)
+                        }
+                        self.noteContext(update, in: adapter.conversationID)
                         await adapter.consume(update)
                     }
                 }
@@ -1664,6 +1718,8 @@ final class ConversationViewModel {
              .toolCall(let id, _),
              .toolCallUpdate(let id, _),
              .plan(let id, _),
+             .contextUpdated(let id, _, _),
+             .contextCompacted(let id),
              .turnCompleted(let id, _):
             id
         case .permissionRequested, .connectionStateChanged:

@@ -9,7 +9,7 @@ import Foundation
 final class ACPTurnAdapter {
 
     private let store          : any ConversationWriting
-    private let conversationID : UUID
+    let conversationID         : UUID
     private let assistantID    : UUID
     private let onToolStarted  : () -> Void
     private let onRefresh      : () -> Void
@@ -119,7 +119,7 @@ final class ACPTurnAdapter {
         case .turnCompleted:
             await finishIfNeeded()
 
-        case .plan, .permissionRequested, .connectionStateChanged:
+        case .plan, .permissionRequested, .contextUpdated, .contextCompacted, .connectionStateChanged:
             break
         }
     }

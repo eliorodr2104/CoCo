@@ -66,7 +66,7 @@ struct SidebarThreadRow: View {
                     Self.shape.strokeBorder(Color.primary.opacity(0.08))
                 }
             }
-            .modifier(SidebarReplySheen(replies: replies))
+            .modifier(ArrivalSheen(arrivals: replies))
             .contentShape(Self.shape)
             .contentShape(.focusEffect, Self.shape)
         }

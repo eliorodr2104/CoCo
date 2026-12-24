@@ -27,10 +27,21 @@ struct ShellView: View {
     private var conversationSource: InMemoryConversationSource
 
     @State
-    private var gitInspector: GitChangesViewModel = GitChangesViewModel(service: GitWorkspaceService())
+    private var gitInspector: GitChangesViewModel
 
     @State
-    private var isGitInspectorPresented: Bool = false
+    private var toolbar: ChatToolbarModel
+
+    @State
+    private var isInspectorPresented: Bool = false
+
+    /// The changes over the composer.
+    @State
+    private var diffCard: DiffCardModel
+
+    /// Goes up whenever the project's files may have changed: a turn ended, the app is in front again.
+    @State
+    private var projectRevision: Int = 0
 
     @State
     private var isFolderImporterVisible: Bool = false
@@ -51,12 +62,26 @@ struct ShellView: View {
     @State
     private var hasCompletedInitialRestore: Bool = false
 
+    /// The usage under the toolbar's ring.
+    @State
+    private var showsUsage: Bool = false
+
+    #if DEBUG
+    /// The Debug menu opened `Details`, which go when the sample does.
+    @State
+    private var hasSampleDetails: Bool = false
+    #endif
+
+    @Environment(\.openSettings)
+    private var openSettings
+
+    private let workspace = SystemWorkspaceOpening()
+
     init(services: AppServices? = nil) {
         let resolvedServices = services ?? AppServices()
         let isPreview        = resolvedServices.conversationStore.storageURL == nil
         let conversationID   = UUID()
         let source           = InMemoryConversationSource()
-        let workspace        = SystemWorkspaceOpening()
         let sidebar          = SidebarViewModel(
             projects: isPreview
                 ? SidebarViewModel.makeSampleProjects(primaryThreadID: conversationID)
@@ -143,6 +168,15 @@ struct ShellView: View {
                 )
             }
         }
+        let changes  = GitChangesViewModel(service: git)
+        let diffCard = DiffCardModel()
+        conversation.transcript.onShowChanges = { [weak changes, weak diffCard] words in
+            changes?.selectComparison(.uncommitted)
+            diffCard?.toggle(from: words)
+        }
+        _gitInspector       = State(initialValue: changes)
+        _diffCard           = State(initialValue: diffCard)
+        _toolbar            = State(initialValue: ChatToolbarModel(service: git))
         _conversation       = State(initialValue: conversation)
         _conversationSource = State(initialValue: source)
         _onboarding         = State(initialValue: OnboardingViewModel(services: resolvedServices))
@@ -261,40 +295,76 @@ struct ShellView: View {
                 .navigationTitle(sidebar.windowTitle)
                 .toolbar(removing: .title)
                 .toolbar {
-                    ToolbarItem(placement: .navigation) {
-                        titleBreadcrumb
-                    }
-                    .sharedBackgroundVisibility(.hidden)
-
-                    ToolbarItem(placement: .primaryAction) {
-                        Button {
-                            isGitInspectorPresented.toggle()
-                        } label: {
-                            Image(systemName: "arrow.triangle.branch")
+                    if let heading {
+                        ToolbarItem(placement: .navigation) {
+                            ChatTitle(
+                                title         : heading.title,
+                                project       : heading.project,
+                                git           : heading.git,
+                                width         : toolbar.titleWidth,
+                                onRename      : heading.onRename,
+                                onChooseFolder: heading.onChooseFolder,
+                                onOpenGit     : { words in
+                                    shownChanges.selectComparison(.uncommitted)
+                                    diffCard.toggle(from: words)
+                                }
+                            )
+                            // A name half written belongs to its own chat.
+                            .id(heading.id)
                         }
-                        .help("Toggle Git changes inspector.")
-                        .accessibilityLabel("Toggle Git changes inspector")
+                        .sharedBackgroundVisibility(.hidden)
+                    }
+
+                    ToolbarSpacer(.flexible)
+
+                    ToolbarItemGroup(placement: .primaryAction) {
+                        contextButton
+
+                        Button("Details", systemImage: "sidebar.trailing") {
+                            isInspectorPresented.toggle()
+                        }
+                        .help(isInspectorPresented ? "Hide the details" : "Show what changed in the project")
                     }
                 }
-                .inspector(isPresented: $isGitInspectorPresented) {
-                    GitChangesView(viewModel: gitInspector)
-                        .inspectorColumnWidth(
-                            min  : 280,
-                            ideal: 340,
-                            max  : 520
-                        )
+                .inspector(isPresented: $isInspectorPresented) {
+                    ChatInspector(
+                        changes : shownChanges,
+                        pieces  : shownConversation.pieces,
+                        onShow  : { words in
+                            // Open already, it shows the file that was pressed.
+                            if !diffCard.isOpen { diffCard.open(from: words) }
+                        },
+                        onOpen  : { workspace.open($0) },
+                        onReveal: { workspace.reveal($0) },
+                        onChooseFolder: activeProject.map { project in { chooseFolder(for: project.id) } }
+                    )
+                    .inspectorColumnWidth(
+                        min  : 280,
+                        ideal: ChatInspector.width,
+                        max  : 520
+                    )
                 }
-                .onChange(of: isGitInspectorPresented) { _, isPresented in
-                    if isPresented {
+                .onChange(of: showsChanges) {
+                    if showsChanges {
                         refreshGitInspector()
                     } else {
                         gitInspector.cancel()
                     }
                 }
-                .onChange(of: activeProjectFolderURL) {
-                    if isGitInspectorPresented {
+                .onChange(of: toolbar.git, initial: true) {
+                    conversation.transcript.uncommitted = toolbar.git
+                }
+                .onChange(of: conversation.composer.isAnswering) { _, isAnswering in
+                    if !isAnswering { projectRevision += 1 }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    projectRevision += 1
+                }
+                .task(id: projectState) {
+                    if showsChanges {
                         refreshGitInspector()
                     }
+                    await toolbar.refresh(activeProjectFolderURL)
                 }
                 .navigationSplitViewColumnWidth(
                     min  : 320,
@@ -307,11 +377,18 @@ struct ShellView: View {
         }
         .navigationTitle(sidebar.windowTitle)
         #if os(macOS)
+        // Over the chat, its details and the composer, which a piece goes between.
+        .overlay {
+            PieceFlightView(flight: shownConversation.pieces)
+                .id(ObjectIdentifier(shownConversation))
+        }
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .environment(\.stopShortcut, services.shortcut(for: .stopTurn).keyboardShortcut)
         .background { shortcutButtons }
         #if DEBUG
         .environment(services.debugPreview)
+        .onChange(of: services.debugPreview.showsShowcase, initial: true, placeSample)
+        .onChange(of: services.debugPreview.request?.id, openSample)
         #endif
         .onChange(of: services.projectsAwaitingSidebar, initial: true) {
             adoptPendingProjects()
@@ -339,6 +416,108 @@ struct ShellView: View {
         #endif
     }
 
+    /// The changes on screen, its own.
+    private var shownChanges: GitChangesViewModel {
+        #if DEBUG
+        services.debugPreview.workspace?.changes ?? gitInspector
+        #else
+        gitInspector
+        #endif
+    }
+
+    private var activeProject: SidebarProject? {
+        sidebar.selectedContext?.project ?? sidebar.draftProject
+    }
+
+    /// What the toolbar says of the chat on screen; nil only when there is no project to have one in.
+    private var heading: ChatHeading? {
+        #if DEBUG
+        if let sample = services.debugPreview.workspace {
+            return ChatHeading(
+                id            : nil,
+                title         : sample.title,
+                project       : DebugWorkspace.project,
+                git           : sample.git,
+                onRename      : { sample.title = $0 },
+                onChooseFolder: nil
+            )
+        }
+        #endif
+        guard let project = activeProject else { return nil }
+
+        let thread = sidebar.selectedContext?.thread
+        return ChatHeading(
+            id            : thread?.id,
+            title         : thread?.title ?? "New chat",
+            project       : project.name,
+            git           : toolbar.git,
+            onRename      : thread.map { thread in { sidebar.renameThread(thread.id, to: $0) } },
+            onChooseFolder: project.folderURL == nil ? { chooseFolder(for: project.id) } : nil
+        )
+    }
+
+    private var contextButton: some View {
+        let provider = shownConversation.composer.modelSelection.provider
+        var limits   = services.planLimits[provider]?.current()
+        var loadWeek = { await services.usageWeek() }
+        var ask      = {
+            if provider == .codex { await services.refreshCodexLimits() }
+        }
+        #if DEBUG
+        if let sample = services.debugPreview.workspace {
+            limits   = sample.limits
+            loadWeek = { sample.week }
+            ask      = {}
+        }
+        #endif
+        return ContextButton(
+            conversation: shownConversation,
+            limits      : limits,
+            loadWeek    : loadWeek,
+            askForLimits: ask,
+            onSettings  : {
+                services.requestedSettingsTab = .providers
+                openSettings()
+            },
+            isPresented : $showsUsage
+        )
+    }
+
+    #if DEBUG
+    /// The sample chat came or went, and what was open is of the other one.
+    private func placeSample() {
+        diffCard.close()
+        showsUsage = false
+        if let sample = services.debugPreview.showcase {
+            sample.transcript.onShowChanges = { words in
+                shownChanges.selectComparison(.uncommitted)
+                diffCard.toggle(from: words)
+            }
+        } else if hasSampleDetails {
+            hasSampleDetails     = false
+            isInspectorPresented = false
+        }
+    }
+
+    private func openSample() {
+        // After the sample itself is on screen, for the usage to have its button there.
+        Task {
+            try? await Task.sleep(for: .milliseconds(150))
+            switch services.debugPreview.request?.part {
+            case .usage:
+                showsUsage = true
+            case .details:
+                hasSampleDetails     = hasSampleDetails || !isInspectorPresented
+                isInspectorPresented = true
+            case .changes:
+                diffCard.open { nil }
+            case nil:
+                break
+            }
+        }
+    }
+    #endif
+
     private var showsSample: Bool {
         shownConversation !== conversation
     }
@@ -358,59 +537,23 @@ struct ShellView: View {
     }
 
     private var activeProjectFolderURL: URL? {
-        sidebar.selectedContext?.project.folderURL ?? sidebar.draftProject?.folderURL
+        activeProject?.folderURL
+    }
+
+    private var projectState: ChatToolbarModel.Refresh {
+        ChatToolbarModel.Refresh(
+            folder: activeProjectFolderURL,
+            chat  : sidebar.selectedThreadID,
+            count : projectRevision
+        )
+    }
+
+    private var showsChanges: Bool {
+        isInspectorPresented || diffCard.isOpen
     }
 
     private func refreshGitInspector() {
         gitInspector.load(directoryURL: activeProjectFolderURL)
-    }
-
-    private var titleBreadcrumb: some View {
-        HStack(spacing: 5) {
-            if let context = sidebar.selectedContext {
-                Text(context.project.name)
-                    .font(
-                        .system(
-                            size  : 12,
-                            weight: .regular
-                        )
-                    )
-                    .foregroundStyle(.secondary)
-
-                Text("/")
-                    .font(
-                        .system(
-                            size  : 12,
-                            weight: .regular
-                        )
-                    )
-                    .foregroundStyle(.tertiary)
-
-                Text(context.thread.title)
-                    .font(
-                        .system(
-                            size  : 12,
-                            weight: .medium
-                        )
-                    )
-                    .foregroundStyle(.primary)
-            } else {
-                Text("CoCo")
-                    .font(
-                        .system(
-                            size  : 12,
-                            weight: .medium
-                        )
-                    )
-                    .foregroundStyle(.primary)
-            }
-        }
-        .lineLimit(1)
-        .truncationMode(.tail)
-        .padding(
-            .horizontal,
-            6
-        )
     }
 
     private var conversationPane: some View {
@@ -431,14 +574,24 @@ struct ShellView: View {
             VStack(spacing: 0) {
                 statusBanners(for: activeProjectID)
 
-                ComposerHeightReader(composer: conversation.composer) { height in
-                    TranscriptHost(
-                        controller      : conversation.transcript,
-                        bottomInset     : height,
-                        preferences     : effectivePreferences,
-                        editorTypography: editorTypography,
-                        theme           : services.activeTheme
-                    )
+                // The rows go on under the toolbar, unless a banner is between them.
+                GeometryReader { pane in
+                    let toolbarHeight = pane.safeAreaInsets.top
+
+                    ComposerHeightReader(composer: conversation.composer) { height in
+                        TranscriptHost(
+                            controller      : conversation.transcript,
+                            topInset        : toolbarHeight,
+                            bottomInset     : height,
+                            preferences     : effectivePreferences,
+                            editorTypography: editorTypography,
+                            theme           : services.activeTheme
+                        )
+                    }
+                    .overlay(alignment: .top) {
+                        ToolbarFade(toolbarHeight: toolbarHeight)
+                    }
+                    .ignoresSafeArea(edges: .top)
                 }
             }
 
@@ -485,6 +638,7 @@ struct ShellView: View {
                     conversation.revealQuote(messageID)
                 },
                 quoteCard             : conversation.quoteCard,
+                diff                  : (diffCard, shownChanges),
                 onSteer               : {
                     conversation.steer()
                 },
@@ -502,9 +656,10 @@ struct ShellView: View {
                 }
             )
         }
-        // Over the chat and the composer both, which a piece goes between.
-        .overlay {
-            PieceFlightView(flight: conversation.pieces)
+        .onGeometryChange(for: CGRect.self) { proxy in
+            proxy.frame(in: .global)
+        } action: { frame in
+            toolbar.place(in: frame)
         }
         .id(ObjectIdentifier(conversation))
         .onChange(of: sidebar.projects) { _, updated in
@@ -512,6 +667,7 @@ struct ShellView: View {
         }
         .onChange(of: sidebar.selectedThreadID) {
             closeSample()
+            diffCard.close()
             guard hasCompletedInitialRestore,
                   let selectedID = sidebar.selectedThreadID else { return }
 
@@ -587,8 +743,7 @@ struct ShellView: View {
                     message    : "Could not find \(url.path). Locate the folder before sending.",
                     actionTitle: "Locate…",
                     onAction   : {
-                        relocatingProjectID = activeProjectID
-                        isFolderImporterVisible = true
+                        chooseFolder(for: activeProjectID)
                     },
                     onDismiss  : {
                         dismissedMissingProjectIDs.insert(activeProjectID)
@@ -601,8 +756,7 @@ struct ShellView: View {
                     message    : "\(url.path) is not a directory. Choose a valid folder before sending.",
                     actionTitle: "Locate…",
                     onAction   : {
-                        relocatingProjectID = activeProjectID
-                        isFolderImporterVisible = true
+                        chooseFolder(for: activeProjectID)
                     },
                     onDismiss  : {
                         dismissedMissingProjectIDs.insert(activeProjectID)
@@ -634,7 +788,15 @@ struct ShellView: View {
         )
     }
 
+    /// Links a project to its folder, or to another one.
+    private func chooseFolder(for projectID: UUID) {
+        relocatingProjectID     = projectID
+        isFolderImporterVisible = true
+    }
+
     private func chooseFolderForDraft() {
+        // One that was called off before it was for another project.
+        relocatingProjectID = nil
         Task { @MainActor in
             isFolderImporterVisible = true
         }

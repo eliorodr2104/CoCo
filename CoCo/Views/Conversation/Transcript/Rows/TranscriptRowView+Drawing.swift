@@ -59,6 +59,7 @@ extension TranscriptRowView {
         default:
             break
         }
+        if handoffSweep != nil { return }
         // The Metal sweep draws them while they change.
         if index == 0, lineMorph != nil { return }
         guard stacks[index] != nil else { return }
@@ -128,6 +129,7 @@ extension TranscriptRowView {
         case .line, .divider:
             // A quiet caption with no surface of its own; focus still outlines it.
             let frame = geometry.text.insetBy(dx: -6, dy: -2)
+            if case .providerChanged(let handoff) = row.item.kind { drawHandoff(handoff, of: row) }
             if row.item.kind == .thinking, let line = geometry.blocks.first {
                 drawLineMarks(row, header: line)
             } else if let header = Self.lineFrame(of: row) {

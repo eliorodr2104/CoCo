@@ -174,6 +174,7 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
         let summary       : String
         let detail        : String?
         let suggestions   : [SuggestionRecord]
+        let handoff       : ProviderHandoff?
 
         init(
             id            : UUID,
@@ -184,7 +185,8 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
             type          : ConversationEventType,
             summary       : String = "",
             detail        : String? = nil,
-            suggestions   : [SuggestionRecord] = []
+            suggestions   : [SuggestionRecord] = [],
+            handoff       : ProviderHandoff? = nil
         ) {
             self.id             = id
             self.conversationID = conversationID
@@ -195,6 +197,7 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
             self.summary        = summary
             self.detail         = detail
             self.suggestions    = suggestions
+            self.handoff        = handoff
         }
 
         init(from event: ConversationEvent) {
@@ -207,6 +210,7 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
             self.summary        = event.summary
             self.detail         = event.detail
             self.suggestions    = event.suggestions.map(SuggestionRecord.init(from:))
+            self.handoff        = event.handoff
         }
 
         var event: ConversationEvent {
@@ -220,8 +224,26 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
                 summary       : summary,
                 detail        : detail,
                 interaction   : nil,
-                suggestions   : suggestions.map(\.suggestion)
+                suggestions   : suggestions.map(\.suggestion),
+                handoff       : handoff
             )
+        }
+    }
+
+    /// An event of a file that a later version may have written: a kind this one does not know is left out, instead of
+    /// making the whole file unreadable.
+    private struct KnownEvent: Decodable {
+
+        private enum CodingKeys: String, CodingKey {
+
+            case type
+        }
+
+        let record: EventRecord?
+
+        init(from decoder: any Decoder) throws {
+            let type = try decoder.container(keyedBy: CodingKeys.self).decode(String.self, forKey: .type)
+            record = ConversationEventType(rawValue: type) == nil ? nil : try EventRecord(from: decoder)
         }
     }
 
@@ -304,7 +326,7 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
         self.projects         = try container.decodeIfPresent([ProjectRecord].self, forKey: .projects) ?? []
         self.threads          = try container.decodeIfPresent([ThreadRecord].self, forKey: .threads) ?? []
         self.messages         = try container.decodeIfPresent([MessageRecord].self, forKey: .messages) ?? []
-        self.events           = try container.decodeIfPresent([EventRecord].self, forKey: .events) ?? []
+        self.events           = try container.decodeIfPresent([KnownEvent].self, forKey: .events)?.compactMap(\.record) ?? []
         self.sessionBindings  = try container.decodeIfPresent([SessionBinding].self, forKey: .sessionBindings) ?? []
         self.selectedThreadID = try container.decodeIfPresent(UUID.self, forKey: .selectedThreadID)
         self.draftProjectID   = try container.decodeIfPresent(UUID.self, forKey: .draftProjectID)

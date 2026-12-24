@@ -150,7 +150,7 @@ extension TranscriptController {
     func extendSelection(to point: CGPoint) {
         guard var selection = textSelection else { return }
         let visible = scrollView.contentView.bounds
-        let clamped = CGPoint(x: point.x, y: min(max(point.y, visible.minY), visible.maxY - 1))
+        let clamped = CGPoint(x: point.x, y: min(max(point.y, visibleTop), visible.maxY - 1))
         guard let hit = selectionPoint(at: clamped) else { return }
         selection.focus = hit
         select(selection)

@@ -19,6 +19,8 @@ struct ConversationComposer: View {
     var onRevealQuote: (UUID) -> Void = { _ in }
     /// The card where a quote is written, when there is one.
     var quoteCard    : QuoteCardModel?
+    /// The changes over the composer, when there is a project to have them.
+    var diff         : (card: DiffCardModel, changes: GitChangesViewModel)?
     var onRelease    : (() -> Void)?
     var onSteer      : (() -> Void)?
     var onAddProvider: () -> Void = {}
@@ -103,7 +105,7 @@ struct ConversationComposer: View {
                 .boxed(resolvedControls)
                 .composerScrollPill(
                     pill        : scrollPill,
-                    isSuppressed: viewModel.openPanel != nil || quoteCard?.isOpen == true,
+                    isSuppressed: viewModel.openPanel != nil || quoteCard?.isOpen == true || diff?.card.isOpen == true,
                     shoulder    : rise.total,
                     onTap       : onScrollToBottom
                 )
@@ -120,12 +122,23 @@ struct ConversationComposer: View {
                         )
                     }
                 }
+                .overlay(alignment: .topLeading) {
+                    if let diff, let pieces {
+                        DiffCardView(
+                            model  : diff.card,
+                            changes: diff.changes,
+                            pieces : pieces,
+                            shelf  : $shelf
+                        )
+                    }
+                }
         }
         .onChange(of: viewModel.openPanel) {
             if viewModel.openPanel != nil {
                 showsOutgoing = false
                 showsQuotes   = false
                 quoteCard?.cancel()
+                diff?.card.cancel()
             } else if quoteCard?.isOpen != true {
                 viewModel.requestFocus()
             }
@@ -140,10 +153,20 @@ struct ConversationComposer: View {
         // One thing at a time over the conversation.
         .onChange(of: quoteCard?.isOpen) {
             if quoteCard?.isOpen == true {
+                diff?.card.cancel()
                 viewModel.openPanel = nil
                 showsOutgoing       = false
                 showsQuotes         = false
             } else if viewModel.openPanel == nil {
+                viewModel.requestFocus()
+            }
+        }
+        .onChange(of: diff?.card.isOpen) {
+            if diff?.card.isOpen == true {
+                quoteCard?.cancel()
+                viewModel.openPanel = nil
+                showsOutgoing       = false
+                showsQuotes         = false
                 viewModel.requestFocus()
             }
         }

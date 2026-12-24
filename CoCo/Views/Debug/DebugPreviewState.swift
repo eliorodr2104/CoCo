@@ -32,11 +32,29 @@ final class DebugPreviewState {
     /// The sample chat on screen in place of the open one, when any.
     private(set) var showcase: ConversationViewModel?
 
+    /// The toolbar, the usage and the changes around it.
+    private(set) var workspace: DebugWorkspace?
+
+    /// The part of the sample asked for last. Another each time, for one that was closed since.
+    private(set) var request: (id: Int, part: DebugWorkspace.Part)?
+
     let composer = ComposerViewModel(recipient: "CoCo")
 
     var showsShowcase: Bool {
         get { showcase != nil }
-        set { showcase = newValue ? DebugShowcase.makeConversation() : nil }
+        set {
+            guard newValue != (showcase != nil) else { return }
+
+            workspace = newValue ? DebugWorkspace(root: DebugShowcase.checkout) : nil
+            showcase  = newValue ? DebugShowcase.makeConversation() : nil
+            request   = nil
+        }
+    }
+
+    /// Opens a part of the sample, with the sample itself when it is not there.
+    func open(_ part: DebugWorkspace.Part) {
+        showsShowcase = true
+        request       = ((request?.id ?? 0) + 1, part)
     }
 
     // Read from the sample itself, so closing a strip from its own button unticks the menu.

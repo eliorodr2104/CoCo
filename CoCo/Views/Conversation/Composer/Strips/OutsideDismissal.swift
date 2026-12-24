@@ -12,6 +12,8 @@ struct OutsideDismissal: NSViewRepresentable {
     var onOutside: (() -> Void)?
     /// Command-Return.
     var onConfirm: (() -> Void)?
+    /// The left arrow (-1) or the right one (1), unless they move among words being written.
+    var onArrow  : ((Int) -> Void)?
 
     func makeNSView(context: Context) -> Watcher {
         Watcher()
@@ -24,6 +26,7 @@ struct OutsideDismissal: NSViewRepresentable {
         view.onDismiss = onDismiss
         view.onOutside = onOutside ?? onDismiss
         view.onConfirm = onConfirm
+        view.onArrow   = onArrow
         view.isActive  = isActive
     }
 
@@ -39,6 +42,7 @@ struct OutsideDismissal: NSViewRepresentable {
         var onDismiss: (() -> Void)?
         var onOutside: (() -> Void)?
         var onConfirm: (() -> Void)?
+        var onArrow  : ((Int) -> Void)?
 
         var isActive = false {
             didSet {
@@ -74,6 +78,8 @@ struct OutsideDismissal: NSViewRepresentable {
             if let field = window?.firstResponder as? NSTextView, field.hasMarkedText() {
                 return false
             }
+            // A note being written ends by itself, and moves in its own words.
+            if window?.firstResponder is DiffNoteText { return false }
             switch key.keyCode {
                 case 53:
                     onDismiss?()
@@ -83,6 +89,12 @@ struct OutsideDismissal: NSViewRepresentable {
                     guard let onConfirm, key.modifierFlags.contains(.command) else { return false }
 
                     onConfirm()
+                    return true
+                case 123, 124:
+                    let isWriting = (window?.firstResponder as? NSTextView).map { $0.isEditable && !$0.string.isEmpty } ?? false
+                    guard let onArrow, !isWriting, key.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]) else { return false }
+
+                    onArrow(key.keyCode == 123 ? -1 : 1)
                     return true
                 default:
                     return false

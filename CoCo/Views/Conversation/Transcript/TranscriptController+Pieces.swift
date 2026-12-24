@@ -117,44 +117,21 @@ extension TranscriptController {
         radius   : CGFloat = ToolLineMetrics.boxRadius,
         in place : Int
     ) -> PieceFlight.Load? {
-        guard let view = rowView(at: place), let window = view.window else { return nil }
+        guard let view = rowView(at: place) else { return nil }
 
         var seen = scrollView.contentView.bounds
-        seen.size.height -= max(0, bottomInset)
+        seen = CGRect(x: seen.minX, y: visibleTop, width: seen.width, height: seen.maxY - visibleTop - max(0, bottomInset))
         let drift = view.drift(of: rows[place])
         let area  = view.backingAlignedRect(
             area.offsetBy(dx: drift, dy: 0).intersection(view.convert(seen, from: collectionView)).intersection(view.bounds),
             options: .alignAllEdgesNearest
         )
-        guard area.width > 1, area.height > 1, let drawn = view.bitmapImageRepForCachingDisplay(in: area) else { return nil }
+        guard let load = PieceFlight.Load(piece, showing: area, of: view, on: TranscriptColors.codeSurface(style.theme), radius: radius) else { return nil }
 
-        view.cacheDisplay(in: area, to: drawn)
-        guard let picture = onGround(drawn, of: view) else { return nil }
-
-        let inWindow = view.convert(area, to: nil)
         pieceFlight?.onLift = { [weak view] isLifted in
             view?.liftedArea = isLifted ? area : nil
         }
-        return PieceFlight.Load(
-            quote : piece,
-            image : picture,
-            source: CGRect(x: inWindow.minX, y: window.frame.height - inWindow.maxY, width: inWindow.width, height: inWindow.height),
-            radius: radius
-        )
-    }
-
-    /// The picture with the theme's surface behind it: words alone would be lost over the chat they fly over.
-    private func onGround(_ drawn: NSBitmapImageRep, of view: NSView) -> CGImage? {
-        guard let image = drawn.cgImage,
-              let context = QuoteLiftRenderer.context(width: image.width, height: image.height) else { return nil }
-
-        let whole = CGRect(x: 0, y: 0, width: image.width, height: image.height)
-        view.effectiveAppearance.performAsCurrentDrawingAppearance {
-            context.setFillColor(TranscriptColors.codeSurface(style.theme).cgColor)
-        }
-        context.fill(whole)
-        context.draw(image, in: whole)
-        return context.makeImage()
+        return load
     }
 }
 #endif

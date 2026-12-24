@@ -145,6 +145,9 @@ final class TranscriptRowView: NSView {
     var blurMorph : MetalBlurMorphView?
     var isMorphing = false
 
+    /// The light over the line that says another agent goes on, while it plays.
+    var handoffSweep: HandoffSweepView?
+
     /// True while the pointer is over a tool line's summary, which then lifts like a button.
     var isHoveringLine = false { didSet { if isHoveringLine != oldValue { needsDisplay = true } } }
     var hoverArea: NSTrackingArea?
@@ -164,6 +167,10 @@ final class TranscriptRowView: NSView {
 
     /// The message's buttons, made the first time the pointer or the keyboard asks for them.
     var messageBar     : MessageActionBar?
+    /// What the turn left to commit, at the end of the chat's last one.
+    var changesLink    : ChangesLink?
+    /// Called when that is pressed, with where its words are.
+    var onShowChanges  : ((_ words: @escaping () -> QuoteOrigin?) -> Void)?
     /// What can be done about each step that failed, by the block it is in.
     var failureActions : [Int: ToolFailureActions] = [:]
     /// The light that runs around a failure.

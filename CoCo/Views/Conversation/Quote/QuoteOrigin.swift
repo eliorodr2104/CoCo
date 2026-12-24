@@ -29,4 +29,21 @@ struct QuoteOrigin {
         lines.reduce(.null) { $0.union($1) }
     }
 }
+
+extension QuoteOrigin {
+
+    /// The words `view` shows, or that it lies under; nil when it is out of sight.
+    @MainActor
+    init?(words view: NSView, hasPicture: Bool = false) {
+        guard !view.visibleRect.isEmpty, let frame = view.globalFrame(of: view.bounds) else { return nil }
+
+        self.init(lines: [frame])
+        guard hasPicture, let drawn = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+
+        view.cacheDisplay(in: view.bounds, to: drawn)
+        let picture = NSImage(size: view.bounds.size)
+        picture.addRepresentation(drawn)
+        self.picture = picture
+    }
+}
 #endif

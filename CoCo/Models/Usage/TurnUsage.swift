@@ -12,6 +12,8 @@ nonisolated struct TurnUsage: Sendable, Hashable {
     /// How full the session's context is, for agents that report only that.
     var contextTokens: Int?
     var contextWindow: Int?
+    /// The agent compacted its context during the turn.
+    var wasCompacted = false
 
     /// The model that answered, used when the turn did not ask for one.
     var model : String?
@@ -42,7 +44,8 @@ nonisolated struct TurnUsage: Sendable, Hashable {
     /// Reads the `result` event of `claude --output-format=stream-json`.
     ///
     /// Its `usage` covers this run alone, also with `--resume`. `modelUsage` and `total_cost_usd`
-    /// keep growing with the session, so only the model's name is taken from there.
+    /// keep growing with the session, so only the model's name and, when it says one, the size of its context
+    /// are taken from there.
     init(claudeResult json: JSONValue) {
         let usage   = json["usage"]
         let written = Self.count(usage?["cache_creation_input_tokens"])
@@ -51,6 +54,7 @@ nonisolated struct TurnUsage: Sendable, Hashable {
             inputTokens : Self.count(usage?["input_tokens"]).map { $0 + (written ?? 0) },
             cachedTokens: Self.count(usage?["cache_read_input_tokens"]),
             outputTokens: Self.count(usage?["output_tokens"]),
+            contextWindow: models.count == 1 ? Self.count(models.values.first?["contextWindow"]) : nil,
             model       : models.count == 1 ? models.keys.first : nil
         )
     }
@@ -73,6 +77,22 @@ nonisolated struct TurnUsage: Sendable, Hashable {
             contextTokens: Self.count(json["used"]),
             contextWindow: Self.count(json["size"])
         )
+    }
+
+    /// Reads how full Claude's context is from one message of `claude --output-format=stream-json`: all that was
+    /// read to write it. The `result` adds up every message of the turn, which says nothing about the context.
+    ///
+    /// Nil for a subagent's message, which has a context of its own.
+    init?(claudeMessage json: JSONValue) {
+        guard json["parent_tool_use_id"]?.stringValue == nil,
+              let usage = json["message"]?["usage"],
+              let input = Self.count(usage["input_tokens"]) else { return nil }
+
+        let cached = Self.count(usage["cache_read_input_tokens"]) ?? 0
+        let tokens = input + cached + (Self.count(usage["cache_creation_input_tokens"]) ?? 0)
+        guard tokens > 0 else { return nil }
+
+        self.init(contextTokens: tokens)
     }
 
     /// The part of these running totals that came after `previous`. A total that went backwards says

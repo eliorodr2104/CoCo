@@ -26,6 +26,14 @@ struct ComposerScrollPill: ViewModifier {
         )
     }
 
+    /// When the drop is about 70% of its way up `riseAnimation`, and starts to open.
+    private static let opening = 0.05
+
+    /// All there is under Reduce Motion.
+    private static var fadeAnimation: Animation {
+        .easeOut(duration: 0.15)
+    }
+
     private static var openContentAnimation: Animation {
         .easeOut(duration: 0.1)
             .delay(0.03)
@@ -195,65 +203,23 @@ struct ComposerScrollPill: ViewModifier {
     private var pillLayer: some View {
         ZStack(alignment: .bottom) {
             if isMounted, let displayed {
-                Button(action: onTap) {
-                    let foregroundColor: Color = displayed.isAccent
-                        ? theme.accentLabelColor(in: colorScheme, isActive: appearsActive)
-                        : .primary
-
-                    HStack(spacing: 6) {
-                        Image(systemName: "arrow.down")
-                            .font(
-                                .system(
-                                    size  : 12,
-                                    weight: .semibold
-                                )
-                            )
-
-                        MetalBlurText(
-                            displayed.title,
-                            font     : .systemFont(ofSize: 13, weight: .medium),
-                            textColor: foregroundColor
+                button(for: displayed)
+                    .modifier(
+                        ArrivalSheen(
+                            arrivals    : displayed.newMessages,
+                            cornerRadius: Self.pillHeight / 2,
+                            isOnAccent  : displayed.isAccent
                         )
+                    )
+                    .transition(reducesMotion ? .opacity : .identity)
+                    .accessibilityLabel(
+                        displayed.title == "Scroll to end"
+                            ? displayed.title
+                            : "\(displayed.title). Jump to latest message"
+                    )
+                    .onAppear {
+                        expand()
                     }
-                    .foregroundStyle(foregroundColor)
-                    .padding(
-                        .horizontal,
-                        14
-                    )
-                    .frame(height: Self.pillHeight)
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .fixedSize()
-                .opacity(isContentVisible ? 1 : 0)
-                .modifier(
-                    ComposerDroplet(
-                        rise        : rise,
-                        isOpen      : isOpen,
-                        cornerRadius: Self.pillHeight / 2,
-                        gap         : glassGap,
-                        // Anchor just inside the composer's top rim so the drop merges and
-                        // dissolves right at the edge instead of sliding behind the glass.
-                        sinkDepth   : glassGap + 2,
-                        dropSide    : Self.dropSide,
-                        detachLift  : Self.detachLift,
-                        // Blend continuously from the composer's glass tint to accent so the pill
-                        // matches the composer at rest and transitions smoothly on new messages.
-                        tint        : ComposerBox.glassTint(theme).mix(
-                            with: Color(theme.accentColorName),
-                            by  : accentAmount
-                        )
-                    )
-                )
-                .transition(.identity)
-                .accessibilityLabel(
-                    displayed.title == "Scroll to end"
-                        ? displayed.title
-                        : "\(displayed.title). Jump to latest message"
-                )
-                .onAppear {
-                    expand()
-                }
             }
         }
         .padding(
@@ -268,12 +234,84 @@ struct ComposerScrollPill: ViewModifier {
         )
     }
 
+    @ViewBuilder
+    private func button(for displayed: TranscriptController.ScrollPill) -> some View {
+        // Blend continuously from the composer's glass tint to accent so the pill
+        // matches the composer at rest and transitions smoothly on new messages.
+        let tint = ComposerBox.glassTint(theme).mix(
+            with: Color(theme.accentColorName),
+            by  : accentAmount
+        )
+        if reducesMotion {
+            // Glass does not follow an opacity around it: it comes and goes by its own transition.
+            label(for: displayed)
+                .liquidGlassSurface(in: Capsule(), tint: tint)
+                .glassEffectTransition(.materialize)
+        } else {
+            label(for: displayed)
+                .modifier(
+                    ComposerDroplet(
+                        rise        : rise,
+                        isOpen      : isOpen,
+                        cornerRadius: Self.pillHeight / 2,
+                        gap         : glassGap,
+                        // Anchor just inside the composer's top rim so the drop merges and
+                        // dissolves right at the edge instead of sliding behind the glass.
+                        sinkDepth   : glassGap + 2,
+                        dropSide    : Self.dropSide,
+                        detachLift  : Self.detachLift,
+                        tint        : tint
+                    )
+                )
+        }
+    }
+
+    private func label(for displayed: TranscriptController.ScrollPill) -> some View {
+        Button(action: onTap) {
+            let foregroundColor: Color = displayed.isAccent
+                ? theme.accentLabelColor(in: colorScheme, isActive: appearsActive)
+                : .primary
+
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.down")
+                    .font(
+                        .system(
+                            size  : 12,
+                            weight: .semibold
+                        )
+                    )
+
+                MetalBlurText(
+                    displayed.title,
+                    font     : .systemFont(ofSize: 13, weight: .medium),
+                    textColor: foregroundColor
+                )
+            }
+            .foregroundStyle(foregroundColor)
+            .padding(
+                .horizontal,
+                14
+            )
+            .frame(height: Self.pillHeight)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .opacity(isContentVisible ? 1 : 0)
+    }
+
     private func syncVisibility() {
         if isTargetVisible {
-            if isMounted || reducesMotion {
+            if isMounted {
                 expand()
+            } else {
+                rise             = reducesMotion ? 1 : 0
+                isOpen           = reducesMotion
+                isContentVisible = reducesMotion
             }
-            isMounted = true
+            withAnimation(reducesMotion ? Self.fadeAnimation : nil) {
+                isMounted = true
+            }
         } else {
             collapse()
         }
@@ -296,23 +334,18 @@ struct ComposerScrollPill: ViewModifier {
             return
         }
 
-        withAnimation(
-            Self.riseAnimation,
-            completionCriteria: .logicallyComplete
-        ) {
+        withAnimation(Self.riseAnimation) {
             rise = 1
-        } completion: {
-            guard isTargetVisible, rise == 1, !isOpen else { return }
-
-            spread()
         }
+        // On its way up still, so that rising and opening are one movement.
+        spread(after: Self.opening)
     }
 
-    private func spread() {
-        withAnimation(Self.spreadAnimation) {
+    private func spread(after delay: Double = 0) {
+        withAnimation(Self.spreadAnimation.delay(delay)) {
             isOpen = true
         }
-        withAnimation(Self.openContentAnimation) {
+        withAnimation(Self.openContentAnimation.delay(delay)) {
             isContentVisible = true
         }
     }
@@ -320,11 +353,9 @@ struct ComposerScrollPill: ViewModifier {
     private func collapse() {
         guard isMounted else { return }
         guard !reducesMotion else {
-            isContentVisible = false
-            rise             = 0
-            isOpen           = false
-            isMounted        = false
-            displayed        = nil
+            withAnimation(Self.fadeAnimation) {
+                isMounted = false
+            }
             return
         }
 

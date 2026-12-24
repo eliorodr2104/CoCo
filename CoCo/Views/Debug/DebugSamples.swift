@@ -60,8 +60,12 @@ enum DebugSamples {
 
     // MARK: - Usage
 
-    /// Twenty-six weeks of three agents: busier on weekdays, picking up over time.
     static func usageDigest(now: Date = .now, calendar: Calendar = .current) -> UsageDigest? {
+        UsageDigest(days: usageDays(now: now, calendar: calendar), now: now, calendar: calendar)
+    }
+
+    /// Twenty-six weeks of three agents: busier on weekdays, picking up over time.
+    static func usageDays(now: Date = .now, calendar: Calendar = .current) -> [UsageDay] {
         let agents: [(provider: ModelProvider, model: String, share: Double)] = [
             (.claudeCode, "claude-opus-5-5", 7),
             (.codex, "gpt-5.4", 4),
@@ -88,7 +92,7 @@ enum DebugSamples {
                 days.append(day)
             }
         }
-        return UsageDigest(days: days, now: now, calendar: calendar)
+        return days
     }
 
     static func codexLimits(now: Date = .now) -> ProviderLimits? {

@@ -117,6 +117,7 @@ extension TranscriptController {
             avatar: row.item.authorID == nil ? nil : avatar,
             selection: drawnSelection(ofRow: index)
         )
+        showChanges(in: cell, at: index)
         cell.rowView.focusedAction = focusedAction?.id == id ? focusedAction?.action : nil
         cell.rowView.showsFocusRing = showsFocusRing
         cell.rowView.isBubbleSelected = row.item.messageID.map(bubbleSelection.contains) ?? false
@@ -278,6 +279,8 @@ extension TranscriptController {
             guard let cell = collectionView.item(at: IndexPath(item: index, section: 0)) as? TranscriptCell
             else { continue }
             cell.playEntrance(reducesMotion: reduces)
+            // Only for a reader who is there to see it.
+            if wasAtBottom { cell.rowView.playHandoff() }
         }
         return [:]
     }

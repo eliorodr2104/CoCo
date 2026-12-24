@@ -7,7 +7,7 @@ import Foundation
 enum DebugShowcase {
 
     /// The checkout this build was made from, so the sample's file links open.
-    private static let checkout = URL(filePath: #filePath)
+    static let checkout = URL(filePath: #filePath)
         .deletingLastPathComponent()
         .appending(path: "../../..")
         .standardizedFileURL
@@ -28,6 +28,12 @@ enum DebugShowcase {
         model.transcript.usesExternalScrollPill = true
         model.workingDirectoryProvider          = { _ in checkout }
         model.transcript.gitHistory             = { _ in history }
+        model.transcript.uncommitted            = DebugGit.summary
+        let selection                           = model.composer.modelSelection
+        model.sessionUsage[model.conversationID] = DebugWorkspace.usage(
+            provider: selection.provider,
+            model   : selection.model
+        )
         // The sample has no sidebar to file a fork in, and opens it in its own place.
         model.onForked                          = { [weak model] _, copy in model?.openConversation(copy) }
         Task {

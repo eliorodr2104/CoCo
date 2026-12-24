@@ -43,6 +43,13 @@ nonisolated enum TranscriptWording {
         }
     }
 
+    /// Who goes on with the chat, and what it was told.
+    static func handoff(_ handoff: ProviderHandoff) -> String {
+        let provider = handoff.to.title
+        let name     = handoff.model.map { $0.hasPrefix(provider) ? $0 : "\(provider) · \($0)" } ?? provider
+        return "\(name) continues from \(handoff.from.title), with this chat’s history"
+    }
+
     static func failed(by name: String) -> String {
         name.isEmpty ? "The response failed." : "\(name) could not finish this response."
     }
@@ -187,6 +194,8 @@ nonisolated enum TranscriptWording {
             return label
         case .contextSeparator(let change):
             return context(change, at: item.date)
+        case .providerChanged(let handoff):
+            return self.handoff(handoff)
         case .executionFailed(let reason, _):
             return reason.isEmpty ? failed(by: assistantName) : "\(failed(by: assistantName)) \(reason)"
         case .turnEnded(let status):

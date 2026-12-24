@@ -20,6 +20,7 @@ extension TranscriptRowView {
         if previousRow == nil { endArrivals() }
         if previousRow == nil { endBlurMorph() }
         if previousRow == nil { endLineMorph() }
+        if previousRow == nil { endHandoff() }
         let oldLine     = self.row.flatMap(Self.lineFrame(of:))
         let oldQuotes   = self.row?.geometry.quotes ?? []
         if previousRow == nil { flashAmount = 0 }

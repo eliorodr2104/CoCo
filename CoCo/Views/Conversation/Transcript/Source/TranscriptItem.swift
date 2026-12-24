@@ -33,6 +33,7 @@ nonisolated struct TranscriptItem: Sendable, Hashable, Identifiable {
         case thinking
         case daySeparator(label: String)
         case contextSeparator(ContextChange)
+        case providerChanged(ProviderHandoff)
         case executionFailed(reason: String, suggestions: [TerminalCommandSuggestion] = [])
         /// The end of a turn whose last word was no message, which would say it itself (`turn`).
         case turnEnded(TurnStatus)
@@ -61,7 +62,7 @@ nonisolated struct TranscriptItem: Sendable, Hashable, Identifiable {
 
     var isSeparator: Bool {
         switch kind {
-        case .daySeparator, .contextSeparator: true
+        case .daySeparator, .contextSeparator, .providerChanged: true
         default: false
         }
     }
@@ -106,6 +107,8 @@ nonisolated struct TranscriptItem: Sendable, Hashable, Identifiable {
             label
         case .contextSeparator(let change):
             TranscriptWording.context(change, at: date)
+        case .providerChanged(let handoff):
+            TranscriptWording.handoff(handoff)
         case .executionFailed(let reason, _):
             reason
         case .activityNotShown:

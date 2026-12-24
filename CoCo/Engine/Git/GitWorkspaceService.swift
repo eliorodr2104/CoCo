@@ -126,15 +126,21 @@ nonisolated final class GitWorkspaceService: GitWorkspaceServing, Sendable {
     func changes(in workspace: GitWorkspace, comparison: GitComparison) async throws(GitError) -> GitChangeSet {
         try validateDirectory(workspace.rootURL)
 
-        switch comparison {
-        case .workingTree:
-            return try await loadWorkingTreeChanges(in: workspace, comparison: comparison)
+        // What the files as they are now, or what is staged, are compared with.
+        let target: [String] = switch comparison {
+        case .uncommitted:
+            ["--end-of-options", workspace.isUnborn ? Self.emptyTree : try await commit(named: "HEAD", in: workspace)]
         case .staged:
-            return try await loadStagedChanges(in: workspace, comparison: comparison)
+            ["--cached"]
         case .branch(let base):
-            let validatedBase = try Self.validateRevision(base)
-            return try await loadBranchChanges(in: workspace, base: validatedBase, comparison: comparison)
+            ["--end-of-options", try await commit(named: Self.validateRevision(base), in: workspace)]
         }
+        return try await loadChanges(
+            in          : workspace,
+            comparison  : comparison,
+            target      : target,
+            hasUntracked: comparison == .uncommitted
+        )
     }
 
     func worktrees(in workspace: GitWorkspace) async throws(GitError) -> [GitWorktree] {
@@ -155,157 +161,13 @@ nonisolated final class GitWorkspaceService: GitWorkspaceServing, Sendable {
 
     // MARK: - Comparison loaders
 
-    private func loadWorkingTreeChanges(
-        in workspace: GitWorkspace,
-        comparison: GitComparison
-    ) async throws(GitError) -> GitChangeSet {
-        let statusOutput = try await runGit(
-            arguments: ["status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all"],
-            in: workspace.rootURL,
-            timeout: inspectTimeout,
-            maxStdoutBytes: Self.maxMetadataBytes,
-            truncateOnLimit: false
-        )
-        guard statusOutput.exitCode == 0 else {
-            throw Self.classifyFailure(exitCode: statusOutput.exitCode, stderr: statusOutput.stderrText)
-        }
-        let statusSnapshot = GitOutputParser.parseStatus(data: statusOutput.stdout)
+    /// The tree with nothing in it, which every repository knows: what a first commit is compared with.
+    private static let emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
-        let nameStatusOutput = try await runGit(
-            arguments: ["diff", "--no-ext-diff", "--no-textconv", "-M", "--name-status", "-z", "--"],
-            in: workspace.rootURL,
-            timeout: diffTimeout,
-            maxStdoutBytes: Self.maxMetadataBytes,
-            truncateOnLimit: false
-        )
-        guard nameStatusOutput.exitCode == 0 else {
-            throw Self.classifyFailure(exitCode: nameStatusOutput.exitCode, stderr: nameStatusOutput.stderrText)
-        }
-
-        let numstatOutput = try await runGit(
-            arguments: ["diff", "--no-ext-diff", "--no-textconv", "-M", "--numstat", "-z", "--"],
-            in: workspace.rootURL,
-            timeout: diffTimeout,
-            maxStdoutBytes: Self.maxMetadataBytes,
-            truncateOnLimit: false
-        )
-        guard numstatOutput.exitCode == 0 else {
-            throw Self.classifyFailure(exitCode: numstatOutput.exitCode, stderr: numstatOutput.stderrText)
-        }
-
-        let patchOutput = try await runGit(
-            arguments: ["diff", "--no-ext-diff", "--no-textconv", "-M", "--"],
-            in: workspace.rootURL,
-            timeout: diffTimeout,
-            maxStdoutBytes: maxPatchBytes,
-            truncateOnLimit: true
-        )
-        if !patchOutput.wasTruncated && patchOutput.exitCode != 0 {
-            throw Self.classifyFailure(exitCode: patchOutput.exitCode, stderr: patchOutput.stderrText)
-        }
-
-        let nameStatuses = GitOutputParser.parseNameStatus(data: nameStatusOutput.stdout)
-        let numstats = GitOutputParser.parseNumstat(data: numstatOutput.stdout)
-        let changes = Self.mergeChanges(
-            nameStatuses: nameStatuses,
-            numstats: numstats,
-            statusEntries: statusSnapshot.entries,
-            includeUntracked: true
-        )
-        let hasConflicts = statusSnapshot.entries.contains { $0.isConflicted }
-        let (patchText, isTruncated) = GitOutputParser.decodePatchUTF8(
-            data: patchOutput.stdout,
-            maxBytes: maxPatchBytes,
-            forceTruncated: patchOutput.wasTruncated
-        )
-
-        return GitChangeSet(
-            comparison: comparison,
-            changes: changes,
-            patch: patchText,
-            isTruncated: isTruncated,
-            hasConflicts: hasConflicts
-        )
-    }
-
-    private func loadStagedChanges(
-        in workspace: GitWorkspace,
-        comparison: GitComparison
-    ) async throws(GitError) -> GitChangeSet {
-        let statusOutput = try await runGit(
-            arguments: ["status", "--porcelain=v2", "-z", "--branch", "--untracked-files=no"],
-            in: workspace.rootURL,
-            timeout: inspectTimeout,
-            maxStdoutBytes: Self.maxMetadataBytes,
-            truncateOnLimit: false
-        )
-        guard statusOutput.exitCode == 0 else {
-            throw Self.classifyFailure(exitCode: statusOutput.exitCode, stderr: statusOutput.stderrText)
-        }
-        let statusSnapshot = GitOutputParser.parseStatus(data: statusOutput.stdout)
-
-        let nameStatusOutput = try await runGit(
-            arguments: ["diff", "--no-ext-diff", "--no-textconv", "-M", "--cached", "--name-status", "-z", "--"],
-            in: workspace.rootURL,
-            timeout: diffTimeout,
-            maxStdoutBytes: Self.maxMetadataBytes,
-            truncateOnLimit: false
-        )
-        guard nameStatusOutput.exitCode == 0 else {
-            throw Self.classifyFailure(exitCode: nameStatusOutput.exitCode, stderr: nameStatusOutput.stderrText)
-        }
-
-        let numstatOutput = try await runGit(
-            arguments: ["diff", "--no-ext-diff", "--no-textconv", "-M", "--cached", "--numstat", "-z", "--"],
-            in: workspace.rootURL,
-            timeout: diffTimeout,
-            maxStdoutBytes: Self.maxMetadataBytes,
-            truncateOnLimit: false
-        )
-        guard numstatOutput.exitCode == 0 else {
-            throw Self.classifyFailure(exitCode: numstatOutput.exitCode, stderr: numstatOutput.stderrText)
-        }
-
-        let patchOutput = try await runGit(
-            arguments: ["diff", "--no-ext-diff", "--no-textconv", "-M", "--cached", "--"],
-            in: workspace.rootURL,
-            timeout: diffTimeout,
-            maxStdoutBytes: maxPatchBytes,
-            truncateOnLimit: true
-        )
-        if !patchOutput.wasTruncated && patchOutput.exitCode != 0 {
-            throw Self.classifyFailure(exitCode: patchOutput.exitCode, stderr: patchOutput.stderrText)
-        }
-
-        let nameStatuses = GitOutputParser.parseNameStatus(data: nameStatusOutput.stdout)
-        let numstats = GitOutputParser.parseNumstat(data: numstatOutput.stdout)
-        let changes = Self.mergeChanges(
-            nameStatuses: nameStatuses,
-            numstats: numstats,
-            statusEntries: statusSnapshot.entries,
-            includeUntracked: false
-        )
-        let hasConflicts = statusSnapshot.entries.contains { $0.isConflicted }
-        let (patchText, isTruncated) = GitOutputParser.decodePatchUTF8(
-            data: patchOutput.stdout,
-            maxBytes: maxPatchBytes,
-            forceTruncated: patchOutput.wasTruncated
-        )
-
-        return GitChangeSet(
-            comparison: comparison,
-            changes: changes,
-            patch: patchText,
-            isTruncated: isTruncated,
-            hasConflicts: hasConflicts
-        )
-    }
-
-    private func loadBranchChanges(
-        in workspace: GitWorkspace,
-        base: String,
-        comparison: GitComparison
-    ) async throws(GitError) -> GitChangeSet {
+    private func commit(
+        named base  : String,
+        in workspace: GitWorkspace
+    ) async throws(GitError) -> String {
         let resolveOutput = try await runGit(
             arguments: ["rev-parse", "--verify", "--end-of-options", "\(base)^{commit}"],
             in: workspace.rootURL,
@@ -323,9 +185,17 @@ nonisolated final class GitWorkspaceService: GitWorkspaceServing, Sendable {
         guard !resolvedCommit.isEmpty else {
             throw .invalidInput("Could not resolve base revision '\(base)'.")
         }
+        return resolvedCommit
+    }
 
+    private func loadChanges(
+        in workspace: GitWorkspace,
+        comparison  : GitComparison,
+        target      : [String],
+        hasUntracked: Bool
+    ) async throws(GitError) -> GitChangeSet {
         let statusOutput = try await runGit(
-            arguments: ["status", "--porcelain=v2", "-z", "--branch", "--untracked-files=no"],
+            arguments: ["status", "--porcelain=v2", "-z", "--branch", hasUntracked ? "--untracked-files=all" : "--untracked-files=no"],
             in: workspace.rootURL,
             timeout: inspectTimeout,
             maxStdoutBytes: Self.maxMetadataBytes,
@@ -337,7 +207,7 @@ nonisolated final class GitWorkspaceService: GitWorkspaceServing, Sendable {
         let statusSnapshot = GitOutputParser.parseStatus(data: statusOutput.stdout)
 
         let nameStatusOutput = try await runGit(
-            arguments: ["diff", "--no-ext-diff", "--no-textconv", "-M", "--name-status", "-z", "--end-of-options", resolvedCommit, "--"],
+            arguments: ["diff", "--no-ext-diff", "--no-textconv", "-M", "--name-status", "-z"] + target + ["--"],
             in: workspace.rootURL,
             timeout: diffTimeout,
             maxStdoutBytes: Self.maxMetadataBytes,
@@ -348,7 +218,7 @@ nonisolated final class GitWorkspaceService: GitWorkspaceServing, Sendable {
         }
 
         let numstatOutput = try await runGit(
-            arguments: ["diff", "--no-ext-diff", "--no-textconv", "-M", "--numstat", "-z", "--end-of-options", resolvedCommit, "--"],
+            arguments: ["diff", "--no-ext-diff", "--no-textconv", "-M", "--numstat", "-z"] + target + ["--"],
             in: workspace.rootURL,
             timeout: diffTimeout,
             maxStdoutBytes: Self.maxMetadataBytes,
@@ -359,7 +229,7 @@ nonisolated final class GitWorkspaceService: GitWorkspaceServing, Sendable {
         }
 
         let patchOutput = try await runGit(
-            arguments: ["diff", "--no-ext-diff", "--no-textconv", "-M", "--end-of-options", resolvedCommit, "--"],
+            arguments: ["diff", "--no-ext-diff", "--no-textconv", "-M"] + target + ["--"],
             in: workspace.rootURL,
             timeout: diffTimeout,
             maxStdoutBytes: maxPatchBytes,
@@ -375,7 +245,7 @@ nonisolated final class GitWorkspaceService: GitWorkspaceServing, Sendable {
             nameStatuses: nameStatuses,
             numstats: numstats,
             statusEntries: statusSnapshot.entries,
-            includeUntracked: false
+            includeUntracked: hasUntracked
         )
         let hasConflicts = statusSnapshot.entries.contains { $0.isConflicted }
         let (patchText, isTruncated) = GitOutputParser.decodePatchUTF8(

@@ -11,6 +11,7 @@ extension ConversationViewModel {
     ) {
         guard let promptedAt = turn.promptedAt else { return }
 
+        sessionUsage[turn.conversationID]?.finishTurn(usage)
         onTurnMeasured?(
             turn,
             TurnMeasure(
@@ -19,6 +20,21 @@ extension ConversationViewModel {
                 usage  : usage
             )
         )
+    }
+
+    /// Keeps what an agent says of its context while it works.
+    func noteContext(
+        _ update: ACPSessionUpdate,
+        in id   : UUID
+    ) {
+        switch update {
+        case .contextUpdated(_, let tokens, let window):
+            sessionUsage[id]?.noteContext(tokens: tokens, window: window)
+        case .contextCompacted:
+            sessionUsage[id]?.noteCompaction()
+        default:
+            break
+        }
     }
 }
 #endif

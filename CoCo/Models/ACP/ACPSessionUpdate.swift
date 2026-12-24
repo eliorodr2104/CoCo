@@ -11,6 +11,9 @@ nonisolated enum ACPSessionUpdate: Sendable, Hashable {
     case toolCallUpdate(sessionID: String, update: ACPToolCallUpdate)
     case plan(sessionID: String, entries: [String])
     case permissionRequested(ACPPermissionRequest)
+    /// How full the session's context is, and its size when the agent says that too.
+    case contextUpdated(sessionID: String, tokens: Int, window: Int?)
+    case contextCompacted(sessionID: String)
     case turnCompleted(sessionID: String, stopReason: String)
     case connectionStateChanged(provider: ModelProvider, state: ACPConnectionState)
 }

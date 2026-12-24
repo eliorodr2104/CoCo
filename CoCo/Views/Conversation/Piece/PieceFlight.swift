@@ -72,6 +72,10 @@ final class PieceFlight {
     @ObservationIgnored
     var onTake: (MessageQuote, CGPoint?) -> Bool = { _, _ in false }
 
+    /// Puts what was written about the changes in the draft, each with the lines it is about.
+    @ObservationIgnored
+    var onTakeNotes: ([DiffNote]) -> Void = { _ in }
+
     /// Called once the piece is off the page and again when its place there is its own again.
     @ObservationIgnored
     var onLift: (_ isLifted: Bool) -> Void = { _ in }

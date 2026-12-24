@@ -143,6 +143,12 @@ final class ComposerViewModel {
         )
     }
 
+    /// The name `selection`'s model goes by here.
+    func title(of selection: ModelSelection) -> String {
+        effectiveCatalogues[selection.provider]?.first { $0.id == selection.model }?.shortTitle
+            ?? ModelInfo.displayName(for: selection.model)
+    }
+
     private var effectiveCatalogues: [ModelProvider: [ModelInfo]] {
         var resolved = catalogues
         for (provider, options) in liveOptionsByProvider {
@@ -537,6 +543,24 @@ final class ComposerViewModel {
         onDraftChanged?()
         return true
     }
+
+    #if os(macOS)
+    /// Puts notes about the changes at the end of the draft: the lines each is about as a piece, and under it what
+    /// was written, to be read again and changed like any other words.
+    func take(_ notes: [DiffNote]) {
+        var words = draft
+        for note in notes where !note.isBlank {
+            if !words.isEmpty { words += words.hasSuffix("\n") ? "\n" : "\n\n" }
+            words += "\(PromptPieces.mark)\(note.place)\n\(note.trimmedText)"
+            draftQuotes.append(note.piece)
+        }
+        guard words != draft else { return }
+
+        draft = words + "\n"
+        requestFocus()
+        onDraftChanged?()
+    }
+    #endif
 
     /// Proposes `failure`, or takes back what was proposed when there is none.
     func offer(_ failure: MessageQuote?) {

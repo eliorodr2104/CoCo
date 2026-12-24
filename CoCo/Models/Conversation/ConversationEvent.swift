@@ -13,6 +13,8 @@ nonisolated enum ConversationEventType: String, Sendable, Hashable, Codable {
     case contextCompactedAutomatically
     case contextFreshStart
     case interaction
+    /// Another agent goes on with the chat.
+    case providerChanged
 }
 
 /// Immutable timeline event belonging to a conversation.
@@ -28,6 +30,7 @@ nonisolated struct ConversationEvent: Sendable, Hashable, Identifiable {
     let detail: String?
     let interaction: AgentInteraction?
     let suggestions: [TerminalCommandSuggestion]
+    let handoff: ProviderHandoff?
 
     init(
         id: UUID = UUID(),
@@ -39,7 +42,8 @@ nonisolated struct ConversationEvent: Sendable, Hashable, Identifiable {
         summary: String = "",
         detail: String? = nil,
         interaction: AgentInteraction? = nil,
-        suggestions: [TerminalCommandSuggestion] = []
+        suggestions: [TerminalCommandSuggestion] = [],
+        handoff: ProviderHandoff? = nil
     ) {
         self.id = id
         self.conversationID = conversationID
@@ -51,5 +55,6 @@ nonisolated struct ConversationEvent: Sendable, Hashable, Identifiable {
         self.detail = detail
         self.interaction = interaction
         self.suggestions = suggestions
+        self.handoff = handoff
     }
 }

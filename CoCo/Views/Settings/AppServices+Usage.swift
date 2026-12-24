@@ -17,6 +17,11 @@ extension AppServices {
         UsageDigest(days: days)
     }
 
+    /// The turns taken here in the last seven days.
+    func usageWeek() async -> UsageWeek? {
+        await UsageWeek(days: usageLedger.days())
+    }
+
     private func hasReadyProvider() async -> Bool {
         let found  = await ProviderDiscoveryService.discover(profiles: acpRegistry.allProfiles())
         let states = await acpRegistry.states()

@@ -229,6 +229,20 @@ nonisolated enum ConversationProjection {
                         )
                     )
                     lastMessageDate = nil
+                case .providerChanged:
+                    guard let handoff = event.handoff else { continue }
+                    flushToolRun(ending: .completed)
+                    ensureDaySeparator(for: event.timestamp)
+                    items.append(
+                        TranscriptItem(
+                            id: .event(event.id),
+                            kind: .providerChanged(handoff),
+                            date: event.timestamp,
+                            authorID: nil,
+                            continuesGroup: false
+                        )
+                    )
+                    lastMessageDate = nil
                 case .interaction:
                     guard let interaction = event.interaction else { continue }
                     flushToolRun(ending: nil)

@@ -37,6 +37,18 @@ nonisolated struct RowGeometry: Sendable, Hashable {
     static let bubblePadding = CGSize(width: 16, height: 11)
     static let documentPadding = CGSize(width: 0, height: 2)
     static let dividerRoom: CGFloat = 6
+    static let handoffMarkSide: CGFloat = 14
+    /// The room the logo of who goes on with the chat takes before its name.
+    static let handoffLead: CGFloat = handoffMarkSide + 7
+
+    static func handoffMark(beside text: CGRect) -> CGRect {
+        CGRect(
+            x     : text.minX - handoffLead,
+            y     : (text.midY - handoffMarkSide / 2).rounded(),
+            width : handoffMarkSide,
+            height: handoffMarkSide
+        )
+    }
 
     static func column(rowWidth: CGFloat) -> (start: CGFloat, width: CGFloat) {
         let width = max(0, min(columnMaxWidth, rowWidth - 2 * columnMargin)).rounded(.down)
@@ -352,10 +364,12 @@ nonisolated struct RowGeometry: Sendable, Hashable {
                 width: column.width,
                 height: max(caption, label.height) + 8 + 2 * room
             )
-            let textWidth = min(surface.width, label.width)
+            // A logo before the words is centred with them.
+            let lead: CGFloat = if case .providerChanged = item.kind { Self.handoffLead } else { 0 }
+            let textWidth = min(surface.width - lead, label.width)
             self.surface = surface
             self.text = CGRect(
-                x: (surface.midX - textWidth / 2).rounded(),
+                x: (surface.midX - (textWidth - lead) / 2).rounded(),
                 y: 4 + room,
                 width: textWidth,
                 height: label.height
@@ -490,7 +504,7 @@ nonisolated struct RowGeometry: Sendable, Hashable {
         case .assistantReply: .document
         case .executionFailed: .card
         case .toolRun, .thinking, .turnEnded: .line
-        case .daySeparator, .contextSeparator, .activityNotShown: .divider
+        case .daySeparator, .contextSeparator, .providerChanged, .activityNotShown: .divider
         }
     }
 

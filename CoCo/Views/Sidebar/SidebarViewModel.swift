@@ -219,6 +219,14 @@ final class SidebarViewModel {
         )
     }
 
+    func renameThread(
+        _ threadID: UUID,
+        to title  : String
+    ) {
+        updateThread(threadID) { $0.title = title }
+        onStateChanged?()
+    }
+
     /// Drops a deleted thread. The selected one leaves its project ready for a new chat.
     func removeThread(_ threadID: UUID) {
         guard let index = projects.firstIndex(where: { $0.threads.contains { $0.id == threadID } }) else { return }

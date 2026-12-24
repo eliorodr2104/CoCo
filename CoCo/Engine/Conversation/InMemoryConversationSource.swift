@@ -199,6 +199,23 @@ actor InMemoryConversationSource: ConversationWindowSource, ConversationWriting 
         return event
     }
 
+    func appendHandoff(
+        _ handoff: ProviderHandoff,
+        in conversation: UUID
+    ) {
+        var list = eventsByConversation[conversation] ?? []
+        list.append(
+            ConversationEvent(
+                conversationID: conversation,
+                localOrder: (list.map(\.localOrder).max() ?? 0) + 1,
+                type: .providerChanged,
+                handoff: handoff
+            )
+        )
+        eventsByConversation[conversation] = list
+        onMutation?()
+    }
+
     func updateInteraction(
         _ interaction: AgentInteraction,
         in conversation: UUID

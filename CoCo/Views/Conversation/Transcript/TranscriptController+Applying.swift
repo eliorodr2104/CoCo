@@ -68,6 +68,7 @@ extension TranscriptController {
             cadence.record(applyDuration: ContinuousClock.now - started)
         }
         self.window = window
+        let isNewWidth = preparedWidth != width
         preparedWidth = width
         problem = nil
 
@@ -135,6 +136,9 @@ extension TranscriptController {
                 // The rows on screen slide up by what arrived or grew below them, rather than jump. A reader a send
                 // brought back from further up jumps to the end.
                 if wasAtBottom { glide(by: risen(from: drawnFrames, drawnTop: drawnTop)) }
+            } else if isNewWidth, wasAtBottom {
+                // Lines that wrap anew, as when the inspector opens, leave a reader at the end there.
+                setVisibleTop(.greatestFiniteMagnitude)
             } else if let anchor, let top = anchor.visibleTop(in: frameMap()) {
                 setVisibleTop(top)
             }
@@ -161,6 +165,7 @@ extension TranscriptController {
         let finishedTurn = runningTurn != nil && turn == nil
         if turn != runningTurn { runningTurn = turn }
         if window.isAtNewest { onOpenFailure?(openFailure) }
+        placeChanges()
         if mode == .live, finishedTurn {
             playFinalReplyMorph(using: previousAssistantImages)
         }

@@ -81,6 +81,13 @@ final class PieceCell: NSTextAttachmentCell {
         var start = 0
         return lines.map { line in
             let length = (line as NSString).length
+            if language == "diff", let sign = line.first, "+-".contains(sign) {
+                colored.addAttribute(
+                    .foregroundColor,
+                    value: sign == "+" ? TranscriptColors.added : TranscriptColors.alert,
+                    range: NSRange(location: start, length: length)
+                )
+            }
             defer { start += length + 1 }
             return colored.attributedSubstring(from: NSRange(location: start, length: length))
         }

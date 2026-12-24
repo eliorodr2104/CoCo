@@ -56,6 +56,7 @@ extension TranscriptController {
         )
         layout.topInset           = max(0, topInset)
         layout.bottomInset        = max(0, bottomInset)
+        scrollView.scrollerInsets.top = max(0, topInset)
         // Sits closer to the composer box than the top of the dock fade (`dockFadeHeight = 28`),
         // dropping from 40 pt above the box down to 20 pt.
         indicatorBottom?.constant = -max(0, bottomInset - 8)
@@ -125,9 +126,10 @@ extension TranscriptController {
 
     func didScroll() {
         guard !isApplying else { return }
-        if isAtBottom { newActivity = nil }
-        noteDistanceFromEnd()
         let clip = scrollView.contentView.bounds
+        // Near enough to have what is new before one's eyes.
+        if layout.collectionViewContentSize.height - clip.maxY < Self.backAtEndDistance { newActivity = nil }
+        noteDistanceFromEnd()
         if clip.minY < 400, window?.isAtOldest == false { loadOlder() }
         if layout.collectionViewContentSize.height - clip.maxY < 400, window?.isAtNewest == false { loadNewer() }
         reportWhenResting()
@@ -187,15 +189,21 @@ extension TranscriptController {
         }
     }
 
-    /// How far above the end the reader scrolls before the indicator offers to take them back there.
-    static let scrollToEndDistance: CGFloat = 120
+    /// How far above the end the reader scrolls before the indicator offers to take them back there, and how near
+    /// they come back before it goes: apart, so a hand resting on one of them does not make it flicker.
+    nonisolated static let scrollToEndDistance: CGFloat = 120
+    nonisolated static let backAtEndDistance  : CGFloat = 40
+
+    nonisolated static func isAway(at distance: CGFloat, wasAway: Bool) -> Bool {
+        wasAway ? distance >= backAtEndDistance : distance > scrollToEndDistance
+    }
 
     /// Shows or hides the indicator's way back to the end as the reader leaves it or comes back.
     func noteDistanceFromEnd() {
         guard !isScrollingToBottom else { return }
 
         let clip = scrollView.contentView.bounds
-        let away = layout.collectionViewContentSize.height - clip.maxY > Self.scrollToEndDistance
+        let away = Self.isAway(at: layout.collectionViewContentSize.height - clip.maxY, wasAway: isAwayFromEnd)
         guard away != isAwayFromEnd else { return }
         isAwayFromEnd = away
         showIndicator()
@@ -237,7 +245,7 @@ extension TranscriptController {
             indicator.title            = "Message sent"
             indicator.contentTintColor = .labelColor
         case .statusChanges:
-            indicator.title            = "New Activity"
+            indicator.title            = "New activity"
             indicator.contentTintColor = .labelColor
         case nil:
             indicator.title            = "Scroll to end"
@@ -246,8 +254,9 @@ extension TranscriptController {
         let isVisible = newActivity != nil || isAwayFromEnd
         let nextPill  = isVisible
             ? ScrollPill(
-                title   : indicator.title,
-                isAccent: newActivity == .messages
+                title      : indicator.title,
+                isAccent   : newActivity == .messages,
+                newMessages: newMessageCount
             )
             : nil
         if scrollPill != nextPill {

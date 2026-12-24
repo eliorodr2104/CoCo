@@ -18,8 +18,9 @@ final class TranscriptController: NSObject {
     }
 
     struct ScrollPill: Sendable, Equatable {
-        let title   : String
-        let isAccent: Bool
+        let title      : String
+        let isAccent   : Bool
+        let newMessages: Int
     }
 
     @ObservationIgnored
@@ -121,6 +122,16 @@ final class TranscriptController: NSObject {
 
     @ObservationIgnored
     private var pieceGrip: PieceGrip?
+
+    /// What is not committed in the chat's project, said at the end of its last turn.
+    @ObservationIgnored
+    var uncommitted: GitSummary? {
+        didSet { if uncommitted != oldValue { placeChanges() } }
+    }
+
+    /// Opens the changes over the composer, from the words that were pressed.
+    @ObservationIgnored
+    var onShowChanges: ((_ words: @escaping () -> QuoteOrigin?) -> Void)?
 
     /// Told what the last turn left broken, or nil, each time the end of the chat is read.
     @ObservationIgnored

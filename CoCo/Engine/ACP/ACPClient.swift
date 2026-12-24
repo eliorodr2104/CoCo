@@ -307,6 +307,8 @@ actor ACPClient: ACPClientProtocol {
             "sessionId": .string(sessionID),
             "prompt"   : .array(blocks.map { $0.jsonValue() }),
         ])
+        // What the agent said in an earlier turn is not this turn's.
+        usageBySession[sessionID] = nil
         let result = try await sendRequest(
             method: "session/prompt",
             params: params
@@ -577,7 +579,11 @@ actor ACPClient: ACPClientProtocol {
             }
 
         case "usage_update":
-            usageBySession[sessionID] = TurnUsage(acpUpdate: update)
+            let usage = TurnUsage(acpUpdate: update)
+            usageBySession[sessionID] = usage
+            if let tokens = usage.contextTokens {
+                updatesYield.yield(.contextUpdated(sessionID: sessionID, tokens: tokens, window: usage.contextWindow))
+            }
 
         case "session_options_update", "config_option_update", "current_model_update":
             let existing = advertisedOptionsBySession[sessionID]

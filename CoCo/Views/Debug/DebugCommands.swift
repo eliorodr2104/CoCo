@@ -10,8 +10,16 @@ struct DebugCommands: Commands {
     var body: some Commands {
         CommandMenu("Debug") {
             Toggle("Show Sample Usage Dashboard", isOn: $state.showsSampleUsageDashboard)
-            Toggle("Show Sample Chat Showcase", isOn: $state.showsShowcase)
+
+            Divider()
+
+            Toggle("Show Sample Chat, with Its Toolbar", isOn: $state.showsShowcase)
+            Button("Open Sample Context & Usage") { state.open(.usage) }
+            Button("Open Sample Details") { state.open(.details) }
+            Button("Open Sample Changes over the Composer") { state.open(.changes) }
             Button("Play Sample Answer", action: state.playAnswer)
+                .disabled(!state.showsShowcase)
+            Button("Clear Sample Workspace") { state.showsShowcase = false }
                 .disabled(!state.showsShowcase)
 
             Divider()

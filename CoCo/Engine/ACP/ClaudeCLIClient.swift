@@ -319,6 +319,9 @@ actor ClaudeCLIClient: ACPClientProtocol {
 
         switch type {
         case "assistant":
+            if let tokens = TurnUsage(claudeMessage: json)?.contextTokens {
+                updatesYield.yield(.contextUpdated(sessionID: sessionID, tokens: tokens, window: nil))
+            }
             let content = json["message"]?["content"]?.arrayValue ?? []
             for item in content {
                 guard let kind = item["type"]?.stringValue else { continue }
@@ -373,6 +376,9 @@ actor ClaudeCLIClient: ACPClientProtocol {
                     )
                 )
             }
+
+        case "system" where json["subtype"]?.stringValue == "compact_boundary":
+            updatesYield.yield(.contextCompacted(sessionID: sessionID))
 
         case "rate_limit_event":
             limits = ProviderLimits(claudeEvent: json) ?? limits

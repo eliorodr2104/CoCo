@@ -8,4 +8,6 @@ nonisolated protocol GitWorkspaceServing: Sendable {
     func inspect(at directoryURL: URL) async throws(GitError) -> GitWorkspace
     func changes(in workspace: GitWorkspace, comparison: GitComparison) async throws(GitError) -> GitChangeSet
     func worktrees(in workspace: GitWorkspace) async throws(GitError) -> [GitWorktree]
+    /// The branch to compare others with, when there is an obvious one.
+    func mainBranch(in workspace: GitWorkspace) async -> String?
 }

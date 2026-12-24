@@ -85,7 +85,8 @@ nonisolated struct ConversationFork: Sendable {
                 summary       : event.summary,
                 detail        : event.detail,
                 interaction   : interaction,
-                suggestions   : event.suggestions
+                suggestions   : event.suggestions,
+                handoff       : event.handoff
             )
         }
     }
@@ -105,8 +106,11 @@ nonisolated struct ConversationFork: Sendable {
         var room  = historyLimit
         var lines: [String] = []
         for message in messages.reversed() where !message.text.isEmpty {
-            let line = (message.isFromPerson ? "User: " : "Assistant: ") + message.text
+            let speaker = message.isFromPerson ? "User: " : "Assistant: "
+            let line    = speaker + message.text
             guard line.count <= room else {
+                // The end of a long message says more than nothing of it.
+                if room > speaker.count { lines.append(speaker + "…" + message.text.suffix(room - speaker.count)) }
                 lines.append("(What came before is left out.)")
                 break
             }

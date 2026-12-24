@@ -28,7 +28,7 @@ struct QuoteCardView: View {
                     model: model,
                     card : card,
                     shelf: shelf,
-                    top  : top
+                    top  : anchor.toolbarHeight
                 )
                 .id(card.id)
                 .transition(.identity)
@@ -48,13 +48,6 @@ struct QuoteCardView: View {
         } action: {
             corner = $0
         }
-    }
-
-    /// Under the window's toolbar.
-    private var top: CGFloat {
-        guard let window = anchor.window, let height = window.contentView?.bounds.height else { return 0 }
-
-        return max(height - window.contentLayoutRect.maxY, 0)
     }
 }
 #endif

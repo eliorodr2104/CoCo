@@ -17,6 +17,8 @@ nonisolated enum RowSpacing {
         switch (above.kind, below.kind) {
         case (.personMessage, .personMessage):                           below.continuesGroup ? group : steps
         case (.daySeparator, _), (_, .daySeparator):                     steps
+        case (.providerChanged, _):                                      answer
+        case (_, .providerChanged):                                      nextTurn
         case (_, .personMessage):                                        nextTurn
         case (.personMessage, _):                                        answer
         case (.assistantReply, .assistantReply):                         messages

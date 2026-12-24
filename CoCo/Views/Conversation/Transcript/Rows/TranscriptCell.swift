@@ -53,6 +53,9 @@ final class TranscriptCell: NSCollectionViewItem {
         rowView.shimmerSummary?.isHidden = true
         rowView.endArrivals()
         rowView.endLineMorph()
+        rowView.changesLink?.removeFromSuperview()
+        rowView.changesLink = nil
+        rowView.endHandoff()
         rowView.isHoveringRow = false
         rowView.pulsingIcon?.isHidden = true
         rowView.failureLight?.stop()
