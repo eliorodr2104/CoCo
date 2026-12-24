@@ -37,11 +37,9 @@ struct PrototypeChatRow: View {
             }
             .lineLimit(1)
             .padding(.top, 8)
-            // The tree has the column before the words.
-            .padding(.leading, PrototypeBranch.column)
+            .padding(.leading, 6)
+            .padding(.trailing, SidebarMetrics.rowPadding)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .padding(.horizontal, SidebarMetrics.rowPadding)
-            .frame(height: PrototypeRow.chatHeight)
             .background {
                 Self.shape.fill(Color.primary.opacity(fill)).padding(.vertical, 1)
             }
@@ -50,6 +48,9 @@ struct PrototypeChatRow: View {
                     Self.shape.strokeBorder(Color.primary.opacity(0.08)).padding(.vertical, 1)
                 }
             }
+            // The tree has the column before the words; the highlight stops right after the node.
+            .padding(.leading, PrototypeBranch.column - 6 + SidebarMetrics.rowPadding)
+            .frame(height: PrototypeRow.chatHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
