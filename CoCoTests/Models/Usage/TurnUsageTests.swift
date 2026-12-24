@@ -21,6 +21,16 @@ struct TurnUsageTests {
         #expect(usage.model == "claude-haiku-5-5")
     }
 
+    @Test("Claude's context is all one message read, a subagent's is not the chat's, and its size is taken only when told")
+    func claudeContext() throws {
+        let usage = #""usage":{"input_tokens":3,"cache_creation_input_tokens":1200,"cache_read_input_tokens":47000,"output_tokens":90}"#
+        #expect(TurnUsage(claudeMessage: try json("{\"parent_tool_use_id\":null,\"message\":{\(usage)}}"))?.contextTokens == 48_203)
+        #expect(TurnUsage(claudeMessage: try json("{\"parent_tool_use_id\":\"toolu_1\",\"message\":{\(usage)}}")) == nil)
+        #expect(TurnUsage(claudeMessage: try json(#"{"message":{}}"#)) == nil)
+        let result = TurnUsage(claudeResult: try json(#"{"modelUsage":{"claude-opus-5-5":{"contextWindow":200000}}}"#))
+        #expect(result.contextWindow == 200_000 && result.contextTokens == nil)
+    }
+
     @Test("Fields an agent leaves out stay unknown", arguments: [
         #"{"type":"result"}"#,
         #"{"usage":{}}"#,

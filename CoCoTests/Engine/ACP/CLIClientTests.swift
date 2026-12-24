@@ -114,6 +114,29 @@ nonisolated struct CLIClientTests {
         #expect(commands.last?.suffix(3) == ["--", "t1", "- resume"])
     }
 
+    @Test("Claude says how full its context is as it works, and when it compacts it")
+    func claudeTellsItsContext() async throws {
+        let launches = Launches()
+        let (client, session) = try await Self.connected(.claudeCode, launches, isInstant: false)
+        let sent = Task { try await client.prompt(sessionID: session, blocks: [.text("hi")]) }
+        let tool = try await Self.waitForLaunches(1, launches)
+        tool.emit(#"{"type":"assistant","message":{"content":[],"usage":{"input_tokens":5,"cache_read_input_tokens":1000}}}"#)
+        tool.emit(#"{"type":"assistant","parent_tool_use_id":"t","message":{"content":[],"usage":{"input_tokens":9000}}}"#)
+        tool.emit(#"{"type":"system","subtype":"compact_boundary"}"#)
+        await tool.exit()
+        _ = try await sent.value
+
+        var seen: [ACPSessionUpdate] = []
+        for await update in client.updates {
+            switch update {
+            case .contextUpdated, .contextCompacted: seen.append(update)
+            default: break
+            }
+            if seen.count == 2 { break }
+        }
+        #expect(seen == [.contextUpdated(sessionID: session, tokens: 1_005, window: nil), .contextCompacted(sessionID: session)])
+    }
+
     @Test("Cancel ends a running tool and returns only once it is gone", arguments: bridges)
     func cancelWaitsForTheTool(provider: ModelProvider) async throws {
         let launches = Launches()

@@ -53,6 +53,30 @@ struct DebugPreviewStateTests {
         #expect(state.showcase == nil)
     }
 
+    @Test("Any part of the sample brings all of it, with something in each, and nothing stays when it is cleared")
+    func opensWorkspace() async throws {
+        let state = DebugPreviewState()
+        state.open(.changes)
+        let sample  = try #require(state.workspace)
+        let chat    = try #require(state.showcase)
+        let changes = sample.changes
+        state.open(.details)
+        #expect(state.workspace === sample && state.request?.id == 2)
+
+        for _ in 0 ..< 200 where changes.reviewedHunks.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(changes.files.count == sample.git.files)
+        #expect(changes.reviewedCount == 1)
+        let shown = try #require(changes.selected)
+        #expect(changes.progress(of: shown)?.of == 3)
+        #expect(changes.comparisons.allSatisfy { changes.count(of: $0) != nil })
+        let usage = try #require(chat.sessionUsage[chat.conversationID])
+        #expect(usage.points.count { $0.wasCompacted } == 1 && usage.points.count == 11)
+        #expect(sample.limits != nil && sample.week != nil)
+
+        state.showsShowcase = false
+        #expect(state.workspace == nil && state.request == nil)
+    }
+
     @Test("The sidebar's reflection changes nothing the app saves, and brings a row of its own when there is none")
     func flashesWithoutSaving() {
         let state   = DebugPreviewState()

@@ -376,4 +376,44 @@ struct ACPClientTests {
 
         await client.disconnect()
     }
+
+    @Test("What an agent said of its context in one turn is not repeated for the next")
+    func usageBelongsToItsTurn() async throws {
+        let transport = ScriptedACPTransport { message, transport in
+            guard let method = message["method"]?.stringValue,
+                  let id = message["id"] else { return }
+
+            let isFirst = message["params"]?["prompt"]?.arrayValue?.first?["text"]?.stringValue == "first"
+            if isFirst {
+                try? await transport.emitJSON(.object([
+                    "jsonrpc": .string("2.0"),
+                    "method": .string("session/update"),
+                    "params": .object([
+                        "sessionId": .string("s"),
+                        "update": .object([
+                            "sessionUpdate": .string("usage_update"),
+                            "used": .number(48_200),
+                            "size": .number(200_000),
+                        ]),
+                    ]),
+                ]))
+            }
+            try? await transport.emitJSON(.object([
+                "jsonrpc": .string("2.0"),
+                "id": id,
+                "result": method == "initialize"
+                    ? .object(["protocolVersion": .number(Double(ACPProtocolVersion.current))])
+                    : .object(["stopReason": .string("end_turn")]),
+            ]))
+        }
+        let client = ACPClient(provider: .antigravity, transport: transport)
+        try await client.connect()
+
+        try await client.prompt(sessionID: "s", blocks: [.text("first")])
+        #expect(await client.lastTurnUsage(for: "s")?.contextTokens == 48_200)
+        try await client.prompt(sessionID: "s", blocks: [.text("second")])
+        #expect(await client.lastTurnUsage(for: "s") == nil)
+
+        await client.disconnect()
+    }
 }

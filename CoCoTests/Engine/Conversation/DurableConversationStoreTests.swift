@@ -240,6 +240,28 @@ struct DurableConversationStoreTests {
         #expect(try Data(contentsOf: backupURL) == futureBytes)
     }
 
+    @Test("An event of a kind this version does not know is left out, and the rest of the file is read; a handoff comes back whole")
+    func skipsUnknownEventKinds() async throws {
+        let tempDir = makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let fileURL = tempDir.appendingPathComponent("conversations.json")
+        let threadID = UUID()
+        let handoff  = ProviderHandoff(from: .codex, to: .claudeCode, model: "Opus 5.5")
+        let events   = [
+            ConversationEvent(conversationID: threadID, localOrder: 1, type: .providerChanged, handoff: handoff),
+            ConversationEvent(conversationID: threadID, localOrder: 2, type: .contextFreshStart),
+        ]
+        try await DurableConversationStore(storageURL: fileURL).save(
+            PersistedConversationSnapshot(projects: [], threads: [], events: events.map(PersistedConversationSnapshot.EventRecord.init(from:)))
+        )
+        let written = try String(contentsOf: fileURL, encoding: .utf8)
+        try Data(written.replacing("contextFreshStart", with: "somethingNew").utf8).write(to: fileURL)
+
+        let loaded = await DurableConversationStore(storageURL: fileURL).load()
+        #expect(loaded.snapshot.events.map(\.event.handoff) == [handoff])
+    }
+
     @Test("Deletes threads/projects and prunes old entries with their orphaned records")
     func deletesAndPrunesAtomically() async throws {
         let tempDir = makeTempDirectory()

@@ -156,8 +156,8 @@ struct GitWorkspaceServiceTests {
         let workspace = try await service.inspect(at: repo.rootURL)
         #expect(workspace.branchName == "feature/unicode")
 
-        // Working tree comparison (unstaged + untracked)
-        let workingTree = try await service.changes(in: workspace, comparison: .workingTree)
+        // Everything not committed (staged + unstaged + untracked)
+        let workingTree = try await service.changes(in: workspace, comparison: .uncommitted)
         #expect(!workingTree.hasConflicts)
         #expect(!workingTree.isTruncated)
 
@@ -174,6 +174,15 @@ struct GitWorkspaceServiceTests {
         let untracked = workingTree.changes.first { $0.path == "untracked file.txt" }
         #expect(untracked?.status == .untracked)
         #expect(workingTree.patch.contains("line2 modified"))
+        #expect(workingTree.changes.contains { $0.path == "renamed café.txt" && $0.status == .renamed })
+        let patches = GitFilePatch.files(in: workingTree.patch)
+        #expect(Set(patches.keys) == ["tracked.txt", "staged 日本語.txt"])
+        #expect(patches["tracked.txt"]?.lines.map(\.kind) == [.hunk, .context, .deletion, .addition, .addition])
+        #expect(patches["tracked.txt"]?.lines.map(\.number) == [nil, 1, 2, 2, 3])
+
+        #expect(await service.mainBranch(in: workspace) == "main")
+        let summary = try await service.summary(at: repo.rootURL)
+        #expect(summary == GitSummary(branch: "feature/unicode", files: workingTree.changes.count, additions: 3, deletions: 1))
 
         // Staged comparison
         let staged = try await service.changes(in: workspace, comparison: .staged)
@@ -189,6 +198,27 @@ struct GitWorkspaceServiceTests {
         let branch = try await service.changes(in: workspace, comparison: .branch(base: "main"))
         #expect(branch.changes.contains { $0.path == "branch file.txt" && $0.status == .added })
         #expect(branch.changes.contains { $0.path == "tracked.txt" && $0.status == .modified })
+    }
+
+    @Test("A repository with no commit shows what waits for its first, and a clean one says so")
+    func unbornAndClean() async throws {
+        let repo = try TempRepo.create()
+        defer { repo.cleanup() }
+
+        try repo.git("init", "-b", "main")
+        try repo.writeText("a.txt", "one\n")
+        try repo.git("add", "a.txt")
+        try repo.writeText("b.txt", "two\n")
+
+        let service   = GitWorkspaceService()
+        let workspace = try await service.inspect(at: repo.rootURL)
+        let changes   = try await service.changes(in: workspace, comparison: .uncommitted)
+        #expect(changes.changes.map(\.path) == ["a.txt", "b.txt"])
+        #expect(try await service.summary(at: repo.rootURL) == GitSummary(branch: "main", files: 2, additions: 0, deletions: 0))
+
+        try repo.git("add", ".")
+        try repo.git("commit", "-m", "initial")
+        #expect(try await service.summary(at: repo.rootURL).isDirty == false)
     }
 
     @Test("Rejects option-like and invalid base revisions")
@@ -241,7 +271,7 @@ struct GitWorkspaceServiceTests {
 
         let service = GitWorkspaceService(maxPatchBytes: 512)
         let workspace = try await service.inspect(at: repo.rootURL)
-        let changeSet = try await service.changes(in: workspace, comparison: .workingTree)
+        let changeSet = try await service.changes(in: workspace, comparison: .uncommitted)
 
         #expect(changeSet.isTruncated)
         #expect(changeSet.patch.utf8.count <= 512)
@@ -327,7 +357,7 @@ struct GitWorkspaceServiceTests {
     func viewModelCancelsStaleReads() async throws {
         nonisolated final class ControlledMockService: GitWorkspaceServing, @unchecked Sendable {
             private let lock = NSLock()
-            private var pending: [GitComparison: CheckedContinuation<Result<GitChangeSet, GitError>, Never>] = [:]
+            private var pending: [GitComparison: [CheckedContinuation<Result<GitChangeSet, GitError>, Never>]] = [:]
             private var waiters: [GitComparison: CheckedContinuation<Void, Never>] = [:]
             private let workspace: GitWorkspace
 
@@ -350,10 +380,14 @@ struct GitWorkspaceServiceTests {
                 []
             }
 
+            func mainBranch(in workspace: GitWorkspace) async -> String? {
+                "main"
+            }
+
             func changes(in workspace: GitWorkspace, comparison: GitComparison) async throws(GitError) -> GitChangeSet {
                 let result = await withCheckedContinuation { (continuation: CheckedContinuation<Result<GitChangeSet, GitError>, Never>) in
                     lock.lock()
-                    pending[comparison] = continuation
+                    pending[comparison, default: []].append(continuation)
                     let waiter = waiters.removeValue(forKey: comparison)
                     lock.unlock()
                     waiter?.resume()
@@ -364,7 +398,7 @@ struct GitWorkspaceServiceTests {
             func waitForRequest(_ comparison: GitComparison) async {
                 await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                     lock.lock()
-                    if pending[comparison] != nil {
+                    if pending[comparison]?.isEmpty == false {
                         lock.unlock()
                         continuation.resume()
                     } else {
@@ -376,7 +410,7 @@ struct GitWorkspaceServiceTests {
 
             func resolve(_ comparison: GitComparison, with result: Result<GitChangeSet, GitError>) {
                 lock.lock()
-                let continuation = pending.removeValue(forKey: comparison)
+                let continuation = pending[comparison]?.isEmpty == false ? pending[comparison]?.removeFirst() : nil
                 lock.unlock()
                 continuation?.resume(returning: result)
             }
@@ -387,14 +421,14 @@ struct GitWorkspaceServiceTests {
         let viewModel = GitChangesViewModel(service: mock)
 
         viewModel.load(directoryURL: root)
-        await mock.waitForRequest(.workingTree)
+        await mock.waitForRequest(.uncommitted)
 
         // Switch comparison before the working-tree read completes.
         viewModel.selectComparison(.staged)
         await mock.waitForRequest(.staged)
 
         let staleSet = GitChangeSet(
-            comparison: .workingTree,
+            comparison: .uncommitted,
             changes: [
                 GitFileChange(path: "stale.txt", oldPath: nil, status: .modified, additions: 1, deletions: 0, isBinary: false)
             ],
@@ -417,7 +451,7 @@ struct GitWorkspaceServiceTests {
         for _ in 0..<20 where viewModel.changeSet == nil {
             await Task.yield()
         }
-        mock.resolve(.workingTree, with: .success(staleSet))
+        mock.resolve(.uncommitted, with: .success(staleSet))
         for _ in 0..<20 {
             await Task.yield()
         }
