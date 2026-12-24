@@ -157,21 +157,22 @@ struct ShellModelTests {
 
         await client.emit(.agentMessageChunk(sessionID: "sess-1", text: "The answer"))
         #expect(await waitUntil { await saved().messages.contains { $0.text == "The answer" } })
-        await gate.release()
-        #expect(await waitUntil { model.sidebar.selectedContext?.thread.status == .finished })
-        #expect(await waitUntil { await saved().messages.last?.delivery == .completed })
 
+        // While the turn is still running, permission requests still belong to the one model across window reopen.
+        let request = ACPPermissionRequest(requestID: 7, sessionID: "sess-1", toolCall: nil, options: [], provider: .codex)
+        let answer  = Task { await model.services.permissionBridge.chooseOption(for: request) }
+        #expect(await waitUntil { model.conversation.pendingPermission != nil })
         let again = makeWindow(on: model)
         await model.restore()
         #expect(model.conversation.conversationID == id)
-        // The permission requests still come to the one model there is.
-        let request = ACPPermissionRequest(requestID: 7, sessionID: "other", toolCall: nil, options: [])
-        let answer  = Task { await model.services.permissionBridge.chooseOption(for: request) }
-        #expect(await waitUntil { model.conversation.pendingPermission != nil })
         again.close()
         #expect(model.services.permissionBridge.isPending(request))
         model.conversation.respondToPermission(optionID: nil)
         _ = await answer.value
+
+        await gate.release()
+        #expect(await waitUntil { model.sidebar.selectedContext?.thread.status == .finished })
+        #expect(await waitUntil { await saved().messages.last?.delivery == .completed })
         await model.prepareToQuit()
     }
 

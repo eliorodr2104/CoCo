@@ -48,6 +48,7 @@ struct ConversationPermissionTests {
                 permissionBridge: bridge,
                 permissionPolicy: policy
             )
+            vm.takePermissionRequests()
             let folder = folder
             vm.workingDirectoryProvider = { _ in folder }
             vm.composer.selectModel(ModelSelection(provider: .codex, model: "gpt-5.4", effort: .medium))
@@ -63,7 +64,7 @@ struct ConversationPermissionTests {
             options    : [ACPPermissionOption] = [always, once, reject]
         ) -> Task<String?, Never> {
             let request = ACPPermissionRequest(
-                requestID: requestID,
+                requestID: .int(requestID),
                 sessionID: session,
                 toolCall : ACPToolCallUpdate(toolCallID: "call-\(requestID)", title: "Edit file", kind: .edit, locations: [file, "b.txt"]),
                 options  : options,

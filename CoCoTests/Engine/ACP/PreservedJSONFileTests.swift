@@ -36,7 +36,7 @@ struct PreservedJSONFileTests {
             let policy = ACPPermissionPolicy(storageURL: url)
             await policy.load()
             await policy.recordRule(
-                ACPPermissionRule(provider: .codex, projectPath: "/p", toolKind: .execute, matchTitle: "ls", decision: .deny)
+                ACPPermissionRule(provider: .codex, projectPath: "/p", toolKind: .execute, matchTitle: "ls", targets: ["ls"], decision: .deny)
             )
             let reloaded = ACPPermissionPolicy(storageURL: url)
             await reloaded.load()
