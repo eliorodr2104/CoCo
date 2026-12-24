@@ -22,6 +22,7 @@ final class AppServices {
     let importedUsage    : UsageLedger
     let sessionReader    : LocalSessionReader
     let attachmentStore  : AttachmentStore
+    let cliProxy         : CLIProxyStore
     let appearanceTransition = AppearanceTransition()
     #if DEBUG
     let debugPreview = DebugPreviewState()
@@ -108,6 +109,7 @@ final class AppServices {
         importedUsage    : UsageLedger = UsageLedger(fileURL: CoCoAppSupport.fileURL(named: "usage-imported.json")),
         sessionReader    : LocalSessionReader = LocalSessionReader(),
         attachmentStore  : AttachmentStore = AttachmentStore(folder: CoCoAppSupport.fileURL(named: "Attachments")),
+        cliProxy         : CLIProxyStore? = nil,
         stateURL         : URL? = CoCoAppSupport.fileURL(named: "onboarding-state.json")
     ) {
         let bridge = permissionBridge ?? ACPPermissionBridge()
@@ -128,6 +130,7 @@ final class AppServices {
         self.importedUsage     = importedUsage
         self.sessionReader     = sessionReader
         self.attachmentStore   = attachmentStore
+        self.cliProxy          = cliProxy ?? CLIProxyStore()
 
         var initialAllowSafeReads = false
         var stateFile = PreservedJSONFile(url: stateURL)
@@ -148,6 +151,7 @@ final class AppServices {
 
         restoration = Task {
             await registry.loadPersistedState()
+            await self.cliProxy.load()
             await permissionPolicy.load()
             await permissionPolicy.setAllowsSafeReads(initialAllowSafeReads)
             let loaded = await preferencesStore.load()
@@ -268,6 +272,7 @@ final class AppServices {
     func finishWrites() async {
         await writes.finish()
         await acpRegistry.finishWrites()
+        await cliProxy.finishWrites()
     }
 
     /// Counts a finished turn in the usage history and keeps the plan limits that came with it.
@@ -334,6 +339,7 @@ final class AppServices {
             usageLedger      : UsageLedger(fileURL: nil),
             importedUsage    : UsageLedger(fileURL: nil),
             attachmentStore  : AttachmentStore(folder: FileManager.default.temporaryDirectory.appending(path: "CoCo-Preview")),
+            cliProxy         : CLIProxyStore(file: CLIProxyConfigurationFile(fileURL: nil)),
             stateURL         : nil
         )
         services.knownProjects = [

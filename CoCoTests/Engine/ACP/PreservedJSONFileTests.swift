@@ -74,6 +74,7 @@ struct PreservedJSONFileTests {
                 conversationStore: DurableConversationStore(storageURL: nil),
                 usageLedger      : UsageLedger(fileURL: nil),
                 importedUsage    : UsageLedger(fileURL: nil),
+                cliProxy         : CLIProxyStore(file: CLIProxyConfigurationFile(fileURL: nil)),
                 stateURL         : url
             )
             services.persistDeviceAppearanceAndEditor()

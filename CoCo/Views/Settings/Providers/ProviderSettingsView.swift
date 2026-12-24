@@ -7,6 +7,11 @@ import UniformTypeIdentifiers
 /// launch profiles (`COCO-002`).
 struct ProviderSettingsView: View {
 
+    private enum Item: Hashable {
+        case provider(ModelProvider)
+        case cliProxy
+    }
+
     let services: AppServices
 
     @State
@@ -16,7 +21,7 @@ struct ProviderSettingsView: View {
     private var profiles: [ModelProvider: ACPAgentProfile] = [:]
 
     @State
-    private var selectedProvider: ModelProvider? = .antigravity
+    private var selectedItem: Item? = .provider(.antigravity)
 
     @State
     private var executableDraft: String = ""
@@ -45,6 +50,10 @@ struct ProviderSettingsView: View {
     @State
     private var adapterInstallError: String?
 
+    private var selectedProvider: ModelProvider? {
+        if case .provider(let provider) = selectedItem { provider } else { nil }
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
@@ -71,28 +80,15 @@ struct ProviderSettingsView: View {
 
                 Divider()
 
-                List(
-                    results,
-                    selection: $selectedProvider
-                ) { item in
-                    let availability = ProviderAvailability(result: item)
-                    HStack(spacing: 8) {
-                        statusDot(availability)
-                        VStack(
-                            alignment: .leading,
-                            spacing  : 2
-                        ) {
-                            Text(item.provider.title)
-                                .font(.callout.weight(.medium))
-                            Text(availability.title)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 4)
-                        StatusPill(title: ProviderAvailability.bridgeBadge(for: item.provider, bridge: item.bridge))
+                List(selection: $selectedItem) {
+                    ForEach(results) { item in
+                        providerRow(item)
+                            .tag(Item.provider(item.provider))
                     }
-                    .tag(item.provider)
-                    .accessibilityElement(children: .combine)
+                    Section("Proxy") {
+                        cliProxyRow
+                            .tag(Item.cliProxy)
+                    }
                 }
                 .listStyle(.inset)
             }
@@ -101,7 +97,9 @@ struct ProviderSettingsView: View {
             Divider()
 
             Group {
-                if let provider = selectedProvider,
+                if selectedItem == .cliProxy {
+                    CLIProxySettingsForm(store: services.cliProxy)
+                } else if let provider = selectedProvider,
                    let result = results.first(where: { $0.provider == provider }) {
                     detailForm(for: result)
                 } else {
@@ -154,13 +152,59 @@ struct ProviderSettingsView: View {
         }
     }
 
+    private func providerRow(_ item: ProviderDiscoveryResult) -> some View {
+        let availability = ProviderAvailability(result: item)
+        return row(
+            title : item.provider.title,
+            status: availability.title,
+            color : availability.color,
+            badge : ProviderAvailability.bridgeBadge(for: item.provider, bridge: item.bridge)
+        )
+    }
+
+    private var cliProxyRow: some View {
+        let (status, color): (String, Color) = switch services.cliProxy.state {
+        case .unconfigured: ("Not configured", .secondary)
+        case .disabled:     ("Off", .secondary)
+        case .notTested:    ("Not tested", .secondary)
+        case .checking:     ("Checking…", .secondary)
+        case .connected:    ("Connected", .green)
+        case .failed:       ("Not connected", .red)
+        }
+        return row(title: "CLIProxyAPI", status: status, color: color, badge: "Proxy")
+    }
+
+    private func row(
+        title : String,
+        status: String,
+        color : Color,
+        badge : String
+    ) -> some View {
+        HStack(spacing: 8) {
+            statusDot(color)
+            VStack(
+                alignment: .leading,
+                spacing  : 2
+            ) {
+                Text(title)
+                    .font(.callout.weight(.medium))
+                Text(status)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 4)
+            StatusPill(title: badge)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
     private func detailForm(for result: ProviderDiscoveryResult) -> some View {
         Form {
             let availability = ProviderAvailability(result: result)
             Section {
                 LabeledContent("State") {
                     HStack(spacing: 6) {
-                        statusDot(availability)
+                        statusDot(availability.color)
                         Text(availability.title)
                     }
                 }
@@ -416,9 +460,9 @@ struct ProviderSettingsView: View {
         await refresh()
     }
 
-    private func statusDot(_ availability: ProviderAvailability) -> some View {
+    private func statusDot(_ color: Color) -> some View {
         Circle()
-            .fill(availability.color)
+            .fill(color)
             .frame(width: 8, height: 8)
     }
 }

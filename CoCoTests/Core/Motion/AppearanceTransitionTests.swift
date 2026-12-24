@@ -39,7 +39,8 @@ struct AppearanceTransitionTests {
             mcpStore         : MCPServerStore(fileURL: nil),
             preferencesStore : PreferencesStore(fileURL: nil),
             shortcutStore    : ShortcutBindingsStore(fileURL: nil),
-            conversationStore: DurableConversationStore(storageURL: nil)
+            conversationStore: DurableConversationStore(storageURL: nil),
+            cliProxy         : CLIProxyStore(file: CLIProxyConfigurationFile(fileURL: nil))
         )
 
         // Every switch really changes the appearance, and each is timed five times. The best time is what the
