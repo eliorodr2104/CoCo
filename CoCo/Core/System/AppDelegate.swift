@@ -12,6 +12,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var isQuitting = false
 
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        InstallerImageCleanup.checkAndOfferCleanup()
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let beforeQuit else { return .terminateNow }
         guard !isQuitting else { return .terminateLater }
