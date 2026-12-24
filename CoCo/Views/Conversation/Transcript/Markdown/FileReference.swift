@@ -79,15 +79,17 @@ nonisolated struct FileReference: Sendable, Hashable {
         return folder.map { $0.appending(path: path).standardizedFileURL }
     }
 
-    /// Whether opening the file at `url` could run it, so it is shown in the Finder instead: an agent wrote the link.
+    /// Whether opening the file at `url`, or what it is a symbolic link to, could run it, so it is shown in the
+    /// Finder instead: an agent wrote the link.
     static func runs(_ url: URL) -> Bool {
         let runnable: Set = ["app", "command", "tool", "terminal", "workflow", "scpt", "applescript", "pkg", "mpkg", "jar", "action", "shortcut"]
-        guard !runnable.contains(url.pathExtension.lowercased()) else { return true }
+        let target   = url.resolvingSymlinksInPath()
+        guard ![url, target].contains(where: { runnable.contains($0.pathExtension.lowercased()) }) else { return true }
 
         var isFolder: ObjCBool = false
-        return FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder)
+        return FileManager.default.fileExists(atPath: target.path, isDirectory: &isFolder)
             && !isFolder.boolValue
-            && FileManager.default.isExecutableFile(atPath: url.path)
+            && FileManager.default.isExecutableFile(atPath: target.path)
     }
 }
 #endif

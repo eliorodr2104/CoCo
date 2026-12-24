@@ -3,17 +3,17 @@ import Foundation
 /// Agent-initiated request asking the client to approve or reject a sensitive tool call.
 nonisolated struct ACPPermissionRequest: Sendable, Hashable, Identifiable {
 
-    let requestID: Int
+    let requestID: ACPRequestID
     let sessionID: String
     let toolCall : ACPToolCallUpdate?
     let options  : [ACPPermissionOption]
     /// Which agent asked, so that equal session IDs of two providers are told apart.
     let provider : ModelProvider?
 
-    var id: Int { requestID }
+    var id: ACPRequestID { requestID }
 
     init(
-        requestID: Int,
+        requestID: ACPRequestID,
         sessionID: String,
         toolCall : ACPToolCallUpdate?,
         options  : [ACPPermissionOption],

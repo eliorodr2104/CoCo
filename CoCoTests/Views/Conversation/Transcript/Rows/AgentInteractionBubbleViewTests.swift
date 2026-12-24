@@ -47,5 +47,26 @@ struct AgentInteractionBubbleViewTests {
             }
         }
     }
+
+    @Test("The main button allows once, wherever the agent puts what allows for good")
+    func mainButtonAllowsOnce() {
+        func main(_ options: [ACPPermissionOption]) -> String? {
+            AgentInteraction(kind: .permission(requestID: 1, toolKind: .edit, toolTitle: "Edit", detail: nil, options: options)).primaryOption?.optionID
+        }
+        let always = ACPPermissionOption(optionID: "always", name: "Allow for this session", kind: .allowAlways)
+        let once   = ACPPermissionOption(optionID: "once", name: "Allow", kind: .allowOnce)
+        #expect(main([always, once]) == "once")
+        #expect(main([always]) == nil)
+    }
+
+    @Test(arguments: [360, 700] as [CGFloat])
+    func offeringToRememberDoesNotChangeTheHeight(width: CGFloat) {
+        var card = AgentInteraction(kind: Self.command)
+        card.canRemember = true
+        let host = NSHostingView(rootView: AgentInteractionBubbleView(interaction: card, style: TranscriptStyle()) { _ in }.frame(width: width))
+        host.frame = NSRect(x: 0, y: 0, width: width, height: 1000)
+        host.layoutSubtreeIfNeeded()
+        #expect(host.fittingSize.height == height(Self.command, nil, width: width))
+    }
 }
 #endif

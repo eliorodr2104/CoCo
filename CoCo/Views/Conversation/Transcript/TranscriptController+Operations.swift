@@ -115,11 +115,16 @@ extension TranscriptController {
         guard let window, window.conversationID == conversationID else { return }
         let generation = openGeneration
         do {
-            let fresh = try await window.refreshingTail(from: source)
+            let fresh = try await window.refreshingTail(from: source, reading: messageInSight)
             guard generation == openGeneration, fresh.conversationID == conversationID else { return }
             guard fresh.isAtNewest else {
-                // The newest end is not loaded: nothing to apply, only the indicator to raise.
-                self.window = fresh
+                // The newest end is not loaded: nothing to apply, only the indicator to raise. Unless it was until now,
+                // and its rows go.
+                if window.isAtNewest {
+                    guard await apply(fresh, mode: .paging) else { return }
+                } else {
+                    self.window = fresh
+                }
                 let arrived = max(0, fresh.newestSequence - window.newestSequence)
                 newMessageCount += arrived
                 newActivity = arrived > 0 ? .messages : newActivity ?? .statusChanges
@@ -130,6 +135,15 @@ extension TranscriptController {
             guard generation == openGeneration else { return }
             problem = "Couldn’t refresh the conversation.\n\nDetails: \(error.localizedDescription)"
         }
+    }
+
+    /// The message a reader further up has at the top, or the last one before what they have there; nil for one at
+    /// the end, or about to be taken there by what they sent.
+    private var messageInSight: UUID? {
+        guard !isAtBottom, !holdsNextSent, let id = captureAnchor()?.itemID,
+              let index = rows.firstIndex(where: { $0.item.id == id }) else { return nil }
+
+        return rows[...index].last { $0.item.messageID != nil }?.item.messageID ?? rows.lazy.compactMap(\.item.messageID).first
     }
 
     /// Goes to the conversation's end, opening the newest window when the

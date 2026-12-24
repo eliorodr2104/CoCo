@@ -22,16 +22,26 @@ nonisolated struct GitFilePatch: Sendable, Equatable {
     }
 
     let lines: [Line]
+    /// How many more lines the file has, which were never made into any.
+    let leftOver: Int
+    /// Tells one state of those from another.
+    private let leftOverPrint: Int
 
     init(lines: [Line]) {
-        self.lines = lines
+        self.lines    = lines
+        leftOver      = 0
+        leftOverPrint = 0
     }
 
-    /// A file Git does not know yet, all of it new.
-    init(newFile text: String) {
+    /// A file Git does not know yet, all of it new: its first `limit` lines, and a count of the others.
+    init(newFile text: String, limit: Int = .max) {
         // By bytes, as below.
-        var words = text.utf8.split(separator: 0x0A, omittingEmptySubsequences: false)
-        if words.last?.isEmpty == true { words.removeLast() }
+        var words = text.utf8.split(separator: 0x0A, maxSplits: limit, omittingEmptySubsequences: false)
+        let rest  = words.count > limit ? words.removeLast() : nil
+        if rest == nil, words.last?.isEmpty == true { words.removeLast() }
+        // The last one may have no line end.
+        leftOver      = rest.map { rest in rest.count { $0 == 0x0A } + (rest.isEmpty || rest.last == 0x0A ? 0 : 1) } ?? 0
+        leftOverPrint = rest.map { Substring($0).hashValue } ?? 0
         lines = words.enumerated().map { Line(id: $0.offset, kind: .addition, text: String(Substring($0.element)), number: $0.offset + 1) }
     }
 
@@ -49,6 +59,7 @@ nonisolated struct GitFilePatch: Sendable, Equatable {
                 hasher.combine(line.kind)
                 hasher.combine(line.text)
             }
+            hasher.combine(leftOverPrint)
             // Two that say the same are still two.
             var again = hasher
             let print = hasher.finalize()

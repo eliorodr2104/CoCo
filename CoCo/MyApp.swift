@@ -3,37 +3,54 @@ import SwiftUI
 @main struct MyApp: App {
 
     #if os(macOS)
+    @NSApplicationDelegateAdaptor
+    private var delegate: AppDelegate
+
     @State
-    private var services = AppServices()
+    private var shell: ShellModel
+
+    init() {
+        let shell = ShellModel(services: AppServices())
+        _shell = State(initialValue: shell)
+        delegate.beforeQuit = {
+            await shell.prepareToQuit()
+        }
+    }
     #endif
 
     var body: some Scene {
-        WindowGroup {
-            #if os(macOS)
-            ContentView(services: services)
-            #else
-            ContentView()
-            #endif
-        }
         #if os(macOS)
+        // One window, as there is one history: a second would write its own over it.
+        Window("CoCo", id: "main") {
+            ContentView(model: shell)
+        }
         .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(after: .appSettings) {
                 Button("Set Up Agents…") {
-                    services.isOnboardingPresented = true
+                    shell.services.isOnboardingPresented = true
                 }
             }
+            // An app of one window is given no File menu, and with it no ⌘W.
+            CommandGroup(replacing: .saveItem) {
+                Button("Close") {
+                    NSApplication.shared.sendAction(#selector(NSWindow.performClose(_:)), to: nil, from: nil)
+                }
+                .keyboardShortcut("w")
+            }
             #if DEBUG
-            DebugCommands(state: services.debugPreview)
+            DebugCommands(state: shell.services.debugPreview)
             #endif
         }
-        #endif
 
-        #if os(macOS)
         Settings {
-            CoCoSettingsView(services: services)
+            CoCoSettingsView(services: shell.services)
         }
         .windowResizability(.contentMinSize)
+        #else
+        WindowGroup {
+            ContentView()
+        }
         #endif
     }
 }

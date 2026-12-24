@@ -20,10 +20,19 @@ extension TranscriptRowView {
 
             drawOutcome(from: index, of: row)
         }
+        NSGraphicsContext.saveGraphicsState()
+        if isMorphing, let sweep = blurMorph?.frame {
+            // The sweep draws what was on screen when it began. The rest of the reply can scroll into view meanwhile.
+            let uncovered = NSBezierPath(rect: bounds.union(sweep))
+            uncovered.appendRect(sweep)
+            uncovered.windingRule = .evenOdd
+            uncovered.addClip()
+        }
         for index in row.text.blocks.indices
         where geometry.blocks.indices.contains(index) && geometry.blocks[index].offsetBy(dx: drift, dy: 0).intersects(dirtyRect) {
             drawBlock(at: index, of: row)
         }
+        NSGraphicsContext.restoreGraphicsState()
         if let frame = geometry.badge, let badge = DeliveryBadge(row.item.kind) { draw(badge, in: frame) }
         if let liftedArea {
             // What was picked up is in the hand, and only faintly here.
@@ -33,9 +42,6 @@ extension TranscriptRowView {
     }
 
     private func drawBlock(at index: Int, of row: PreparedRow) {
-        if isMorphing, RowGeometry.shape(of: row.item.kind) == .document {
-            return
-        }
         let block = row.text.blocks[index]
         let frame = row.geometry.blocks[index]
 

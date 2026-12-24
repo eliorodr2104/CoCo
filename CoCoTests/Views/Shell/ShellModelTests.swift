@@ -1,0 +1,269 @@
+#if os(macOS)
+import Foundation
+import SwiftUI
+import Testing
+@testable import CoCo
+
+@MainActor
+@Suite("Shell")
+struct ShellModelTests {
+
+    private typealias Client = ConversationTurnIsolationTests.ScriptedFakeACPClient
+    private typealias Gate   = ConversationTurnIsolationTests.AsyncGate
+
+    private let folder: URL
+    private let file  : URL
+
+    init() throws {
+        folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("coco-shell-\(UUID().uuidString)", isDirectory: true)
+        file   = folder.appendingPathComponent("conversations.json")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    private func tidy() {
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    /// A launch of the app on this test's own files.
+    private func launch(client: Client = Client(provider: .codex)) async -> ShellModel {
+        let bridge = ACPPermissionBridge()
+        let model  = ShellModel(
+            services: AppServices(
+                permissionPolicy : ACPPermissionPolicy(storageURL: nil),
+                permissionBridge : bridge,
+                acpRegistry      : ACPProviderRegistry(
+                    profiles         : [.codex: ACPAgentProfile(provider: .codex, bridge: .acp, executable: "codex")],
+                    permissionHandler: bridge,
+                    clientFactory    : { _, _, _ in client }
+                ),
+                preferencesStore : PreferencesStore(fileURL: nil),
+                shortcutStore    : ShortcutBindingsStore(fileURL: nil),
+                conversationStore: DurableConversationStore(storageURL: file),
+                usageLedger      : UsageLedger(fileURL: nil),
+                importedUsage    : UsageLedger(fileURL: nil),
+                attachmentStore  : AttachmentStore(folder: folder.appendingPathComponent("Attachments")),
+                stateURL         : nil
+            )
+        )
+        await model.restore()
+        return model
+    }
+
+    private func send(_ text: String, in model: ShellModel) {
+        model.conversation.composer.selectModel(ModelSelection(provider: .codex, model: "gpt-5.4", effort: .medium))
+        model.conversation.composer.typedDraft = text
+        model.conversation.sendOrQueue()
+        model.openSelectedThread()
+    }
+
+    private func waitUntil(_ isTrue: () async -> Bool) async -> Bool {
+        let deadline = ContinuousClock.now + .seconds(8)
+        while ContinuousClock.now < deadline {
+            if await isTrue() { return true }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return await isTrue()
+    }
+
+    private func saved() async -> PersistedConversationSnapshot {
+        await DurableConversationStore(storageURL: file).load().snapshot
+    }
+
+    @Test("With no history, or one that was unreadable, the first message shows at once and makes one thread", arguments: [false, true])
+    func firstMessageShows(isCorrupt: Bool) async throws {
+        defer { tidy() }
+        if isCorrupt { try Data("{ half".utf8).write(to: file) }
+        let gate  = Gate()
+        let model = await launch(client: Client(provider: .codex, promptHandler: { _, _ in
+            await gate.enterAndWait()
+            return .success("end_turn")
+        }))
+        #expect(model.services.didRecoverConversationsFromFile == isCorrupt)
+        await model.conversation.transcript.settle()
+        #expect(model.conversation.transcript.shownConversationID == model.conversation.conversationID)
+        let project = model.sidebar.addProject(from: folder)
+        model.sidebar.draftProjectID = project.id
+
+        send("Hello there", in: model)
+        await gate.waitUntilEntered()
+        await model.conversation.transcript.settle()
+        #expect(!model.conversation.transcript.isEmpty)
+
+        // Filing the same chat again selects it, and adds no row.
+        model.conversation.onFirstMessage?(model.conversation.conversationID, "Hello there")
+        #expect(model.sidebar.projects.flatMap(\.threads).map(\.id) == [model.conversation.conversationID])
+        await gate.release()
+        await model.prepareToQuit()
+    }
+
+    @Test("What is typed is saved after a pause, and found at the next launch")
+    func typingIsSaved() async throws {
+        defer { tidy() }
+        let model = await launch()
+        let id    = model.conversation.conversationID
+        model.conversation.composer.typedDraft = "Half a thought"
+        #expect(await waitUntil { await saved().typedDrafts[id]?.text == "Half a thought" })
+
+        let next = await launch()
+        #expect(next.conversation.composer.draft == "Half a thought")
+        #expect(next.conversation.conversationID == id)
+    }
+
+    @Test("What is typed right before quitting is saved by quitting, and nothing is before the history is read")
+    func quittingSaves() async throws {
+        defer { tidy() }
+        let model = await launch()
+        model.conversation.composer.typedDraft = "Last words"
+        await model.prepareToQuit()
+        #expect(await launch().conversation.composer.draft == "Last words")
+
+        let bytes  = try Data(contentsOf: file)
+        let unread = ShellModel(
+            services: AppServices(
+                permissionPolicy : ACPPermissionPolicy(storageURL: nil),
+                profileStore     : ProviderProfileStore(fileURL: nil),
+                mcpStore         : MCPServerStore(fileURL: nil),
+                preferencesStore : PreferencesStore(fileURL: nil),
+                shortcutStore    : ShortcutBindingsStore(fileURL: nil),
+                conversationStore: DurableConversationStore(storageURL: file),
+                usageLedger      : UsageLedger(fileURL: nil),
+                importedUsage    : UsageLedger(fileURL: nil),
+                stateURL         : nil
+            )
+        )
+        await unread.prepareToQuit()
+        #expect(try Data(contentsOf: file) == bytes)
+    }
+
+    @Test("A turn goes on with its window closed, and a window opened again shows the same chat")
+    func turnOutlivesItsWindow() async throws {
+        defer { tidy() }
+        let gate   = Gate()
+        let client = Client(provider: .codex, promptHandler: { _, _ in
+            await gate.enterAndWait()
+            return .success("end_turn")
+        })
+        let model   = await launch(client: client)
+        let project = model.sidebar.addProject(from: folder)
+        model.sidebar.draftProjectID = project.id
+
+        var window: NSWindow? = makeWindow(on: model)
+        send("Long job", in: model)
+        let id = model.conversation.conversationID
+        await gate.waitUntilEntered()
+        window?.close()
+        window = nil
+
+        await client.emit(.agentMessageChunk(sessionID: "sess-1", text: "The answer"))
+        #expect(await waitUntil { await saved().messages.contains { $0.text == "The answer" } })
+        await gate.release()
+        #expect(await waitUntil { model.sidebar.selectedContext?.thread.status == .finished })
+        #expect(await waitUntil { await saved().messages.last?.delivery == .completed })
+
+        let again = makeWindow(on: model)
+        await model.restore()
+        #expect(model.conversation.conversationID == id)
+        // The permission requests still come to the one model there is.
+        let request = ACPPermissionRequest(requestID: 7, sessionID: "other", toolCall: nil, options: [])
+        let answer  = Task { await model.services.permissionBridge.chooseOption(for: request) }
+        #expect(await waitUntil { model.conversation.pendingPermission != nil })
+        again.close()
+        #expect(model.services.permissionBridge.isPending(request))
+        model.conversation.respondToPermission(optionID: nil)
+        _ = await answer.value
+        await model.prepareToQuit()
+    }
+
+    private func makeWindow(on model: ShellModel) -> NSWindow {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
+            styleMask  : [.titled, .closable],
+            backing    : .buffered,
+            defer      : false
+        )
+        window.isReleasedWhenClosed  = false
+        window.contentViewController = NSHostingController(rootView: ShellView(model: model))
+        window.layoutIfNeeded()
+        return window
+    }
+
+    @Test("A turn cut short by quitting comes back interrupted, not at work")
+    func quittingMidTurn() async throws {
+        defer { tidy() }
+        let gate   = Gate()
+        let client = Client(provider: .codex, promptHandler: { _, _ in
+            await gate.enterAndWait()
+            return .success("end_turn")
+        })
+        let model   = await launch(client: client)
+        let project = model.sidebar.addProject(from: folder)
+        model.sidebar.draftProjectID = project.id
+        send("Long job", in: model)
+        await gate.waitUntilEntered()
+        await client.emit(.agentMessageChunk(sessionID: "sess-1", text: "Half"))
+        #expect(await waitUntil { await saved().messages.contains { $0.text == "Half" } })
+        await model.prepareToQuit()
+        #expect(await client.connectionState() == .disconnected)
+
+        let next = await launch()
+        #expect(next.sidebar.selectedContext?.thread.status == .error)
+        await next.prepareToQuit()
+        #expect(await saved().messages.last?.delivery == .interrupted)
+        await gate.release()
+    }
+
+    @Test("A new chat left with something written is there again, in its project, also after a relaunch")
+    func unsentChatIsFoundAgain() async throws {
+        defer { tidy() }
+        let model   = await launch()
+        let mine    = model.sidebar.addProject(name: "Mine", folderURL: folder)
+        let other   = model.sidebar.addProject(name: "Other", folderURL: folder.appendingPathComponent("other"))
+        let thread  = model.sidebar.createThread(in: other.id, title: "Old", status: .idle).id
+        model.openSelectedThread()
+
+        model.startNewThread()
+        model.sidebar.draftProjectID = mine.id
+        let id = model.conversation.conversationID
+        model.conversation.composer.typedDraft = "Not sent yet"
+
+        model.sidebar.selectThread(thread)
+        model.openSelectedThread()
+        #expect(model.conversation.composer.draft.isEmpty)
+        await model.prepareToQuit()
+
+        let next = await launch()
+        #expect(next.sidebar.selectedThreadID == thread)
+        for model in [model, next] {
+            model.startNewThread()
+            #expect(model.conversation.conversationID == id)
+            #expect(model.conversation.composer.draft == "Not sent yet")
+            #expect(model.sidebar.draftProjectID == mine.id)
+        }
+
+        // Sent, it is a thread like the others, and the next new chat is another one.
+        next.conversation.onFirstMessage?(id, "Not sent yet")
+        next.startNewThread()
+        #expect(next.conversation.conversationID != id)
+        #expect(next.conversation.composer.draft.isEmpty)
+    }
+
+    @Test("A history that cannot be read nor backed up is told, and left as it is")
+    func blockedHistory() async throws {
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+            tidy()
+        }
+        let bytes = Data("{ half".utf8)
+        try bytes.write(to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        let model = await launch()
+        #expect(!model.services.didRecoverConversationsFromFile)
+        #expect(model.services.conversationPersistenceError != nil)
+        #expect(!model.conversation.prunesAttachments)
+        model.conversation.composer.typedDraft = "a"
+        await model.prepareToQuit()
+        #expect(try Data(contentsOf: file) == bytes)
+    }
+}
+#endif

@@ -82,10 +82,11 @@ nonisolated enum RowAction: Sendable, Hashable {
         return actions
     }
 
+    /// A web or mail address. Files are only ever opened as a `FileReference`.
     static func openableURL(_ destination: String) -> URL? {
         guard let url = URL(string: destination),
               let scheme = url.scheme?.lowercased(),
-              ["http", "https", "mailto", "file"].contains(scheme) else {
+              ["http", "https", "mailto"].contains(scheme) else {
             return nil
         }
         return url

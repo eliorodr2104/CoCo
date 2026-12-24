@@ -27,7 +27,7 @@ final class ConversationAttachmentsTests {
         func disconnect() async {}
         func newSession(cwd: String, mcpServers: [MCPServerConfig]) async throws(ACPError) -> String { "s" }
         func cancel(sessionID: String) async throws(ACPError) {}
-        func respondToPermission(requestID: Int, optionID: String?) async throws(ACPError) {}
+        func respondToPermission(requestID: ACPRequestID, optionID: String?) async throws(ACPError) {}
 
         func prompt(sessionID: String, blocks: [ACPContentBlock]) async throws(ACPError) -> String {
             if failures > 0 {
@@ -99,6 +99,48 @@ final class ConversationAttachmentsTests {
         #expect(conversation.composer.isTakingInFiles)
         #expect(await wait { !conversation.composer.isTakingInFiles })
         #expect(conversation.composer.attachments.count == 1)
+    }
+
+    @Test("A message does not leave without the file still being read, nor while another chat reads one")
+    func waitsForItsFiles() async throws {
+        let client = RecordingClient(ACPAgentCapabilities(imageInput: true))
+        let conversation = conversation(client)
+        let composer     = conversation.composer
+        conversation.workingDirectoryProvider = { [folder] _ in folder }
+        let chat = conversation.conversationID
+        composer.draft = "What is this?"
+        conversation.attach([.pasted(try image(), name: "Pasted Image.png")])
+        #expect(!composer.canSend)
+        conversation.sendOrQueue()
+        composer.isAnswering = true
+        conversation.steer()
+        conversation.sendOrQueue()
+        composer.isAnswering = false
+        #expect(composer.draft == "What is this?" && composer.outgoing.isEmpty)
+
+        // The file is not the other chat's.
+        conversation.openConversation(UUID())
+        #expect(!composer.isTakingInFiles)
+        conversation.openConversation(chat)
+
+        #expect(await wait { composer.canSend })
+        #expect(composer.attachments.count == 1)
+        conversation.sendOrQueue()
+        #expect(await wait { await client.blocks.count == 3 })
+    }
+
+    @Test("A file read for a chat deleted meanwhile brings nothing of it back")
+    func dropsTheFilesOfADeletedChat() async throws {
+        let conversation = conversation()
+        let chat = conversation.conversationID
+        conversation.attach([.pasted(try image(), name: "Pasted Image.png")])
+        conversation.openConversation(UUID())
+        conversation.discardConversation(chat)
+
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(await wait { self.kept.isEmpty })
+        #expect(conversation.draft(for: chat) == nil)
+        #expect(conversation.composer.attachments.isEmpty)
     }
 
     @Test("A pasted image has its preview again after a relaunch, and its bytes go when it is removed")

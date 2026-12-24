@@ -43,6 +43,40 @@ struct OnboardingViewModelTests {
         return model.focusedProvider
     }
 
+    // MARK: - Settings
+
+    @Test("Safe reads turned off in Settings stay off when the onboarding comes back and the theme changes")
+    func revokedSafeReadsStayRevoked() async {
+        let policy   = ACPPermissionPolicy(storageURL: nil)
+        let services = AppServices(
+            permissionPolicy : policy,
+            mcpStore         : MCPServerStore(fileURL: nil),
+            preferencesStore : PreferencesStore(fileURL: nil),
+            shortcutStore    : ShortcutBindingsStore(fileURL: nil),
+            conversationStore: DurableConversationStore(storageURL: nil)
+        )
+        await services.restoration?.value
+        let model = OnboardingViewModel(services: services, stateURL: nil)
+        model.defaultPermissionMode = .allowSafeReads
+        model.applyToServices()
+        #expect(services.allowSafeReads)
+
+        // Settings, without the file it writes.
+        services.allowSafeReads       = false
+        services.activeEditorFontSize = 16
+        model.syncFromServices()
+        #expect(model.defaultPermissionMode == .askEveryTime)
+
+        model.selectedTheme = CoCoTheme.allCases.first { $0 != model.selectedTheme } ?? model.selectedTheme
+        model.applyToServices()
+        #expect(!services.allowSafeReads)
+        #expect(services.activeTheme == model.selectedTheme)
+        #expect(services.activeEditorFontSize == 16)
+        // Both changes reach the policy through tasks of their own.
+        for _ in 0 ..< 100 where await policy.allowsSafeReadsDefault() { try? await Task.sleep(for: .milliseconds(10)) }
+        #expect(await policy.allowsSafeReadsDefault() == false)
+    }
+
     // MARK: - Ready count
 
     @Test("Ollama counts as ready only after its server answered")

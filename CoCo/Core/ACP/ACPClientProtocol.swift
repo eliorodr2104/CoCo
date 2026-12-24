@@ -22,6 +22,8 @@ nonisolated protocol ACPClientProtocol: Sendable {
         selection: ModelSelection
     ) async throws(ACPError)
 
+    /// Returns why the turn ended. Whether it returns or throws, `.turnCompleted` is by then the last of the turn's
+    /// `updates`, so whoever reads them knows when it has them all.
     @discardableResult
     func prompt(
         sessionID: String,
@@ -31,7 +33,7 @@ nonisolated protocol ACPClientProtocol: Sendable {
     func cancel(sessionID: String) async throws(ACPError)
 
     func respondToPermission(
-        requestID: Int,
+        requestID: ACPRequestID,
         optionID : String?
     ) async throws(ACPError)
 

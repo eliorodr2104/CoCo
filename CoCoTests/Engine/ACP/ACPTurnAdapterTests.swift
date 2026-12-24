@@ -34,6 +34,41 @@ struct ACPTurnAdapterTests {
         #expect(state.events[chat]?.first { $0.type == .toolCompleted }?.detail == "On branch main")
     }
 
+    @Test("An interrupted turn keeps what it said, marked as cut short, and takes in nothing more")
+    func interrupts() async {
+        let source  = InMemoryConversationSource()
+        let chat    = UUID()
+        let adapter = ACPTurnAdapter(store: source, conversationID: chat, onRefresh: {})
+        await adapter.consume(.agentMessageChunk(sessionID: "s", text: "Whole."))
+        await adapter.consume(.agentMessageEnded(sessionID: "s"))
+        // The last words are still being written as it is interrupted.
+        let writing = Task { await adapter.consume(.agentMessageChunk(sessionID: "s", text: "Half")) }
+        await Task.yield()
+        await adapter.interrupt()
+        await writing.value
+        await adapter.consume(.agentMessageChunk(sessionID: "s", text: " more"))
+        await adapter.finishIfNeeded()
+
+        let state = await source.exportState()
+        #expect(state.messages[chat]?.first?.delivery == .completed)
+        #expect(state.messages[chat]?.dropFirst().allSatisfy { $0.text == "Half" && $0.delivery == .interrupted } == true)
+        #expect(state.events[chat] == nil)
+    }
+
+    @Test("Cut loose, it writes nothing more, and still tells when its turn is over")
+    func detaches() async throws {
+        let source  = InMemoryConversationSource()
+        let chat    = UUID()
+        let adapter = ACPTurnAdapter(store: source, conversationID: chat, onRefresh: {})
+        adapter.detach()
+        await adapter.consume(.agentMessageChunk(sessionID: "s", text: "late"))
+        #expect(await source.exportState().messages[chat] == nil)
+
+        #expect(await !adapter.waitUntilDrained(within: .milliseconds(20)))
+        await adapter.consume(.turnCompleted(sessionID: "s", stopReason: "cancelled"))
+        #expect(await adapter.waitUntilDrained(within: .zero))
+    }
+
     @Test("A long output keeps its ends, a failure its exit code, and what a tool read is not kept")
     func outputs() async throws {
         let source  = InMemoryConversationSource()

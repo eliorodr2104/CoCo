@@ -14,6 +14,7 @@ actor ACPProviderRegistry {
     private var clients          : [ModelProvider: any ACPClientProtocol] = [:]
     /// Connections being opened, shared by the turns that ask for the same provider meanwhile.
     private var connecting       : [ModelProvider: Task<Result<any ACPClientProtocol, ACPError>, Never>] = [:]
+    private var writes           = SerialTasks()
     private let clientFactory    : @Sendable (ACPAgentProfile, (any ACPPermissionHandling)?, ProviderDiagnosticsStore) -> any ACPClientProtocol
     private let permissionHandler: (any ACPPermissionHandling)?
 
@@ -134,21 +135,14 @@ actor ACPProviderRegistry {
 
     func setMCPServers(_ servers: [MCPServerConfig]) {
         mcpServers = servers
-        if let mcpStore {
-            let snapshotProject = projectMCP
-            Task {
-                try? await mcpStore.save(
-                    global : servers,
-                    project: snapshotProject
-                )
-            }
-        }
+        saveMCPServers()
     }
 
+    /// The servers the agent can use, given what it said it supports. Only theirs are the secrets that are read.
     func effectiveMCPServers(
         for provider: ModelProvider,
         projectID   : UUID?,
-        capabilities: ACPAgentCapabilities? = nil
+        capabilities: ACPAgentCapabilities
     ) -> [MCPServerConfig] {
         let bridge = profiles[provider]?.bridge ?? .acp
         return MCPServerResolver.resolve(
@@ -168,16 +162,23 @@ actor ACPProviderRegistry {
         for projectID: UUID
     ) {
         projectMCP[projectID] = servers
-        if let mcpStore {
-            let snapshotGlobal = mcpServers
-            let snapshotProject = projectMCP
-            Task {
-                try? await mcpStore.save(
-                    global : snapshotGlobal,
-                    project: snapshotProject
-                )
-            }
+        saveMCPServers()
+    }
+
+    private func saveMCPServers() {
+        guard let mcpStore else { return }
+
+        writes.add { [mcpServers, projectMCP] in
+            try? await mcpStore.save(
+                global : mcpServers,
+                project: projectMCP
+            )
         }
+    }
+
+    /// Waits for the saves under way.
+    func finishWrites() async {
+        await writes.finish()
     }
 
     private static func resolvingKeychainSecrets(in config: MCPServerConfig) -> MCPServerConfig {
@@ -272,8 +273,11 @@ actor ACPProviderRegistry {
     func disconnectAll() async {
         let active = clients.values
         clients.removeAll()
-        for client in active {
-            await client.disconnect()
+        // Side by side: the app may be quitting, and a slow one must not keep the others running.
+        await withTaskGroup { group in
+            for client in active {
+                group.addTask { await client.disconnect() }
+            }
         }
     }
 

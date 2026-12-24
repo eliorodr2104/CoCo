@@ -72,7 +72,10 @@ extension TranscriptController {
         preparedWidth = width
         problem = nil
 
-        var previousAssistantImages: [TranscriptItem.ID: CGImage] = [:]
+        let turn         = RunningTurn(result.rows.map(\.item))
+        let finishedTurn = runningTurn != nil && turn == nil
+        /// The turn's last reply as it was before this, only for the one update that ends the turn.
+        var lastReply: (image: CGImage, frame: CGRect)?
 
         switch mode {
         case .open(let position):
@@ -103,16 +106,11 @@ extension TranscriptController {
                 folding = closingCard(of: id, to: result.rows)
             }
             let focused = focusedIndex.flatMap { rows.indices.contains($0) ? rows[$0].item.id : nil }
-            let wasTurnRunning = runningTurn != nil
-            if mode == .live, wasTurnRunning {
-                for indexPath in collectionView.indexPathsForVisibleItems() where rows.indices.contains(indexPath.item) {
-                    let existing = rows[indexPath.item]
-                    if case .assistantReply = existing.item.kind,
-                       let cell = collectionView.item(at: indexPath) as? TranscriptCell,
-                       let snapshot = cell.rowView.captureDocumentImage() {
-                        previousAssistantImages[existing.item.id] = snapshot
-                    }
-                }
+            if mode == .live, finishedTurn, !reducesMotion(),
+               let id = result.rows.last(where: Self.isReply)?.item.id,
+               let index = rows.firstIndex(where: { $0.item.id == id }) {
+                let cell = collectionView.item(at: IndexPath(item: index, section: 0)) as? TranscriptCell
+                lastReply = cell?.rowView.captureDocumentImage()
             }
             rows = result.rows
             // Held before its cell is made, so the sent message's row never draws ahead of its flight.
@@ -161,30 +159,29 @@ extension TranscriptController {
         // Scrolling while applying reports nothing, so the way back to the end is checked here.
         noteDistanceFromEnd()
         isEmpty = rows.isEmpty
-        let turn = RunningTurn(rows.map(\.item))
-        let finishedTurn = runningTurn != nil && turn == nil
         if turn != runningTurn { runningTurn = turn }
         if window.isAtNewest { onOpenFailure?(openFailure) }
         placeChanges()
         if mode == .live, finishedTurn {
-            playFinalReplyMorph(using: previousAssistantImages)
+            playFinalReplyMorph(from: lastReply)
         }
         scheduleUnsentCheck(window, now: now)
         return true
     }
 
-    private func playFinalReplyMorph(using previousImages: [TranscriptItem.ID: CGImage]) {
-        guard let targetIndex = rows.lastIndex(where: {
-            if case .assistantReply = $0.item.kind { true } else { false }
-        }) else { return }
+    private static func isReply(_ row: PreparedRow) -> Bool {
+        if case .assistantReply = row.item.kind { true } else { false }
+    }
 
-        let targetID = rows[targetIndex].item.id
+    private func playFinalReplyMorph(from previous: (image: CGImage, frame: CGRect)?) {
+        guard !reducesMotion(), let targetIndex = rows.lastIndex(where: Self.isReply) else { return }
+
         collectionView.layoutSubtreeIfNeeded()
         guard let cell = collectionView.item(at: IndexPath(item: targetIndex, section: 0)) as? TranscriptCell else {
             return
         }
         cell.view.layer?.removeAnimation(forKey: "entrance")
-        cell.rowView.playBlurMorph(from: previousImages[targetID])
+        cell.rowView.playBlurMorph(from: previous)
     }
 
     static let resizeRelayoutInterval = Duration.milliseconds(100)

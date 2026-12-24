@@ -409,9 +409,10 @@ struct MetalBlurText: NSViewRepresentable {
                 height: bounds.height
             )
             .insetBy(dx: -Self.outset, dy: -Self.outset)
+            let maxSide          = CGFloat(MetalBlurMorphView.maxTextureSide)
             let nextDrawableSize = CGSize(
-                width : max(1, (frame.width * currentScale).rounded()),
-                height: max(1, (frame.height * currentScale).rounded())
+                width : min(max(1, (frame.width * currentScale).rounded()), maxSide),
+                height: min(max(1, (frame.height * currentScale).rounded()), maxSide)
             )
             CATransaction.begin()
             CATransaction.setDisableActions(true)
@@ -577,22 +578,27 @@ struct MetalBlurText: NSViewRepresentable {
             return line
         }
 
+        /// The text cut to `limit`, or to what a texture can hold with the room around it. Nil if it is too high for one.
         private func renderLine(
             _ content: Content,
             limit    : CGFloat?
         ) -> Line? {
             let scale       = currentScale
-            let attributed  = attributed(content, limit: limit)
             let naturalSize = naturalSize(of: content)
+            let maxSide     = MetalBlurMorphView.maxTextureSide
+            let maxWidth    = CGFloat(maxSide) / scale - 2 * Self.outset
+            let drawnLimit  = (limit ?? naturalSize.width) > maxWidth ? maxWidth : limit
+            let attributed  = attributed(content, limit: drawnLimit)
             let rawHeight   = attributed.size().height
             let logicalSize = CGSize(
-                width : limit ?? naturalSize.width,
+                width : drawnLimit ?? naturalSize.width,
                 height: naturalSize.height
             )
             let pixelWidth  = max(1, Int((logicalSize.width * scale).rounded(.up)))
             let pixelHeight = max(1, Int((logicalSize.height * scale).rounded(.up)))
 
-            guard let device,
+            guard max(pixelWidth, pixelHeight) <= maxSide,
+                  let device,
                   let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
                   let context = CGContext(
                       data            : nil,
@@ -662,7 +668,7 @@ struct MetalBlurText: NSViewRepresentable {
                 limit  : limit,
                 texture: texture,
                 glyphs : MetalBlurTextGlyph.glyphs(
-                    of   : typesetLine(attributed, limit: content.runs.count > 1 ? nil : limit),
+                    of   : typesetLine(attributed, limit: content.runs.count > 1 ? nil : drawnLimit),
                     scale: scale,
                     width: pixelWidth
                 )

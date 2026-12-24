@@ -16,6 +16,16 @@ final class ComposerViewModel {
     var draft                : String = "" {
         didSet { settleOffer() }
     }
+    /// The draft as the person writes it in the field: a change made here is told, and so saved.
+    var typedDraft           : String {
+        get { draft }
+        set {
+            guard newValue != draft else { return }
+
+            draft = newValue
+            onDraftChanged?()
+        }
+    }
     /// What the next message quotes, in the order it was quoted.
     var draftQuotes          : [MessageQuote] = [] {
         didSet {
@@ -100,7 +110,7 @@ final class ComposerViewModel {
         }
     }
 
-    /// Called when pending queues or editable drafts are mutated by user/dispatch actions.
+    /// Called when pending queues or editable drafts are mutated by typing or user/dispatch actions.
     /// Never called during `applyDraft(_:)` restoration.
     var onDraftChanged: (() -> Void)?
 
@@ -110,8 +120,12 @@ final class ComposerViewModel {
     /// Called with files that left the composer without being sent.
     var onDiscard: (([MessageAttachment]) -> Void)?
 
-    /// Files being read whose cards are not here yet.
-    private var filesOnTheirWay = 0
+    /// Files being read for this draft whose cards are not here yet. It does not leave without them.
+    var filesOnTheirWay = 0
+
+    /// What was selected before a waiting message was taken back with the model it was written for.
+    @ObservationIgnored
+    private var selectionBeforeEdit: ModelSelection?
 
     var isTakingInFiles: Bool {
         filesOnTheirWay > 0
@@ -184,7 +198,8 @@ final class ComposerViewModel {
 
     /// Updates the selected provider, model, and effort and closes the model popover.
     func selectModel(_ next: ModelSelection) {
-        modelSelection = next
+        modelSelection      = next
+        selectionBeforeEdit = nil
         catalogueErrorByProvider.removeValue(forKey: next.provider)
         isBrowsingModels = false
     }
@@ -209,6 +224,7 @@ final class ComposerViewModel {
         draftQuotes        = saved.quotes
         attachments        = saved.attachments
         modelSelection     = saved.modelSelection ?? defaultModelSelection
+        selectionBeforeEdit = nil
         queue              = saved.queue ?? []
         waitingSteered     = saved.waitingSteered ?? []
         liveOptionsByProvider.removeAll()
@@ -368,11 +384,11 @@ final class ComposerViewModel {
     }
 
     var canSend: Bool {
-        canAnswer && !isAnswering && hasContent
+        canAnswer && !isAnswering && hasContent && !isTakingInFiles
     }
 
     var canQueue: Bool {
-        canAnswer && isAnswering && hasContent
+        canAnswer && isAnswering && hasContent && !isTakingInFiles
     }
 
     var canSteer: Bool {
@@ -394,7 +410,7 @@ final class ComposerViewModel {
     }
 
     private func consumeEditableDraft() -> QueuedDraft? {
-        guard hasContent else { return nil }
+        guard hasContent, !isTakingInFiles else { return nil }
 
         let taken = QueuedDraft(
             text          : PromptPieces.written(draft, with: pieces).trimmingCharacters(in: .whitespacesAndNewlines),
@@ -406,6 +422,8 @@ final class ComposerViewModel {
         draftQuotes        = []
         attachments        = []
         isBrowsingProjects = false
+        modelSelection      = selectionBeforeEdit ?? modelSelection
+        selectionBeforeEdit = nil
         return taken
     }
 
@@ -459,19 +477,47 @@ final class ComposerViewModel {
     }
 
     /// Moves a waiting message back into the editor and focuses the field. What was being written is not
-    /// lost: it waits in its place.
+    /// lost: it waits in its place. Files still being read belong to it, so nothing moves until they are here.
     func editOutgoing(id: UUID) {
+        guard !isTakingInFiles else { return }
+
         let place = queue.firstIndex { $0.id == id } ?? 0
         guard let item = withdraw(id) else { return }
 
         if let current = consumeEditableDraft() {
             queue.insert(current, at: place)
         }
-        draft       = item.text
-        draftQuotes = item.quotes
-        attachments = item.attachments
+        load(item)
         requestFocus()
         onDraftChanged?()
+    }
+
+    /// Takes back a message that did not leave: into the editor when `isEditable` and nothing is being written
+    /// there, or else ahead of those that wait.
+    func giveBack(
+        _ message : QueuedDraft,
+        isSteered : Bool,
+        isEditable: Bool
+    ) {
+        if isEditable, !hasContent, draftQuotes.isEmpty, !isTakingInFiles {
+            load(message)
+        } else if isSteered {
+            waitingSteered.insert(message, at: 0)
+        } else {
+            queue.insert(message, at: 0)
+        }
+        onDraftChanged?()
+    }
+
+    /// Puts a message in the editor, for the model it was written for.
+    private func load(_ message: QueuedDraft) {
+        draft       = message.text
+        draftQuotes = message.quotes
+        attachments = message.attachments
+        if let selection = message.modelSelection, selection != modelSelection {
+            selectionBeforeEdit = selectionBeforeEdit ?? modelSelection
+            modelSelection      = selection
+        }
     }
 
     /// Discards a waiting message.
@@ -618,17 +664,6 @@ final class ComposerViewModel {
     /// Increments the focus request counter so the hosted field becomes first responder.
     func requestFocus() {
         focusRequest += 1
-    }
-
-    /// Files were let go on the composer and are being read.
-    func beginTakingIn(_ count: Int) {
-        filesOnTheirWay += count
-    }
-
-    /// They are read, whichever draft they went to. Call it together with `addAttachments`, so the composer
-    /// lets go of them as their cards appear.
-    func endTakingIn(_ count: Int) {
-        filesOnTheirWay = max(filesOnTheirWay - count, 0)
     }
 
     /// Appends resolved attachments to the draft.

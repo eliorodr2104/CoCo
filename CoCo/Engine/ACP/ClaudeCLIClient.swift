@@ -10,6 +10,8 @@ actor ClaudeCLIClient: ACPClientProtocol {
         let mcpServers: [MCPServerConfig]
         var remoteID  : String?
         var selection : ModelSelection?
+        /// The servers it said it left out: it says so again at every turn.
+        var skippedMCP: Set<String> = []
     }
 
     /// The stop reason of a turn that was ended on request.
@@ -142,6 +144,20 @@ actor ClaudeCLIClient: ACPClientProtocol {
         sessionID: String,
         blocks   : [ACPContentBlock]
     ) async throws(ACPError) -> String {
+        do throws(ACPError) {
+            let stopReason = try await answer(sessionID: sessionID, blocks: blocks)
+            updatesYield.yield(.turnCompleted(sessionID: sessionID, stopReason: stopReason))
+            return stopReason
+        } catch {
+            updatesYield.yield(.turnCompleted(sessionID: sessionID, stopReason: "error"))
+            throw error
+        }
+    }
+
+    private func answer(
+        sessionID: String,
+        blocks   : [ACPContentBlock]
+    ) async throws(ACPError) -> String {
         guard let executablePath = resolvedPath,
               let config = sessions[sessionID] else {
             throw .processNotRunning
@@ -227,12 +243,6 @@ actor ClaudeCLIClient: ACPClientProtocol {
             throw .transportFailed(diagnostics.isEmpty ? "claude exited with status \(status)" : diagnostics)
         }
 
-        updatesYield.yield(
-            .turnCompleted(
-                sessionID : sessionID,
-                stopReason: stopReason
-            )
-        )
         return stopReason
     }
 
@@ -242,7 +252,7 @@ actor ClaudeCLIClient: ACPClientProtocol {
     }
 
     func respondToPermission(
-        requestID: Int,
+        requestID: ACPRequestID,
         optionID : String?
     ) async throws(ACPError) {}
 
@@ -377,6 +387,9 @@ actor ClaudeCLIClient: ACPClientProtocol {
                 )
             }
 
+        case "system" where json["subtype"]?.stringValue == "init":
+            reportSkippedMCPServers(json["mcp_server_errors"]?.arrayValue ?? [], sessionID: sessionID)
+
         case "system" where json["subtype"]?.stringValue == "compact_boundary":
             updatesYield.yield(.contextCompacted(sessionID: sessionID))
 
@@ -398,6 +411,30 @@ actor ClaudeCLIClient: ACPClientProtocol {
         return nil
     }
 
+    /// Shows each server Claude left out of the session as a step that failed, with its reason.
+    private func reportSkippedMCPServers(
+        _ errors : [JSONValue],
+        sessionID: String
+    ) {
+        for error in errors {
+            let name = error["name"]?.stringValue ?? "unknown"
+            guard sessions[sessionID]?.skippedMCP.insert(name).inserted == true else { continue }
+
+            updatesYield.yield(
+                .toolCallUpdate(
+                    sessionID: sessionID,
+                    update   : ACPToolCallUpdate(
+                        toolCallID: "mcp-server-\(name)",
+                        title     : "MCP server “\(name)” is not available",
+                        kind      : .other,
+                        status    : .failed,
+                        output    : error["message"]?.stringValue ?? error["type"]?.stringValue
+                    )
+                )
+            )
+        }
+    }
+
     private func setState(_ next: ACPConnectionState) {
         guard state != next else { return }
         state = next
@@ -416,11 +453,10 @@ actor ClaudeCLIClient: ACPClientProtocol {
                     "args"   : .array(args.map(JSONValue.string)),
                     "env"    : .object(env.mapValues(JSONValue.string)),
                 ])
-            case .http(let url, let headers), .sse(let url, let headers):
-                dict[server.name] = .object([
-                    "url"    : .string(url.absoluteString),
-                    "headers": .object(headers.mapValues(JSONValue.string)),
-                ])
+            case .http(let url, let headers):
+                dict[server.name] = Self.remoteServer(type: "http", url: url, headers: headers)
+            case .sse(let url, let headers):
+                dict[server.name] = Self.remoteServer(type: "sse", url: url, headers: headers)
             }
         }
         let payload: JSONValue = .object(["mcpServers": .object(dict)])
@@ -433,6 +469,19 @@ actor ClaudeCLIClient: ACPClientProtocol {
         } catch {
             throw .encodingFailed(error.localizedDescription)
         }
+    }
+
+    /// Claude skips an entry with a `url` and no `type`.
+    private static func remoteServer(
+        type   : String,
+        url    : URL,
+        headers: [String: String]
+    ) -> JSONValue {
+        .object([
+            "type"   : .string(type),
+            "url"    : .string(url.absoluteString),
+            "headers": .object(headers.mapValues(JSONValue.string)),
+        ])
     }
 
     private static func toolKind(for name: String) -> ACPToolCallUpdate.Kind {

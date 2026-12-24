@@ -4,6 +4,16 @@ import Foundation
 /// Spawns a local ACP agent CLI and exchanges newline-delimited JSON-RPC messages over stdio.
 actor StdioACPTransport: ACPTransport {
 
+    /// Everything the process does, in the order it does it.
+    private enum Event: Sendable {
+        /// Empty at the end of the output.
+        case output(Data)
+        case errors(Data)
+        case exited(Int32)
+        /// The output is still open long after the exit: something the process left running holds it.
+        case abandoned
+    }
+
     private static let maximumDiagnosticsBytes = 8 * 1024
 
     let incomingLines: AsyncStream<Data>
@@ -11,9 +21,17 @@ actor StdioACPTransport: ACPTransport {
     private let executable : String
     private let arguments  : [String]
     private let environment: [String: String]
+    private let writeLimit : Duration
     private let lineYield  : AsyncStream<Data>.Continuation
+    /// A write waits for the agent to read, which must not keep the actor from stopping it.
+    private let writer     = DispatchQueue(label: "CoCo.StdioACPTransport.writer")
 
     private var process       : Process?
+    private var waiter        : Task<Int32, Never>?
+    private var events        : AsyncStream<Event>.Continuation?
+    private var writes        : [UUID: CheckedContinuation<ACPError?, Never>] = [:]
+    private var exitStatus    : Int32?
+    private var hasAllOutput  = false
     private var stdinHandle   : FileHandle?
     private var stdoutHandle  : FileHandle?
     private var stderrHandle  : FileHandle?
@@ -24,11 +42,13 @@ actor StdioACPTransport: ACPTransport {
     init(
         executable : String,
         arguments  : [String] = [],
-        environment: [String: String] = [:]
+        environment: [String: String] = [:],
+        writeLimit : Duration = .seconds(10)
     ) {
         self.executable  = executable
         self.arguments   = arguments
         self.environment = environment
+        self.writeLimit  = writeLimit
 
         var capturedContinuation: AsyncStream<Data>.Continuation?
         self.incomingLines = AsyncStream<Data> { continuation in
@@ -70,22 +90,27 @@ actor StdioACPTransport: ACPTransport {
         let outReader = stdout.fileHandleForReading
         let errReader = stderr.fileHandleForReading
 
-        outReader.readabilityHandler = { [weak self] handle in
+        let (stream, events) = AsyncStream<Event>.makeStream()
+        let (exit, exited)   = AsyncStream<Int32>.makeStream()
+
+        outReader.readabilityHandler = { handle in
             let chunk = handle.availableData
-            Task {
-                await self?.handleStdout(chunk)
+            if chunk.isEmpty {
+                handle.readabilityHandler = nil
             }
+            events.yield(.output(chunk))
         }
-        errReader.readabilityHandler = { [weak self] handle in
+        errReader.readabilityHandler = { handle in
             let chunk = handle.availableData
-            Task {
-                await self?.handleStderr(chunk)
+            if chunk.isEmpty {
+                handle.readabilityHandler = nil
             }
+            events.yield(.errors(chunk))
         }
-        proc.terminationHandler = { [weak self] terminated in
-            Task {
-                await self?.handleTermination(status: terminated.terminationStatus)
-            }
+        proc.terminationHandler = { terminated in
+            exited.yield(terminated.terminationStatus)
+            exited.finish()
+            events.yield(.exited(terminated.terminationStatus))
         }
 
         do {
@@ -95,7 +120,22 @@ actor StdioACPTransport: ACPTransport {
             errReader.readabilityHandler = nil
             throw .transportFailed(error.localizedDescription)
         }
+        // An agent that dies while it is written to must not end CoCo with it: the write fails instead.
+        _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
 
+        // The one reader of all of it: a task for each chunk could take them out of order.
+        Task { [weak self] in
+            for await event in stream {
+                await self?.handle(event)
+            }
+        }
+        waiter = Task.detached {
+            for await status in exit { return status }
+            return -1
+        }
+        self.events  = events
+        exitStatus   = nil
+        hasAllOutput = false
         process      = proc
         stdinHandle  = stdin.fileHandleForWriting
         stdoutHandle = outReader
@@ -109,26 +149,41 @@ actor StdioACPTransport: ACPTransport {
         guard isRunning, let stdinHandle else {
             throw .processNotRunning
         }
-        var payload = data
-        if payload.last != 0x0A {
-            payload.append(0x0A)
+        let payload = data.last == 0x0A ? data : data + Data([0x0A])
+        let id      = UUID()
+        let limit   = Task { [writeLimit] in
+            try await Task.sleep(for: writeLimit)
+            endWrite(id, .transportFailed("The agent stopped reading what it is sent."))
         }
-        do {
-            try stdinHandle.write(contentsOf: payload)
-        } catch {
-            throw .transportFailed(error.localizedDescription)
+        defer { limit.cancel() }
+
+        let failure = await withCheckedContinuation { continuation in
+            writes[id] = continuation
+            writer.async {
+                var failure: ACPError?
+                do {
+                    try stdinHandle.write(contentsOf: payload)
+                } catch {
+                    failure = .transportFailed(error.localizedDescription)
+                }
+                Task { [failure] in await self.endWrite(id, failure) }
+            }
         }
+        if let failure { throw failure }
     }
 
+    private func endWrite(_ id: UUID, _ failure: ACPError?) {
+        writes.removeValue(forKey: id)?.resume(returning: failure)
+    }
+
+    /// Ends the agent and whatever it started, and returns when it is really gone.
     func stop() async {
-        let activeProcess = process
-        cleanupHandles()
-        isRunning = false
-        if let activeProcess, activeProcess.isRunning {
-            activeProcess.terminate()
+        let running = process
+        let waiter  = waiter
+        finish()
+        if let running, let waiter {
+            await CLIProcess.end(running, waiter: waiter)
         }
-        process = nil
-        lineYield.finish()
     }
 
     func recentDiagnostics() async -> String {
@@ -139,10 +194,30 @@ actor StdioACPTransport: ACPTransport {
         .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 
+    private func handle(_ event: Event) {
+        // Told to stop, it has nothing more to say.
+        guard events != nil else { return }
+
+        switch event {
+        case .output(let chunk):
+            handleStdout(chunk)
+        case .errors(let chunk):
+            handleStderr(chunk)
+        case .exited(let status):
+            handleTermination(status: status)
+        case .abandoned:
+            flushRemainingStdout()
+            finish()
+        }
+    }
+
     private func handleStdout(_ chunk: Data) {
         guard !chunk.isEmpty else {
-            stdoutHandle?.readabilityHandler = nil
+            hasAllOutput = true
             flushRemainingStdout()
+            if exitStatus != nil {
+                finish()
+            }
             return
         }
         stdoutBuffer.append(chunk)
@@ -171,10 +246,6 @@ actor StdioACPTransport: ACPTransport {
     }
 
     private func handleStderr(_ chunk: Data) {
-        guard !chunk.isEmpty else {
-            stderrHandle?.readabilityHandler = nil
-            return
-        }
         stderrData.append(chunk)
         if stderrData.count > Self.maximumDiagnosticsBytes {
             let overflow = stderrData.count - Self.maximumDiagnosticsBytes
@@ -182,24 +253,43 @@ actor StdioACPTransport: ACPTransport {
         }
     }
 
+    /// The exit can be told before the last of the output, which is still in the pipe.
     private func handleTermination(status: Int32) {
-        flushRemainingStdout()
-        cleanupHandles()
-        isRunning = false
-        process   = nil
+        isRunning  = false
+        exitStatus = status
         if status != 0, stderrData.isEmpty {
             stderrData.append(Data("Process exited with status \(status)".utf8))
         }
-        lineYield.finish()
+        guard !hasAllOutput else {
+            finish()
+            return
+        }
+        Task { [events] in
+            try? await Task.sleep(for: .seconds(1))
+            events?.yield(.abandoned)
+        }
     }
 
-    private func cleanupHandles() {
+    /// Lets go of the process and ends the lines and the writes still waiting.
+    private func finish() {
         stdoutHandle?.readabilityHandler = nil
         stderrHandle?.readabilityHandler = nil
-        try? stdinHandle?.close()
+        if let stdinHandle {
+            // After the write under way, if any: it holds the same descriptor.
+            writer.async { try? stdinHandle.close() }
+        }
         stdinHandle  = nil
         stdoutHandle = nil
         stderrHandle = nil
+        process      = nil
+        waiter       = nil
+        isRunning    = false
+        events?.finish()
+        events       = nil
+        for id in writes.keys {
+            endWrite(id, .processNotRunning)
+        }
+        lineYield.finish()
     }
 
     /// Resolves `name` against absolute paths, inherited `PATH`, and common macOS CLI locations.

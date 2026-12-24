@@ -25,6 +25,7 @@ enum DebugShowcase {
             permissionBridge: bridge,
             permissionPolicy: ACPPermissionPolicy(storageURL: nil)
         )
+        model.takePermissionRequests()
         model.transcript.usesExternalScrollPill = true
         model.workingDirectoryProvider          = { _ in checkout }
         model.transcript.gitHistory             = { _ in history }

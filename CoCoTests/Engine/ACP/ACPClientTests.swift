@@ -298,6 +298,121 @@ struct ACPClientTests {
         await client.disconnect()
     }
 
+    @Test("A permission that only names its call is told what the call said, and everything it acts on")
+    func permissionTakesWhatItsCallSaid() async throws {
+        let handler   = RecordingPermissionHandler { _ in nil }
+        let transport = ScriptedACPTransport { message, transport in
+            guard message["method"]?.stringValue == "initialize", let id = message["id"] else { return }
+            try? await transport.emitJSON(.object([
+                "jsonrpc": .string("2.0"),
+                "id": id,
+                "result": .object(["protocolVersion": .number(Double(ACPProtocolVersion.current))]),
+            ]))
+        }
+        let client = ACPClient(provider: .antigravity, transport: transport, permissionHandler: handler)
+        try await client.connect()
+
+        func update(_ session: String, _ fields: [String: JSONValue]) async throws {
+            try await transport.emitJSON(.object([
+                "jsonrpc": .string("2.0"),
+                "method": .string("session/update"),
+                "params": .object(["sessionId": .string(session), "update": .object(fields)]),
+            ]))
+        }
+        func path(_ path: String) -> JSONValue { .object(["path": .string(path)]) }
+        try await update("sess-1", [
+            "sessionUpdate": .string("tool_call"), "toolCallId": .string("tc-1"), "title": .string("Move files"),
+            "kind": .string("move"), "locations": .array([path("/a"), path("/b")]),
+            "rawInput": .object(["command": .array([.string("mv"), .string("/a b"), .string("/b")]), "cwd": .string("/work")]),
+        ])
+        try await update("sess-1", [
+            "sessionUpdate": .string("tool_call_update"), "toolCallId": .string("tc-1"), "title": .string("Move two files"),
+        ])
+        // Another session's call with the same ID is another call.
+        try await update("sess-2", [
+            "sessionUpdate": .string("tool_call"), "toolCallId": .string("tc-1"), "title": .string("Something else"),
+        ])
+        try await transport.emitJSON(.object([
+            "jsonrpc": .string("2.0"),
+            "id": .number(7),
+            "method": .string("session/request_permission"),
+            "params": .object([
+                "sessionId": .string("sess-1"),
+                "toolCall": .object(["toolCallId": .string("tc-1")]),
+                "options": .array([]),
+            ]),
+        ]))
+        await transport.waitForSentCount(2)
+
+        let call = try #require(await handler.requests().first?.toolCall)
+        #expect(call.heading == "Move two files")
+        #expect(call.kind == .move)
+        #expect(call.locations == ["/a", "/b"])
+        #expect(call.command == "mv '/a b' /b")
+        #expect(call.targetLines == ["mv '/a b' /b", "in /work", "/a", "/b"])
+        await client.disconnect()
+    }
+
+    @Test("A request with a textual ID is answered with the same one")
+    func answersTextualIDs() async throws {
+        let transport = ScriptedACPTransport { message, transport in
+            guard message["method"]?.stringValue == "initialize",
+                  let id = message["id"] else { return }
+            try? await transport.emitJSON(.object([
+                "jsonrpc": .string("2.0"),
+                "id": id,
+                "result": .object(["protocolVersion": .number(Double(ACPProtocolVersion.current))]),
+            ]))
+        }
+        let handler = RecordingPermissionHandler { _ in "allow-1" }
+        let client  = ACPClient(provider: .antigravity, transport: transport, permissionHandler: handler)
+        try await client.connect()
+        for (id, method) in [("ask-7", "session/request_permission"), ("read-8", "fs/read_text_file")] {
+            try await transport.emitJSON(.object([
+                "jsonrpc": .string("2.0"),
+                "id": .string(id),
+                "method": .string(method),
+                "params": .object(["sessionId": .string("s")]),
+            ]))
+        }
+        await transport.waitForSentCount(3)
+
+        let sent = await transport.sentMessages()
+        #expect(sent.first { $0["id"] == .string("ask-7") }?["result"]?["outcome"]?["optionId"] == .string("allow-1"))
+        #expect(sent.first { $0["id"] == .string("read-8") }?["error"]?["code"]?.intValue == -32601)
+        #expect(await handler.requests().map(\.requestID) == [.string("ask-7")])
+        await client.disconnect()
+    }
+
+    @Test("A line that cannot be read is noted without its words, and the reason a turn ended is passed on")
+    func notesUnreadableLines() async throws {
+        let transport = ScriptedACPTransport { message, transport in
+            guard let id = message["id"] else { return }
+            let isPrompt = message["method"]?.stringValue == "session/prompt"
+            if isPrompt { await transport.emitRaw(Data(#"{"secret": tru"#.utf8)) }
+            try? await transport.emitJSON(.object([
+                "jsonrpc": .string("2.0"),
+                "id": id,
+                "result": isPrompt
+                    ? .object(["stopReason": .string("refusal")])
+                    : .object(["protocolVersion": .number(Double(ACPProtocolVersion.current))]),
+            ]))
+        }
+        let diagnostics = ProviderDiagnosticsStore()
+        let client      = ACPClient(provider: .antigravity, transport: transport, diagnostics: diagnostics)
+        try await client.connect()
+        #expect(try await client.prompt(sessionID: "s", blocks: [.text("hi")]) == "refusal")
+        await client.disconnect()
+
+        var last: ACPSessionUpdate?
+        for await update in await client.updates {
+            if case .turnCompleted = update { last = update }
+        }
+        #expect(last == .turnCompleted(sessionID: "s", stopReason: "refusal"))
+        let noted = try #require(await diagnostics.snapshot().first { $0.kind.hasPrefix("unreadable line") })
+        #expect(noted.withheldContent)
+        #expect(await diagnostics.sanitizedReport().contains("secret") == false)
+    }
     @Test("EOF during pending request fails with processNotRunning and finishes updates")
     func eofFailsPendingRequest() async throws {
         let transport = ScriptedACPTransport { message, transport in

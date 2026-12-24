@@ -49,7 +49,8 @@ extension TranscriptController {
         return true
     }
 
-    /// Reports where each held bubble now is, with a picture of it as its row draws it.
+    /// Reports where each held bubble now is, with a picture of it as its row draws it: of what is in sight, as a
+    /// message can be of any length.
     func reportHeld() {
         // SwiftUI's global space runs down from the top of the window's frame, title bar included.
         guard !heldMessages.isEmpty, let onHeldBubble,
@@ -62,7 +63,9 @@ extension TranscriptController {
                   let cell = collectionView.item(at: indexPath) as? TranscriptCell
             else { continue }
 
-            let surface  = row.geometry.surface
+            let surface  = row.geometry.surface.intersection(cell.rowView.visibleRect)
+            guard !surface.isEmpty else { continue }
+
             let inWindow = cell.rowView.convert(surface, to: nil)
             let frame    = CGRect(
                 x     : inWindow.minX,

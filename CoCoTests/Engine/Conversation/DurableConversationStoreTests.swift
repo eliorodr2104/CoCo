@@ -222,6 +222,39 @@ struct DurableConversationStoreTests {
         #expect(try Data(contentsOf: backupURL) == originalCorruptBytes)
     }
 
+    @Test("A backup that cannot be made is not told as one, and nothing is saved over the unreadable file")
+    func failedBackupIsReported() async throws {
+        let tempDir = makeTempDirectory()
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tempDir.path)
+            try? FileManager.default.removeItem(at: tempDir)
+        }
+        let fileURL  = tempDir.appendingPathComponent("conversations.json")
+        let original = Data("{not valid json :::".utf8)
+        try original.write(to: fileURL)
+        // Nothing can be moved out of a folder that cannot be written.
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: tempDir.path)
+
+        let store  = DurableConversationStore(storageURL: fileURL)
+        let loaded = await store.load()
+        #expect(loaded.didRecoverFromMalformed == false)
+        #expect(loaded.snapshot == .empty)
+        #expect(await store.lastMalformedBackupURL() == nil)
+        #expect(await store.blockedReason()?.contains("conversations.json") == true)
+        #expect(await store.hasUnreadableCopy())
+        await #expect(throws: PreservedJSONFileError.self) { try await store.save(.empty) }
+        #expect(try Data(contentsOf: fileURL) == original)
+
+        // As soon as it can be moved, it is, and saving goes on.
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tempDir.path)
+        try await store.save(.empty)
+        let backupURL = try #require(await store.lastMalformedBackupURL())
+        #expect(try Data(contentsOf: backupURL) == original)
+        #expect(await store.load().snapshot == .empty)
+        #expect(await store.blockedReason() == nil)
+    }
+
     @Test("Treats unsupported future schema version as malformed recovery without losing bytes")
     func preservesFutureSchemaFile() async throws {
         let tempDir = makeTempDirectory()
@@ -358,6 +391,43 @@ struct DurableConversationStoreTests {
         #expect(snapshot.messages[0].delivery == .interrupted)
         #expect(snapshot.messages[1].delivery == .interrupted)
         #expect(snapshot.messages[2].delivery == .completed)
+    }
+
+    @Test("A chat that waited for an answer does not wait after a relaunch, and its open turn is over")
+    func endsWaitingAndOpenTurns() throws {
+        let project = UUID()
+        let waiting = UUID()
+        let done    = UUID()
+        let now     = Date(timeIntervalSince1970: 1_750_000_000)
+        func event(_ chat: UUID, _ type: ConversationEventType, _ order: Int) -> PersistedConversationSnapshot.EventRecord {
+            .init(id: UUID(), conversationID: chat, timestamp: now + Double(order), localOrder: order, type: type)
+        }
+        var snapshot = PersistedConversationSnapshot(
+            projects: [.init(id: project, name: "P")],
+            threads : [
+                .init(id: waiting, projectID: project, title: "Asks", status: .waiting, updatedAt: now),
+                .init(id: done, projectID: project, title: "Done", status: .finished, updatedAt: now),
+            ],
+            messages: [
+                .init(id: UUID(), conversationID: waiting, authorID: UUID(), text: "Half", createdAt: now + 9, sequence: 1, delivery: .responding),
+            ],
+            events  : [
+                event(waiting, .executionStarted, 1), event(waiting, .interaction, 2),
+                event(done, .executionStarted, 1), event(done, .executionCompleted, 2),
+            ]
+        )
+        snapshot.markInterruptedWork()
+
+        #expect(snapshot.threads.map(\.status) == [.error, .finished])
+        #expect(snapshot.messages.map(\.delivery) == [.interrupted])
+        #expect(snapshot.events.filter { $0.conversationID == done }.count == 2)
+        let last = try #require(snapshot.eventsByConversation[waiting]?.last)
+        #expect(last.type == .executionStopped)
+        #expect(last.timestamp > now + 9)
+
+        let once = snapshot
+        snapshot.markInterruptedWork()
+        #expect(snapshot == once)
     }
 
     @Test("Decodes legacy schema-1 snapshot without queue, waitingSteered, or new SessionBinding fields")

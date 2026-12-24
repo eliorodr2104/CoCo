@@ -144,6 +144,8 @@ final class TranscriptRowView: NSView {
     /// One-shot Metal blur-morph overlay played when an assistant turn finishes.
     var blurMorph : MetalBlurMorphView?
     var isMorphing = false
+    /// How many pictures were taken of the row for that, which costs the main thread each time.
+    var documentCaptures = 0
 
     /// The light over the line that says another agent goes on, while it plays.
     var handoffSweep: HandoffSweepView?

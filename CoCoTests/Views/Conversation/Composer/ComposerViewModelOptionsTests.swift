@@ -20,6 +20,25 @@ struct ComposerViewModelOptionsTests {
         #expect(vm.queue.first?.modelSelection?.provider == .codex)
     }
 
+    @Test("A waiting message taken back to be edited keeps its model, and the one chosen since returns after it", arguments: [false, true])
+    func editKeepsTheModel(isWritingAnother: Bool) {
+        let vm    = ComposerViewModel(recipient: "CoCo")
+        let first = ModelSelection(provider: .codex, model: "gpt-5.4", effort: .high)
+        let later = ModelSelection(provider: .claudeCode, model: "claude-opus-4-6", effort: .medium)
+        vm.selectModel(first)
+        vm.draft = "First task"
+        let queued = vm.enqueueCurrentDraft()
+        vm.selectModel(later)
+        if isWritingAnother { vm.draft = "Another" }
+
+        vm.editOutgoing(id: queued?.id ?? UUID())
+        #expect(vm.modelSelection == first)
+        #expect(vm.queue.map(\.modelSelection) == (isWritingAnother ? [later] : []))
+        vm.draft = "First task, better"
+        #expect(vm.takeDraft()?.modelSelection == first)
+        #expect(vm.modelSelection == later)
+    }
+
     @Test("Dynamic options with no listed models show empty catalogue without inventing IDs")
     func emptyDynamicOptionsDoNotInventModels() {
         let vm = ComposerViewModel(recipient: "CoCo")

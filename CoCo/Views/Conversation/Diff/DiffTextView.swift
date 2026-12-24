@@ -40,6 +40,11 @@ final class DiffTextView: NSTextView {
     private var hovered: Range<Int>? { didSet { if hovered != oldValue { placePill() } } }
     private(set) var hoveredLine: Int? { didSet { if hoveredLine != oldValue { placePill() } } }
     private var tracking: NSTrackingArea?
+    /// Whether there is a piece to take of some of the text, kept while it is the same text: what scrolls asks at
+    /// every step, and making the piece goes through all of its lines.
+    private var taking: (range: NSRange, isWhole: Bool, isThere: Bool)?
+    /// How many pieces were made of the text, each of which goes through all of its lines.
+    private(set) var pieceCount = 0
 
     private lazy var pill     = makePill(RowAction.addPiece(block: 0).symbolName, "Put these lines in your message", #selector(takePiece))
     private lazy var notePill = makePill("plus.bubble", "Write a note here", #selector(writeNote))
@@ -94,6 +99,7 @@ final class DiffTextView: NSTextView {
 
         let isOther = document.path != self.document?.path
         self.document = document
+        taking    = nil
         codeFont  = font
         numbers = family.nsFont(size: pointSize - 1)
         let widest = document.lines.compactMap(\.number).max() ?? 0
@@ -339,19 +345,32 @@ final class DiffTextView: NSTextView {
 
     // MARK: Pieces
 
-    /// The selection, or else the hunk under the pointer, and where it is.
+    /// What there is to take: the selection, or else the hunk under the pointer.
+    private var offer: (lines: Range<Int>, range: NSRange, isWhole: Bool)? {
+        if let lines = selectedLines { return (lines, selectedRange(), false) }
+
+        return hovered.flatMap { hunk in document.map { (hunk, $0.range(of: hunk), true) } }
+    }
+
+    private func piece(of range: NSRange, isWhole: Bool) -> MessageQuote? {
+        pieceCount += 1
+        return document?.piece(of: range, isWhole: isWhole)
+    }
+
+    /// What there is to take and where it is. Made when it is taken; `offeredArea` is for all else.
     private var offered: (piece: MessageQuote, area: CGRect)? {
-        guard let document else { return nil }
-
-        if let lines = selectedLines {
-            guard let piece = document.piece(of: selectedRange()), let area = area(of: lines) else { return nil }
-
-            return (piece, area)
-        }
-        guard let hovered, let piece = document.piece(of: document.range(of: hovered), isWhole: true),
-              let area = area(of: hovered) else { return nil }
+        guard let offer, let piece = piece(of: offer.range, isWhole: offer.isWhole), let area = area(of: offer.lines) else { return nil }
 
         return (piece, area)
+    }
+
+    private var offeredArea: CGRect? {
+        guard let offer else { return nil }
+
+        if taking?.range != offer.range || taking?.isWhole != offer.isWhole {
+            taking = (offer.range, offer.isWhole, piece(of: offer.range, isWhole: offer.isWhole) != nil)
+        }
+        return taking?.isThere == true ? area(of: offer.lines) : nil
     }
 
     /// The selection as something to carry, for whoever has the pointer on it.
@@ -361,7 +380,7 @@ final class DiffTextView: NSTextView {
 
     /// In the margin, beside the first line in sight of what it takes: it never covers any of it.
     func placePill() {
-        place(pill, x: 1, y: offered.map { min(max($0.area.minY, visibleRect.minY), $0.area.maxY - Self.lineHeight) })
+        place(pill, x: 1, y: offeredArea.map { min(max($0.minY, visibleRect.minY), $0.maxY - Self.lineHeight) })
         // In the other margin, beside the last of the lines it would be about.
         place(notePill, x: bounds.width - Self.margin, y: linesToNote.flatMap { frame(ofLine: $0.upperBound - 1)?.minY })
     }

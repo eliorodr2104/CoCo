@@ -36,7 +36,7 @@ nonisolated struct DiffDocument: Sendable, Equatable {
         self.path = path
         let shown = patch.lines.prefix(Self.maximumLines)
         let isOne = patch.lines.count { $0.kind == .hunk } < 2
-        leftOver  = patch.lines.count - shown.count
+        leftOver  = patch.lines.count - shown.count + patch.leftOver
 
         var text  = ""
         var lines : [Line] = []

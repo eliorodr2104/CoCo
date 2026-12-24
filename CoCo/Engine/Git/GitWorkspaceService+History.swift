@@ -8,6 +8,7 @@ nonisolated extension GitWorkspaceService {
 
     /// The latest commits of the repository `directoryURL` is in: those of its branches, of what they follow and
     /// of its worktrees.
+    @concurrent
     func history(at directoryURL: URL) async throws(GitError) -> GitHistory {
         try validateDirectory(directoryURL)
 

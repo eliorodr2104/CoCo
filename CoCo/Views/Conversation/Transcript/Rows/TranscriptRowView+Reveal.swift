@@ -78,13 +78,14 @@ extension TranscriptRowView {
         return lines
     }
 
-    /// Captures the row's current visual content inside its surface rect for a blur-morph transition.
-    func captureDocumentImage() -> CGImage? {
+    /// Captures the part of the row's surface that is on screen for a blur-morph transition, and where in the
+    /// row it is. All of a long reply would be more than a texture can hold.
+    func captureDocumentImage() -> (image: CGImage, frame: CGRect)? {
         guard let row,
               RowGeometry.shape(of: row.item.kind) == .document,
               !row.geometry.surface.isEmpty else { return nil }
 
-        let rect = row.geometry.surface.intersection(bounds)
+        let rect = row.geometry.surface.intersection(bounds).intersection(visibleRect)
         guard !rect.isEmpty,
               let bitmap = bitmapImageRepForCachingDisplay(in: rect) else { return nil }
 
@@ -92,14 +93,44 @@ extension TranscriptRowView {
         isMorphing = false
         cacheDisplay(in: rect, to: bitmap)
         isMorphing = previous
-        return bitmap.cgImage
+        documentCaptures += 1
+        return bitmap.cgImage.map { ($0, rect) }
     }
 
-    /// Plays the Metal blur-morph sweep over a finished assistant reply, fading from `previousImage`
-    /// (or transparent blur if nil) into the row's final rendered content.
+    /// `picture` as it is seen through `rect`, both in the row's coordinates: the row may have scrolled or
+    /// grown since it was captured.
+    nonisolated static func image(
+        of picture: (image: CGImage, frame: CGRect),
+        in rect   : CGRect
+    ) -> CGImage? {
+        guard picture.frame != rect else { return picture.image }
+
+        let scale = CGFloat(picture.image.width) / picture.frame.width
+        guard let context = CGContext(
+            data            : nil,
+            width           : max(1, Int((rect.width * scale).rounded())),
+            height          : max(1, Int((rect.height * scale).rounded())),
+            bitsPerComponent: 8,
+            bytesPerRow     : 0,
+            space           : CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo      : CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+
+        // The row's y axis runs down, the context's up.
+        context.draw(picture.image, in: CGRect(
+            x     : (picture.frame.minX - rect.minX) * scale,
+            y     : (rect.maxY - picture.frame.maxY) * scale,
+            width : CGFloat(picture.image.width),
+            height: CGFloat(picture.image.height)
+        ))
+        return context.makeImage()
+    }
+
+    /// Plays the Metal blur-morph sweep over the part of a finished assistant reply that is on screen, fading
+    /// from `previous` (or transparent blur if nil) into the row's final rendered content.
     func playBlurMorph(
-        from previousImage: CGImage?,
-        duration          : CFTimeInterval = 0.64
+        from previous: (image: CGImage, frame: CGRect)?,
+        duration     : CFTimeInterval = 0.64
     ) {
         endBlurMorph()
         endArrivals()
@@ -107,20 +138,17 @@ extension TranscriptRowView {
               window != nil,
               let row,
               RowGeometry.shape(of: row.item.kind) == .document,
-              let finalImage = captureDocumentImage() else { return }
+              let final = captureDocumentImage() else { return }
 
-        let rect = row.geometry.surface.intersection(bounds)
-        guard !rect.isEmpty else { return }
-
-        let morph = MetalBlurMorphView(frame: rect)
+        let morph = MetalBlurMorphView(frame: final.frame)
         addSubview(morph)
         blurMorph    = morph
         isMorphing   = true
         needsDisplay = true
 
         morph.play(
-            from    : previousImage,
-            to      : finalImage,
+            from    : previous.flatMap { Self.image(of: $0, in: final.frame) },
+            to      : final.image,
             duration: duration
         ) { [weak self, weak morph] in
             guard let self, self.blurMorph === morph else { return }

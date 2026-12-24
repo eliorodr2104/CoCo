@@ -109,22 +109,30 @@ nonisolated final class CLIProcess: CLIRunning {
         }
         yield.finish()
         if isFirst {
-            let group = process.processIdentifier
-            let escalation = Task.detached { [process] in
-                for signal in [SIGINT, SIGTERM, SIGKILL] {
-                    guard process.isRunning else { return }
-
-                    kill(-group, signal)
-                    try await Task.sleep(for: .seconds(1.5))
-                }
-            }
-            _ = await waiter.value
-            escalation.cancel()
-            // What the tool started can outlive it.
-            kill(-group, SIGKILL)
+            await Self.end(process, waiter: waiter)
         } else {
             _ = await waiter.value
         }
+    }
+
+    /// Ends `process` and its whole group, and returns when it is gone; `waiter` finishes with its exit.
+    static func end(
+        _ process: Process,
+        waiter   : Task<Int32, Never>
+    ) async {
+        let group = process.processIdentifier
+        let escalation = Task.detached {
+            for signal in [SIGINT, SIGTERM, SIGKILL] {
+                guard process.isRunning else { return }
+
+                kill(-group, signal)
+                try await Task.sleep(for: .seconds(1.5))
+            }
+        }
+        _ = await waiter.value
+        escalation.cancel()
+        // What the tool started can outlive it.
+        kill(-group, SIGKILL)
     }
 
     private func receive(_ chunk: Data) {

@@ -200,7 +200,8 @@ final class OnboardingViewModel {
     @ObservationIgnored
     private var restingPointer: CGPoint?
 
-    private let stateURL: URL?
+    @ObservationIgnored
+    private var stateFile: PreservedJSONFile
     private var verificationTask: Task<Void, Never>?
 
     init(
@@ -208,10 +209,10 @@ final class OnboardingViewModel {
         stateURL: URL? = CoCoAppSupport.fileURL(named: "onboarding-state.json")
     ) {
         self.services = services
-        self.stateURL = stateURL
-        if let stateURL,
-           let data = try? Data(contentsOf: stateURL),
-           let decoded = try? JSONDecoder().decode(PersistedState.self, from: data) {
+        var stateFile = PreservedJSONFile(url: stateURL)
+        let decoded   = stateFile.read(PersistedState.self)
+        self.stateFile = stateFile
+        if let decoded {
             self.isCompleted           = decoded.isCompleted || decoded.skipped
             self.defaultPermissionMode = decoded.defaultPermissionMode ?? .askEveryTime
             self.appearanceChoice      = decoded.appearanceChoice ?? .system
@@ -759,33 +760,48 @@ final class OnboardingViewModel {
         }
     }
 
+    /// Settings may have changed what this holds since it was last shown: what is written back must be current.
+    func syncFromServices() {
+        appearanceChoice      = services.appearanceChoice
+        selectedTheme         = services.activeTheme
+        editorFontFamily      = services.activeEditorFontFamily
+        editorFontSize        = services.activeEditorFontSize
+        editorLineSpacing     = services.activeEditorLineSpacing
+        defaultPermissionMode = services.allowSafeReads ? .allowSafeReads : .askEveryTime
+    }
+
+    func applyToServices() {
+        services.applyPreferences(
+            theme         : selectedTheme,
+            fontFamily    : editorFontFamily,
+            fontSize      : editorFontSize,
+            lineSpacingPts: editorLineSpacing.points,
+            allowSafeReads: defaultPermissionMode == .allowSafeReads
+        )
+        services.appearanceChoice = appearanceChoice
+    }
+
     func complete(skipped: Bool) {
         isCompleted = true
-        guard let stateURL else { return }
 
         var rawEndpoints: [String: String] = [:]
         for (provider, value) in apiEndpoints {
             rawEndpoints[provider.rawValue] = value
         }
-        do {
-            try CoCoAppSupport.ensureParentDirectory(for: stateURL)
-            let data = try JSONEncoder().encode(
-                PersistedState(
-                    isCompleted          : !skipped,
-                    skipped              : skipped,
-                    defaultPermissionMode: defaultPermissionMode,
-                    appearanceChoice     : appearanceChoice,
-                    selectedTheme        : selectedTheme,
-                    apiEndpoints         : rawEndpoints,
-                    editorFontFamily     : editorFontFamily,
-                    editorFontSize       : editorFontSize,
-                    editorLineSpacing    : editorLineSpacing
-                )
+        // Keep session usable even if state persistence fails.
+        try? stateFile.write(
+            PersistedState(
+                isCompleted          : !skipped,
+                skipped              : skipped,
+                defaultPermissionMode: defaultPermissionMode,
+                appearanceChoice     : appearanceChoice,
+                selectedTheme        : selectedTheme,
+                apiEndpoints         : rawEndpoints,
+                editorFontFamily     : editorFontFamily,
+                editorFontSize       : editorFontSize,
+                editorLineSpacing    : editorLineSpacing
             )
-            try data.write(to: stateURL, options: .atomic)
-        } catch {
-            // Keep session usable even if state persistence fails.
-        }
+        )
     }
 
     /// Each step's own condition, in order. Read them only through `stepProgress(for:)`.

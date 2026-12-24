@@ -34,6 +34,9 @@ final class MetalBlurMorphView: NSView {
         }
     }
 
+    /// The longest side a texture can have. Asking Metal for more ends the app.
+    nonisolated static let maxTextureSide = 16_384
+
     private static let animationKey = "coco.metalBlurMorph.sweep"
 
     private let metalLayer   = CAMetalLayer()
@@ -105,13 +108,13 @@ final class MetalBlurMorphView: NSView {
               window != nil,
               let device,
               pipelineState != nil,
-              let destination = makeTexture(from: newImage, device: device) else {
+              let destination = Self.makeTexture(from: newImage, device: device) else {
             completion()
             return
         }
 
         currentScale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
-        oldTexture   = oldImage.flatMap { makeTexture(from: $0, device: device) }
+        oldTexture   = oldImage.flatMap { Self.makeTexture(from: $0, device: device) }
             ?? makeBlankTexture(device: device)
         newTexture   = destination
         onComplete   = completion
@@ -284,13 +287,15 @@ final class MetalBlurMorphView: NSView {
         return texture
     }
 
-    private func makeTexture(
+    /// Nil for an image larger than a texture can be, as well as when Metal has none to give.
+    static func makeTexture(
         from image: CGImage,
         device    : any MTLDevice
     ) -> (any MTLTexture)? {
         let width  = max(1, image.width)
         let height = max(1, image.height)
-        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+        guard max(width, height) <= maxTextureSide,
+              let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(
                   data            : nil,
                   width           : width,

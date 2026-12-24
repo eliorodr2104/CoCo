@@ -62,11 +62,11 @@ struct ComposerBar: View {
     }
 
     var canSend: Bool {
-        canAnswer && !isAnswering && hasContent
+        canAnswer && !isAnswering && hasContent && !boxControls.isTakingIn
     }
 
     var canQueue: Bool {
-        queuesDuringRun && canAnswer && isAnswering && hasContent
+        queuesDuringRun && canAnswer && isAnswering && hasContent && !boxControls.isTakingIn
     }
 
     var canSteer: Bool {

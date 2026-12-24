@@ -87,7 +87,8 @@ nonisolated struct TranscriptWindow: Sendable, Equatable {
             start: window.lowerEventBound,
             end: first.createdAt
         )
-        window.events = earlier + events
+        // Without the start of a turn that `dropOldest` kept: it is among the earlier ones.
+        window.events = earlier + events.filter { $0.timestamp >= first.createdAt }
         window.dropNewest(keeping: Self.messageLimit)
         return window
     }
@@ -113,7 +114,13 @@ nonisolated struct TranscriptWindow: Sendable, Equatable {
         return window
     }
 
-    func refreshingTail(from source: any ConversationWindowSource) async throws -> TranscriptWindow {
+    /// Reads again what may have changed at the end, and what arrived after it, within `messageLimit`. The oldest make
+    /// room for the new ones unless `reading`, the message under the reader's eyes, is among them: then the window
+    /// stays there and lets go of the end, as when earlier pages are loaded.
+    func refreshingTail(
+        from source: any ConversationWindowSource,
+        reading    : UUID? = nil
+    ) async throws -> TranscriptWindow {
         guard isAtNewest else {
             var window = self
             window.newestSequence = max(newestSequence, try await readNewestSequence(from: source))
@@ -138,6 +145,11 @@ nonisolated struct TranscriptWindow: Sendable, Equatable {
         let fresh = try await window.readEvents(from: source, start: tail.createdAt, end: .distantFuture)
         window.events = events.filter { $0.timestamp < tail.createdAt } + fresh
         window.newestSequence = max(newestSequence, window.messages.last?.sequence ?? 0)
+        if let reading, window.messages.dropLast(Self.messageLimit).contains(where: { $0.id == reading }) {
+            window.dropNewest(keeping: Self.messageLimit)
+        } else {
+            window.dropOldest(keeping: Self.messageLimit)
+        }
         return window
     }
 
@@ -172,7 +184,9 @@ nonisolated struct TranscriptWindow: Sendable, Equatable {
         guard messages.count > limit else { return }
         messages = Array(messages.suffix(limit))
         let bound = messages[0].createdAt
-        events = events.filter { $0.timestamp >= bound }
+        // A turn that goes on past the limit is still known to run, and since when.
+        let start = events.last { $0.timestamp < bound && $0.type.isTurnEdge }
+        events = events.filter { $0.timestamp >= bound || ($0.id == start?.id && $0.type == .executionStarted) }
         isAtOldest = false
         keepElisions()
     }

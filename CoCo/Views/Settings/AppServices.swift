@@ -71,7 +71,10 @@ final class AppServices {
     private let codexLimits = CodexLimitsReader()
 
     @ObservationIgnored
-    private var conversationPersistTask: Task<Void, Never>?
+    private var stateFile: PreservedJSONFile
+
+    @ObservationIgnored
+    private var writes = SerialTasks()
 
     /// Reads what earlier launches stored. Wait for it before replacing any of that.
     @ObservationIgnored
@@ -95,6 +98,7 @@ final class AppServices {
             storageURL: CoCoAppSupport.fileURL(named: "permission-rules.json")
         ),
         permissionBridge: ACPPermissionBridge? = nil,
+        acpRegistry     : ACPProviderRegistry? = nil,
         profileStore    : ProviderProfileStore = ProviderProfileStore(),
         mcpStore        : MCPServerStore = MCPServerStore(),
         preferencesStore : PreferencesStore = PreferencesStore(),
@@ -103,10 +107,11 @@ final class AppServices {
         usageLedger      : UsageLedger = UsageLedger(),
         importedUsage    : UsageLedger = UsageLedger(fileURL: CoCoAppSupport.fileURL(named: "usage-imported.json")),
         sessionReader    : LocalSessionReader = LocalSessionReader(),
-        attachmentStore  : AttachmentStore = AttachmentStore(folder: CoCoAppSupport.fileURL(named: "Attachments"))
+        attachmentStore  : AttachmentStore = AttachmentStore(folder: CoCoAppSupport.fileURL(named: "Attachments")),
+        stateURL         : URL? = CoCoAppSupport.fileURL(named: "onboarding-state.json")
     ) {
         let bridge = permissionBridge ?? ACPPermissionBridge()
-        let registry = ACPProviderRegistry(
+        let registry = acpRegistry ?? ACPProviderRegistry(
             permissionHandler: bridge,
             diagnostics      : diagnostics,
             profileStore     : profileStore,
@@ -125,9 +130,10 @@ final class AppServices {
         self.attachmentStore   = attachmentStore
 
         var initialAllowSafeReads = false
-        let stateURL = CoCoAppSupport.fileURL(named: "onboarding-state.json")
-        if let data = try? Data(contentsOf: stateURL),
-           let decoded = try? JSONDecoder().decode(OnboardingViewModel.PersistedState.self, from: data) {
+        var stateFile = PreservedJSONFile(url: stateURL)
+        let decoded   = stateFile.read(OnboardingViewModel.PersistedState.self)
+        self.stateFile = stateFile
+        if let decoded {
             self.activeTheme            = decoded.selectedTheme ?? .graphite
             self.appearanceChoice       = decoded.appearanceChoice ?? .system
             self.activeEditorFontFamily = decoded.editorFontFamily ?? .sfMono
@@ -190,37 +196,19 @@ final class AppServices {
     }
 
     func persistDeviceAppearanceAndEditor() {
-        let stateURL = CoCoAppSupport.fileURL(named: "onboarding-state.json")
-        var existing: OnboardingViewModel.PersistedState
-        if let data = try? Data(contentsOf: stateURL),
-           let decoded = try? JSONDecoder().decode(OnboardingViewModel.PersistedState.self, from: data) {
-            existing = decoded
-        } else {
-            existing = OnboardingViewModel.PersistedState(
-                isCompleted          : false,
-                skipped              : false,
-                defaultPermissionMode: nil,
-                appearanceChoice     : nil,
-                selectedTheme        : nil,
-                apiEndpoints         : nil,
-                editorFontFamily     : nil,
-                editorFontSize       : nil,
-                editorLineSpacing    : nil
+        var existing = stateFile.read(OnboardingViewModel.PersistedState.self)
+            ?? OnboardingViewModel.PersistedState(
+                isCompleted: false,
+                skipped    : false
             )
-        }
         existing.selectedTheme         = activeTheme
         existing.appearanceChoice      = appearanceChoice
         existing.editorFontFamily      = activeEditorFontFamily
         existing.editorFontSize        = activeEditorFontSize
         existing.editorLineSpacing     = activeEditorLineSpacing
         existing.defaultPermissionMode = allowSafeReads ? .allowSafeReads : .askEveryTime
-        do {
-            try CoCoAppSupport.ensureParentDirectory(for: stateURL)
-            let data = try JSONEncoder().encode(existing)
-            try data.write(to: stateURL, options: .atomic)
-        } catch {
-            // Keep in-memory state usable if persistence fails.
-        }
+        // Keep in-memory state usable if persistence fails.
+        try? stateFile.write(existing)
         Task {
             await permissionPolicy.setAllowsSafeReads(allowSafeReads)
         }
@@ -228,7 +216,7 @@ final class AppServices {
 
     func saveDevicePreferences(_ preferences: ConversationPreferences) {
         devicePreferences = preferences
-        Task {
+        writes.add { [preferencesStore] in
             try? await preferencesStore.saveDevice(preferences)
         }
     }
@@ -239,14 +227,14 @@ final class AppServices {
         } else {
             projectOverrides[override.projectID] = override
         }
-        Task {
+        writes.add { [preferencesStore] in
             try? await preferencesStore.saveOverride(override)
         }
     }
 
     func saveAppPreferences(_ preferences: AppPreferences) {
         appPreferences = preferences
-        Task {
+        writes.add { [preferencesStore] in
             try? await preferencesStore.saveApp(preferences)
         }
         Task {
@@ -271,29 +259,15 @@ final class AppServices {
 
     func resetProjectOverride(for projectID: UUID) {
         projectOverrides.removeValue(forKey: projectID)
-        Task {
+        writes.add { [preferencesStore] in
             try? await preferencesStore.resetOverride(for: projectID)
         }
     }
 
-    /// Debounces atomic writes of conversation state and surfaces any disk failure.
-    func scheduleConversationPersist(
-        _ buildSnapshot: @escaping @MainActor () async -> PersistedConversationSnapshot?
-    ) {
-        guard conversationStore.storageURL != nil else { return }
-
-        conversationPersistTask?.cancel()
-        conversationPersistTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(150))
-            guard !Task.isCancelled, let self, let snapshot = await buildSnapshot() else { return }
-
-            do {
-                try await self.conversationStore.save(snapshot)
-                self.conversationPersistenceError = nil
-            } catch {
-                self.conversationPersistenceError = error.localizedDescription
-            }
-        }
+    /// Waits for the saves of settings, servers and usage under way.
+    func finishWrites() async {
+        await writes.finish()
+        await acpRegistry.finishWrites()
     }
 
     /// Counts a finished turn in the usage history and keeps the plan limits that came with it.
@@ -302,7 +276,7 @@ final class AppServices {
             planLimits[turn.provider] = limits
         }
         let requested = turn.model.flatMap { $0.isEmpty ? nil : $0 }
-        Task {
+        writes.add { [usageLedger] in
             // A count that cannot be saved must not get in the way of the conversation.
             try? await usageLedger.record(
                 provider: turn.provider,
@@ -311,6 +285,9 @@ final class AppServices {
                 failed  : measure.failed,
                 usage   : measure.usage
             )
+        }
+        Task { [writes] in
+            await writes.finish()
             await refreshUsageDigest()
         }
     }
@@ -327,7 +304,7 @@ final class AppServices {
         devicePreferences = ConversationPreferences()
         projectOverrides = [:]
         didRecoverPreferencesFromFile = false
-        Task {
+        writes.add { [preferencesStore, devicePreferences] in
             try? await preferencesStore.saveDevice(devicePreferences)
             try? await preferencesStore.repair()
         }
@@ -349,12 +326,15 @@ final class AppServices {
     static func makePreviewServices() -> AppServices {
         let services = AppServices(
             permissionPolicy : ACPPermissionPolicy(storageURL: nil),
+            profileStore     : ProviderProfileStore(fileURL: nil),
+            mcpStore         : MCPServerStore(fileURL: nil),
             preferencesStore : PreferencesStore(fileURL: nil),
             shortcutStore    : ShortcutBindingsStore(fileURL: nil),
             conversationStore: DurableConversationStore(storageURL: nil),
             usageLedger      : UsageLedger(fileURL: nil),
             importedUsage    : UsageLedger(fileURL: nil),
-            attachmentStore  : AttachmentStore(folder: FileManager.default.temporaryDirectory.appending(path: "CoCo-Preview"))
+            attachmentStore  : AttachmentStore(folder: FileManager.default.temporaryDirectory.appending(path: "CoCo-Preview")),
+            stateURL         : nil
         )
         services.knownProjects = [
             SidebarProject(name: "CoCo", folderURL: URL(fileURLWithPath: "/Users/developer/Projects/CoCo")),

@@ -3,7 +3,8 @@ import CoreGraphics
 import Foundation
 import Observation
 
-/// What the chat's header shows beside its title. It asks Git only when told to: nothing here polls.
+/// What the chat's header shows beside its title, and whether its project's folder is there. It asks Git and the disk
+/// only when told to: nothing here polls.
 @Observable
 @MainActor
 final class ChatToolbarModel {
@@ -20,6 +21,8 @@ final class ChatToolbarModel {
     private static let windowButtons: CGFloat = 90
 
     private(set) var git: GitSummary?
+    /// How the project's folder was found; nil until it is known, and with no folder.
+    private(set) var folderStatus: WorkspaceStatus?
     /// The most the title takes.
     private(set) var titleWidth: CGFloat = 320
 
@@ -32,15 +35,26 @@ final class ChatToolbarModel {
 
     func refresh(_ folder: URL?) async {
         if folder != self.folder {
-            self.folder = folder
-            git         = nil
+            self.folder  = folder
+            git          = nil
+            folderStatus = nil
         }
         guard let folder else { return }
 
+        let status = await Self.status(of: folder)
+        guard !Task.isCancelled, folder == self.folder else { return }
+
+        folderStatus = status
         let summary = try? await service.summary(at: folder)
         guard !Task.isCancelled, folder == self.folder else { return }
 
         git = summary
+    }
+
+    /// Off the main thread: a folder can be on a disk that takes its time.
+    @concurrent
+    private nonisolated static func status(of folder: URL) async -> WorkspaceStatus? {
+        WorkspaceStatus.evaluate(folder)
     }
 
     /// Follows the chat's pane, in steps, so that resizing a window does not lay the title out at every point.

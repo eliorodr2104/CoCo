@@ -113,13 +113,14 @@ extension DiffTextView {
             for (index, hunk) in document.hunks.enumerated() where hunk.lowerBound > first && hunk.lowerBound - 1 <= last {
                 guard let frame = frame(ofLine: hunk.lowerBound - 1) else { continue }
 
-                let toggle  = toggles[index] ?? makeToggle(for: index)
-                let numbers = document.lines[hunk].compactMap(\.number)
+                let toggle = toggles[index] ?? makeToggle(for: index)
+                let first  = document.lines[hunk].first { $0.number != nil }?.number
+                let last   = document.lines[hunk].last { $0.number != nil }?.number
                 toggle.show(
                     isReviewed: reviewed.contains(index),
                     showsWord : bounds.width >= Self.roomForWords,
                     accent    : accent,
-                    place     : numbers.first.map { "lines \($0) to \(numbers[numbers.count - 1])" } ?? "hunk \(index + 1)"
+                    place     : first.map { "lines \($0) to \(last ?? $0)" } ?? "hunk \(index + 1)"
                 )
                 toggle.setFrameOrigin(CGPoint(x: bounds.width - Self.margin - toggle.frame.width, y: frame.midY - toggle.frame.height / 2))
                 shown.insert(index)

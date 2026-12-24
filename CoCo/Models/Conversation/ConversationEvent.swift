@@ -15,6 +15,14 @@ nonisolated enum ConversationEventType: String, Sendable, Hashable, Codable {
     case interaction
     /// Another agent goes on with the chat.
     case providerChanged
+
+    /// Whether a turn starts or ends with it.
+    var isTurnEdge: Bool {
+        switch self {
+        case .executionStarted, .executionCompleted, .executionStopped, .executionFailed: true
+        default: false
+        }
+    }
 }
 
 /// Immutable timeline event belonging to a conversation.

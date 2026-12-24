@@ -56,11 +56,15 @@ final class ConversationViewModel {
     /// Optional hook to run a recovery command inside an embedded terminal; defaults to copying it.
     var onRunTerminalCommand: ((TerminalCommandSuggestion) -> Void)?
 
-    /// Called whenever per-thread composer drafts change (e.g., on thread switch).
-    var onDraftsChanged: (([UUID: ThreadDraft]) -> Void)?
+    /// Called whenever per-thread composer drafts change, at each key pressed too: `snapshotDrafts()` has them.
+    var onDraftsChanged: (() -> Void)?
 
     /// Called whenever a provider-scoped remote session binding is recorded or updated.
-    var onSessionBindingsChanged: (([PersistedConversationSnapshot.SessionBinding]) -> Void)?
+    var onSessionBindingsChanged: (() -> Void)?
+
+    /// Whether pasted files no chat mentions are deleted. Not while an older history that may need them waits to be
+    /// recovered.
+    var prunesAttachments = true
 
     /// The approval the chat on screen waits for, when any.
     var pendingPermission: ACPPermissionRequest? {
@@ -102,6 +106,14 @@ final class ConversationViewModel {
         let cwd                 : String
         let profilePath         : String?
         let profileID           : UUID?
+
+        var adapterKey: SessionAdapterKey {
+            SessionAdapterKey(
+                provider            : provider,
+                sessionID           : sessionID,
+                connectionGeneration: connectionGeneration
+            )
+        }
     }
 
     /// What one thread is doing. It lives on whether or not the thread is on screen.
@@ -112,11 +124,17 @@ final class ConversationViewModel {
         var stopTask   : Task<Void, Never>?
         /// The "send now" waiting for the turn it interrupted to end.
         var replacement: UUID?
+        /// The message of `turn` until the chat holds it, when nothing else does.
+        var unsent     : (message: QueuedDraft, isSteered: Bool)?
 
         var isIdle: Bool {
             turn == nil && replyTask == nil && stopTask == nil && replacement == nil
         }
     }
+
+    /// How long the agent of a stopped turn has to end it, before the chat goes on without it.
+    @ObservationIgnored
+    var turnEndLimit: Duration = .seconds(10)
 
     private typealias Cancellation = (client: any ACPClientProtocol, sessionID: String)
 
@@ -138,6 +156,8 @@ final class ConversationViewModel {
     /// relaunch.
     private var awaitingHistory          : Set<UUID> = []
     private var awaitingPermission       : [UUID: ACPPermissionRequest] = [:]
+    /// Files on their way to a draft, by import. One whose chat was deleted meanwhile is no longer here.
+    private var importsByID              : [UUID: (conversationID: UUID, count: Int)] = [:]
     private var questionContinuations    : [UUID: CheckedContinuation<AgentInteraction.Resolution, Never>] = [:]
 
     init(
@@ -172,21 +192,13 @@ final class ConversationViewModel {
         )
 
         composer.onDraftChanged = { [weak self] in
-            guard let self else { return }
-            self.onDraftsChanged?(self.snapshotDrafts())
+            self?.onDraftsChanged?()
         }
         composer.onAttachmentsChanged = { [weak self] in
             self?.readMissingPreviews()
         }
         composer.onDiscard = { [weak self] attachments in
             self?.forget(attachments)
-        }
-
-        resolvedBridge.onRequest = { [weak self] request in
-            self?.handlePermissionRequest(request)
-        }
-        resolvedBridge.onSettled = { [weak self] request in
-            self?.handlePermissionSettled(request)
         }
 
         transcript.onInteractionAction = { [weak self] action in
@@ -278,7 +290,21 @@ final class ConversationViewModel {
             continuation.resume(returning: .cancelled)
         }
         questionContinuations.removeAll()
-        permissionBridge.cancelPending()
+        // Only its own: the bridge is shared.
+        for request in requestsByInteraction.values {
+            permissionBridge.respond(to: request, optionID: nil)
+        }
+    }
+
+    /// Makes this the model that shows what agents ask permission for. The bridge has one, chosen once by whoever
+    /// builds the services: a model that comes later must not take the requests from it.
+    func takePermissionRequests() {
+        permissionBridge.onRequest = { [weak self] request in
+            self?.handlePermissionRequest(request)
+        }
+        permissionBridge.onSettled = { [weak self] request, optionID in
+            self?.handlePermissionSettled(request, optionID: optionID)
+        }
     }
 
     func respondToPermission(optionID: String?) {
@@ -511,15 +537,6 @@ final class ConversationViewModel {
         return copy
     }
 
-    /// Replaces stored per-thread drafts and applies the active thread's draft if present.
-    func restoreDrafts(_ drafts: [UUID: ThreadDraft]) {
-        draftsByConversation = drafts
-        forgetAttachments(notIn: drafts)
-        if let active = drafts[conversationID] {
-            composer.applyDraft(active)
-        }
-    }
-
     /// Returns `true` when `turn` is still the turn its thread is running and the current task has not been
     /// cancelled.
     func owns(_ turn: ConversationTurn) -> Bool {
@@ -587,12 +604,13 @@ final class ConversationViewModel {
         composer.applyDraft(draftsByConversation[nextID] ?? ThreadDraft())
         composer.isAnswering          = isAnswering(in: nextID)
         composer.isAwaitingPermission = awaitingPermission[nextID] != nil
+        showImports()
         transcript.open(
             nextID,
             assistantName: assistantName
         )
         composer.requestFocus()
-        onDraftsChanged?(draftsByConversation)
+        onDraftsChanged?()
     }
 
     /// Sends the current draft immediately, or queues it while a response is running.
@@ -726,6 +744,15 @@ final class ConversationViewModel {
         }
 
         runs[id]?.replacement = nil
+        if run?.unsent != nil {
+            // Nothing of it is in the chat. A stop it was waiting for goes on, and tells its own end.
+            _ = detachTurn(in: id)
+            composer.isAnswering = false
+            if runs[id]?.stopTask == nil {
+                onTurnFinished?(id)
+            }
+            return
+        }
         runs[id]?.stopTask?.cancel()
 
         let cancellation = detachTurn(in: id)
@@ -762,6 +789,8 @@ final class ConversationViewModel {
         let cancellation = detachTurn(in: id)
         runs[id] = nil
         cancelPendingInteractions(in: id)
+        importsByID = importsByID.filter { $0.value.conversationID != id }
+        showImports()
         if let cancellation {
             Task {
                 try? await cancellation.client.cancel(sessionID: cancellation.sessionID)
@@ -790,8 +819,8 @@ final class ConversationViewModel {
         if let dropped {
             forget(Self.attachments(in: [id: dropped]))
         }
-        onDraftsChanged?(snapshotDrafts())
-        onSessionBindingsChanged?(snapshotSessionBindings())
+        onDraftsChanged?()
+        onSessionBindingsChanged?()
     }
 
     private func interruptAndStart(
@@ -803,7 +832,7 @@ final class ConversationViewModel {
 
         runs[id]?.stopTask?.cancel()
         runs[id]?.stopTask = nil
-        let cancellation = detachTurn(in: id)
+        let cancellation = detachTurn(in: id, isReplaced: true)
         cancelPendingInteractions(in: id)
 
         guard hadRunningTurn else {
@@ -875,7 +904,7 @@ final class ConversationViewModel {
         let taken = waiting.remove(at: index)
         draft[keyPath: list]     = waiting.isEmpty ? nil : waiting
         draftsByConversation[id] = draft
-        onDraftsChanged?(snapshotDrafts())
+        onDraftsChanged?()
         return taken
     }
 
@@ -890,10 +919,17 @@ final class ConversationViewModel {
     }
 
     /// Cuts the turn of `id` loose, so nothing it still reports is applied. Returns what to tell its agent.
-    private func detachTurn(in id: UUID) -> Cancellation? {
+    ///
+    /// A message the chat does not hold yet goes back to the composer: to be written again, or to wait its turn
+    /// when another one takes its place.
+    private func detachTurn(
+        in id     : UUID,
+        isReplaced: Bool = false
+    ) -> Cancellation? {
         guard let run = runs[id] else { return nil }
 
         run.replyTask?.cancel()
+        runs[id]?.unsent    = nil
         runs[id]?.replyTask = nil
         runs[id]?.turn      = nil
         runs[id]?.client    = nil
@@ -902,18 +938,64 @@ final class ConversationViewModel {
         if let turn = run.turn {
             reportUsage(of: turn)
             if let sessionID = turn.sessionID {
-                adaptersByKey.removeValue(forKey: SessionAdapterKey(
+                // It stays until the agent is done with the turn, so a later one knows the session is not free yet.
+                let adapter = adaptersByKey[SessionAdapterKey(
                     provider            : turn.provider,
                     sessionID           : sessionID,
                     connectionGeneration: turn.connectionGeneration
-                ))
+                )]
+                adapter?.detach()
+                if let adapter {
+                    Task { await adapter.interrupt() }
+                }
                 if let client = run.client {
                     cancellation = (client, sessionID)
                 }
             }
         }
         forgetRunIfIdle(id)
+        if let unsent = run.unsent {
+            giveBack(unsent.message, isSteered: unsent.isSteered, isEditable: !isReplaced, in: id)
+        }
         return cancellation
+    }
+
+    private func giveBack(
+        _ message : QueuedDraft,
+        isSteered : Bool,
+        isEditable: Bool,
+        in id     : UUID
+    ) {
+        guard id == conversationID else {
+            let list: WritableKeyPath<ThreadDraft, [QueuedDraft]?> = isSteered ? \.waitingSteered : \.queue
+            var draft = draftsByConversation[id] ?? ThreadDraft()
+            draft[keyPath: list]     = [message] + (draft[keyPath: list] ?? [])
+            draftsByConversation[id] = draft
+            onDraftsChanged?()
+            return
+        }
+        // Its bubble has no row to land on.
+        if flight.isWaiting {
+            flight.finish()
+        }
+        composer.giveBack(message, isSteered: isSteered, isEditable: isEditable)
+    }
+
+    /// Lets go of `adapter` once the agent said all it had to say in the turn. The same key can already lead to the
+    /// adapter of a later turn, which stays.
+    private func retire(
+        _ adapter  : ACPTurnAdapter,
+        for key    : SessionAdapterKey,
+        wasPrompted: Bool = false
+    ) async {
+        // Without a listener nothing more is handed over.
+        if wasPrompted, providerListeners[key.provider]?.generation == key.connectionGeneration {
+            _ = await adapter.waitUntilDrained(within: turnEndLimit)
+        }
+        adapter.markDrained()
+        if adaptersByKey[key] === adapter {
+            adaptersByKey[key] = nil
+        }
     }
 
     private func forgetRunIfIdle(_ id: UUID) {
@@ -929,7 +1011,9 @@ final class ConversationViewModel {
 
         let targetConversationID = conversationID
         let store                = attachmentStore
-        composer.beginTakingIn(sources.count)
+        let importID             = UUID()
+        importsByID[importID] = (targetConversationID, sources.count)
+        showImports()
         Task { [weak self] in
             let (files, failure) = await Self.takeIn(sources, store: store)
             // Known by the time they appear, so a card does not change under the eye.
@@ -937,7 +1021,12 @@ final class ConversationViewModel {
             guard let self else { return }
 
             let resolved = files.map(\.attachment)
-            self.composer.endTakingIn(sources.count)
+            guard self.importsByID.removeValue(forKey: importID) != nil else {
+                self.forget(resolved)
+                return
+            }
+            // Together with the cards, so the composer lets go of the files as they appear.
+            self.showImports()
             if self.conversationID == targetConversationID {
                 self.composer.addAttachments(resolved)
                 self.composer.attachmentNotice = failure ?? self.composer.attachmentNotice
@@ -945,8 +1034,15 @@ final class ConversationViewModel {
                 var stored = self.draftsByConversation[targetConversationID] ?? ThreadDraft()
                 stored.attachments.append(contentsOf: resolved)
                 self.draftsByConversation[targetConversationID] = stored
-                self.onDraftsChanged?(self.snapshotDrafts())
+                self.onDraftsChanged?()
             }
+        }
+    }
+
+    /// Tells the composer how many files its draft still waits for.
+    private func showImports() {
+        composer.filesOnTheirWay = importsByID.values.reduce(0) { sum, files in
+            files.conversationID == conversationID ? sum + files.count : sum
         }
     }
 
@@ -980,23 +1076,24 @@ final class ConversationViewModel {
         through client: any ACPClientProtocol,
         in id         : UUID
     ) async throws(AttachmentError) -> AttachmentDelivery {
-        var capabilities = ACPAgentCapabilities()
-        if case .ready(_, let advertised) = await client.connectionState() {
-            capabilities = advertised
-        }
         var text = QuoteDelivery.text(of: outgoing.text, quoting: outgoing.quotes)
         if awaitingHistory.contains(id) { text = await withHistory(text, in: id) }
         let delivery = try await AttachmentDelivery.prepare(
             text        : text,
             attachments : outgoing.attachments,
             store       : attachmentStore,
-            capabilities: capabilities
+            capabilities: await Self.capabilities(of: client)
         )
         if !delivery.links.isEmpty, !Task.isCancelled, conversationID == id {
             let names = delivery.links.formatted(.list(type: .and))
             composer.attachmentNotice = "\(names): sent as a path, not as content. The agent has to open it by itself."
         }
         return delivery
+    }
+
+    /// What the agent behind `client` said it supports: nothing, while it is not connected.
+    private static func capabilities(of client: any ACPClientProtocol) async -> ACPAgentCapabilities {
+        if case .ready(_, let advertised) = await client.connectionState() { advertised } else { ACPAgentCapabilities() }
     }
 
     /// Reads again the previews of a draft that comes from an earlier launch.
@@ -1025,6 +1122,8 @@ final class ConversationViewModel {
     }
 
     private func forgetAttachments(notIn drafts: [UUID: ThreadDraft]) {
+        guard prunesAttachments else { return }
+
         let held = Self.attachments(in: drafts)
         Task.detached(priority: .utility) { [attachmentStore, source, now = Date.now] in
             // A delivered message has no bytes left, so those of a message still here are waiting to be asked again.
@@ -1094,6 +1193,7 @@ final class ConversationViewModel {
         )
         runs[activeConversationID, default: ThreadRun()].turn = turn
         runs[activeConversationID]?.client = nil
+        runs[activeConversationID]?.unsent = (outgoing, isSteered)
         if isShown {
             composer.isAnswering = true
         }
@@ -1104,9 +1204,11 @@ final class ConversationViewModel {
         let stopping = runs[activeConversationID]?.stopTask
         runs[activeConversationID]?.replyTask = Task { [weak self] in
             await stopping?.value
-            guard let self else { return }
+            // Cut loose, the turn gave its message back (`detachTurn`).
+            guard let self, self.owns(turn) else { return }
             await self.noteHandoff(to: requestedSelection, in: activeConversationID)
             guard self.owns(turn) else { return }
+            self.runs[activeConversationID]?.unsent = nil
             _ = await source.appendMessage(
                 in         : activeConversationID,
                 authorID   : nil,
@@ -1120,7 +1222,7 @@ final class ConversationViewModel {
             self.transcript.refresh()
 
             let assistantID = UUID()
-            var adapterKey: SessionAdapterKey?
+            var routed: (adapter: ACPTurnAdapter, key: SessionAdapterKey)?
 
             do {
                 let rawWorkspaceURL = self.workingDirectoryProvider?(activeConversationID)
@@ -1158,21 +1260,32 @@ final class ConversationViewModel {
                 guard self.owns(turn) else { return }
                 let resolvedProfilePath = profile?.executable
 
+                var reusable = self.sessionsByConversation[activeConversationID].flatMap { existing in
+                    existing.provider == provider
+                        && existing.cwd == resolvedCWD
+                        && existing.profilePath == resolvedProfilePath
+                        && existing.connectionGeneration == generation ? existing : nil
+                }
+                if let session = reusable, let ending = self.adaptersByKey[session.adapterKey] {
+                    // A stopped turn still talks in the session, and its words must not end up in this one. An
+                    // agent that never ends it keeps the session, and this turn gets another.
+                    let isFree = await ending.waitUntilDrained(within: self.turnEndLimit)
+                    guard self.owns(turn) else { return }
+                    if !isFree { reusable = nil }
+                }
+
                 let sessionID: String
-                if let existing = self.sessionsByConversation[activeConversationID],
-                   existing.provider == provider,
-                   existing.cwd == resolvedCWD,
-                   existing.profilePath == resolvedProfilePath,
-                   existing.connectionGeneration == generation {
-                    sessionID = existing.sessionID
+                if let reusable {
+                    sessionID = reusable.sessionID
                 } else {
                     // A session begins knowing nothing, whoever answered in this chat before it.
                     self.awaitingHistory.insert(activeConversationID)
                     self.sessionsByConversation.removeValue(forKey: activeConversationID)
                     let projectID = self.projectIDProvider?(activeConversationID)
                     let mcpServers = await self.acpRegistry.effectiveMCPServers(
-                        for      : provider,
-                        projectID: projectID
+                        for         : provider,
+                        projectID   : projectID,
+                        capabilities: await Self.capabilities(of: client)
                     )
                     guard self.owns(turn) else { return }
 
@@ -1239,7 +1352,6 @@ final class ConversationViewModel {
                     sessionID           : sessionID,
                     connectionGeneration: generation
                 )
-                adapterKey = resolvedKey
 
                 let adapter = ACPTurnAdapter(
                     store         : self.source,
@@ -1255,15 +1367,16 @@ final class ConversationViewModel {
                     }
                 )
                 self.adaptersByKey[resolvedKey] = adapter
+                routed = (adapter, resolvedKey)
                 await adapter.beginTurn()
                 guard self.owns(turn) else {
-                    self.adaptersByKey.removeValue(forKey: resolvedKey)
+                    await self.retire(adapter, for: resolvedKey)
                     return
                 }
 
                 let delivery = try await self.delivery(of: outgoing, through: client, in: activeConversationID)
                 guard self.owns(turn) else {
-                    self.adaptersByKey.removeValue(forKey: resolvedKey)
+                    await self.retire(adapter, for: resolvedKey)
                     return
                 }
 
@@ -1273,31 +1386,26 @@ final class ConversationViewModel {
                 self.sessionUsage[activeConversationID]?.model = requestedSelection.model
                 self.runs[activeConversationID]?.turn = turn
 
-                _ = try await client.prompt(
+                let stopReason = try await client.prompt(
                     sessionID: sessionID,
                     blocks   : delivery.blocks
                 )
-                self.awaitingHistory.remove(activeConversationID)
-                guard self.owns(turn) else {
-                    self.adaptersByKey.removeValue(forKey: resolvedKey)
-                    return
+                await self.retire(adapter, for: resolvedKey, wasPrompted: true)
+                // Another session may have begun since, which knows nothing of this one.
+                if self.sessionsByConversation[activeConversationID]?.adapterKey == resolvedKey {
+                    self.awaitingHistory.remove(activeConversationID)
                 }
+                guard self.owns(turn) else { return }
                 // Only now the agent has them: a message that failed or was stopped keeps its pasted images.
                 self.forget(outgoing.attachments)
 
-                await adapter.finishIfNeeded()
+                await adapter.finishIfNeeded(stopReason: stopReason)
                 let usage = await client.lastTurnUsage(for: sessionID)
-                guard self.owns(turn) else {
-                    self.adaptersByKey.removeValue(forKey: resolvedKey)
-                    return
-                }
+                guard self.owns(turn) else { return }
 
                 if let remoteID = await client.remoteSessionID(for: sessionID),
                    !remoteID.isEmpty {
-                    guard self.owns(turn) else {
-                        self.adaptersByKey.removeValue(forKey: resolvedKey)
-                        return
-                    }
+                    guard self.owns(turn) else { return }
                     self.recordSessionBinding(
                         conversationID: activeConversationID,
                         provider      : provider,
@@ -1308,12 +1416,15 @@ final class ConversationViewModel {
                     )
                 }
 
-                guard self.owns(turn) else {
-                    self.adaptersByKey.removeValue(forKey: resolvedKey)
+                guard self.owns(turn) else { return }
+
+                // Cut short, the answer is like a failed one: what waits is not sent on top of it.
+                guard ACPTurnAdapter.shortfall(of: stopReason) == nil else {
+                    self.endTurn(in: activeConversationID)
+                    self.reportUsage(of: turn, failed: true, usage: usage)
+                    self.onTurnFailed?(activeConversationID)
                     return
                 }
-
-                self.adaptersByKey.removeValue(forKey: resolvedKey)
                 let next = self.takeNextItem(in: activeConversationID)
 
                 self.endTurn(in: activeConversationID)
@@ -1329,16 +1440,11 @@ final class ConversationViewModel {
                     )
                 }
             } catch {
-                guard self.owns(turn) else {
-                    if let adapterKey {
-                        self.adaptersByKey.removeValue(forKey: adapterKey)
-                    }
-                    return
+                if let routed {
+                    await routed.adapter.interrupt()
+                    await self.retire(routed.adapter, for: routed.key, wasPrompted: turn.promptedAt != nil)
                 }
-
-                if let adapterKey {
-                    self.adaptersByKey.removeValue(forKey: adapterKey)
-                }
+                guard self.owns(turn) else { return }
                 let profile = await self.acpRegistry.profile(for: provider)
                 var usage: TurnUsage?
                 if turn.promptedAt != nil,
@@ -1403,7 +1509,7 @@ final class ConversationViewModel {
         guard sessionBindingCandidates[key] != binding else { return }
 
         sessionBindingCandidates[key] = binding
-        onSessionBindingsChanged?(snapshotSessionBindings())
+        onSessionBindingsChanged?()
     }
 
     private func connectionGeneration(
@@ -1427,29 +1533,27 @@ final class ConversationViewModel {
     }
 
     private func handlePermissionRequest(_ request: ACPPermissionRequest) {
-        let owner = sessionsByConversation.first { _, session in
-            session.sessionID == request.sessionID
-                && (request.provider == nil || session.provider == request.provider)
-        }?.key
-        // A thread that has stopped has nobody waiting for the answer.
-        if let owner, runs[owner]?.turn == nil {
-            permissionBridge.respond(to: request, optionID: nil)
+        // Only a turn under way can ask, and only for itself: a session nobody knows must not borrow the chat on
+        // screen, its folder and its rules.
+        let owner = runs.first { _, run in
+            guard let turn = run.turn, let sessionID = turn.sessionID else { return false }
+
+            return sessionID == request.sessionID && (request.provider == nil || request.provider == turn.provider)
+        }
+        guard let targetConversation = owner?.key, let turn = owner?.value.turn else {
+            refuse(request)
             return
         }
 
-        let targetConversation = owner ?? conversationID
-        let activeProv         = request.provider
-            ?? runs[targetConversation]?.turn?.provider
-            ?? composer.modelSelection.provider
-        let projectPath        = workingDirectoryProvider?(targetConversation)?.path
-        let toolTitle          = request.toolCall?.title?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let resolvedTitle      = (toolTitle?.isEmpty == false ? toolTitle : nil) ?? "Permission requested"
-        let interaction        = AgentInteraction(
+        let activeProv  = request.provider ?? turn.provider
+        let projectPath = sessionsByConversation[targetConversation]?.cwd
+        let targets     = request.toolCall?.targetLines ?? []
+        let interaction = AgentInteraction(
             kind: .permission(
                 requestID: request.requestID,
                 toolKind : request.toolCall?.kind,
-                toolTitle: resolvedTitle,
-                detail   : request.toolCall?.locations.first,
+                toolTitle: request.toolCall?.heading ?? "Permission requested",
+                detail   : targets.isEmpty ? nil : targets.joined(separator: "\n"),
                 options  : request.options
             )
         )
@@ -1466,6 +1570,10 @@ final class ConversationViewModel {
                 projectPath: projectPath,
                 request    : request
             )
+            if matchedOptionID == nil {
+                let canRemember = await self.permissionPolicy.canRemember(request, projectPath: projectPath)
+                self.interactionsByID[interaction.id]?.canRemember = canRemember
+            }
             // It may have been withdrawn while the rules were read.
             if matchedOptionID == nil, self.permissionBridge.isPending(request) {
                 self.awaitingPermission[targetConversation] = request
@@ -1485,14 +1593,50 @@ final class ConversationViewModel {
             if let matchedOptionID {
                 self.resolvePermissionInteraction(
                     interactionID: interaction.id,
-                    optionID     : matchedOptionID,
-                    persistRule  : false
+                    optionID     : matchedOptionID
                 )
             }
         }
     }
 
-    private func handlePermissionSettled(_ request: ACPPermissionRequest) {
+    private func refuse(_ request: ACPPermissionRequest) {
+        permissionBridge.respond(to: request, optionID: nil)
+        guard let provider = request.provider else { return }
+
+        let diagnostics = acpRegistry.diagnostics
+        let correlationID: String = switch request.requestID {
+            case .int(let number): String(number)
+            case .string(let text): text
+        }
+        Task {
+            await diagnostics.record(
+                ACPDiagnosticEvent(
+                    provider       : provider,
+                    phase          : .permission,
+                    direction      : .incoming,
+                    kind           : "session/request_permission",
+                    correlationID  : correlationID,
+                    outcome        : "refused: no running turn owns the session",
+                    withheldContent: true
+                )
+            )
+        }
+    }
+
+    private func handlePermissionSettled(
+        _ request: ACPPermissionRequest,
+        optionID : String?
+    ) {
+        // Settled from anywhere but its card, the card must not stay there to be pressed.
+        if let interactionID = requestsByInteraction.first(where: { $0.value == request })?.key {
+            requestsByInteraction[interactionID] = nil
+            if let card = interactionsByID[interactionID], card.isPending {
+                applyInteractionResolution(
+                    Self.resolution(for: optionID, among: request.options),
+                    to: card
+                )
+            }
+        }
         guard let id = awaitingPermission.first(where: { $0.value == request })?.key else { return }
 
         awaitingPermission[id] = nil
@@ -1508,6 +1652,11 @@ final class ConversationViewModel {
             resolvePermissionInteraction(
                 interactionID: interactionID,
                 optionID     : optionID
+            )
+        case .rememberPermission(let interactionID, let decision):
+            rememberPermission(
+                interactionID: interactionID,
+                decision     : decision
             )
         case .submitQuestion(let interactionID, let optionIDs, let otherText):
             resolveQuestionInteraction(
@@ -1547,56 +1696,63 @@ final class ConversationViewModel {
         }
     }
 
+    /// Saves the rule the person asked for, then answers this request once. The rule comes first, so that it
+    /// already holds for what the session asked next.
+    private func rememberPermission(
+        interactionID: UUID,
+        decision     : ACPPermissionRule.Decision
+    ) {
+        guard let owner = interactionConversation[interactionID],
+              let turn = runs[owner]?.turn,
+              let projectPath = sessionsByConversation[owner]?.cwd,
+              let request = requestsByInteraction[interactionID],
+              permissionBridge.isPending(request),
+              let option = request.options.narrowest(for: decision) else { return }
+
+        Task { [weak self] in
+            guard let self else { return }
+
+            await self.permissionPolicy.remember(
+                decision,
+                provider   : request.provider ?? turn.provider,
+                projectPath: projectPath,
+                request    : request
+            )
+            self.resolvePermissionInteraction(
+                interactionID: interactionID,
+                optionID     : option.optionID
+            )
+        }
+    }
+
     private func resolvePermissionInteraction(
         interactionID: UUID,
-        optionID     : String?,
-        persistRule  : Bool = true
+        optionID     : String?
     ) {
         guard let existing = interactionsByID[interactionID],
-              case .permission(_, let toolKind, let toolTitle, _, let options) = existing.kind,
+              case .permission(_, _, _, _, let options) = existing.kind,
               existing.isPending else { return }
 
-        let resolution: AgentInteraction.Resolution
-        var ruleDecision: ACPPermissionRule.Decision?
-        if let optionID {
-            let matched = options.first(where: { $0.optionID == optionID })
-            let label   = matched?.name ?? optionID
-            if matched?.kind == .rejectOnce || matched?.kind == .rejectAlways {
-                resolution = .denied(optionID: optionID, label: label)
-                if matched?.kind == .rejectAlways { ruleDecision = .deny }
-            } else {
-                resolution = .approved(optionID: optionID, label: label)
-                if matched?.kind == .allowAlways { ruleDecision = .allow }
-            }
-        } else {
-            resolution = .cancelled
-        }
-
-        let owner = interactionConversation[interactionID] ?? conversationID
-        if persistRule,
-           let ruleDecision,
-           let projectPath = workingDirectoryProvider?(owner)?.path,
-           !projectPath.isEmpty,
-           !toolTitle.isEmpty {
-            let provider = runs[owner]?.turn?.provider ?? composer.modelSelection.provider
-            let rule = ACPPermissionRule(
-                provider   : provider,
-                projectPath: projectPath,
-                toolKind   : toolKind,
-                matchTitle : toolTitle,
-                decision   : ruleDecision
-            )
-            Task { [weak self] in
-                await self?.permissionPolicy.recordRule(rule)
-            }
-        }
-
+        // An answer the agent no longer waits for is not one, whatever was pressed.
+        let request   = requestsByInteraction.removeValue(forKey: interactionID)
+        let isTooLate = request.map { !permissionBridge.respond(to: $0, optionID: optionID) } ?? false
         applyInteractionResolution(
-            resolution,
+            Self.resolution(for: isTooLate ? nil : optionID, among: options),
             to: existing
         )
-        if let request = requestsByInteraction.removeValue(forKey: interactionID) {
-            permissionBridge.respond(to: request, optionID: optionID)
+    }
+
+    private static func resolution(
+        for optionID : String?,
+        among options: [ACPPermissionOption]
+    ) -> AgentInteraction.Resolution {
+        guard let optionID else { return .cancelled }
+
+        let matched = options.first { $0.optionID == optionID }
+        let label   = matched?.name ?? optionID
+        return switch matched?.kind {
+        case .rejectOnce, .rejectAlways: .denied(optionID: optionID, label: label)
+        default:                         .approved(optionID: optionID, label: label)
         }
     }
 
@@ -1695,16 +1851,23 @@ final class ConversationViewModel {
                         connectionGeneration: generation
                     )
                     if let adapter = self.adaptersByKey[key] {
-                        // It answers, so it has what it was told.
-                        if self.runs[adapter.conversationID]?.turn?.promptedAt != nil {
-                            self.awaitingHistory.remove(adapter.conversationID)
+                        if !adapter.isDetached {
+                            // It answers, so it has what it was told.
+                            if self.runs[adapter.conversationID]?.turn?.promptedAt != nil {
+                                self.awaitingHistory.remove(adapter.conversationID)
+                            }
+                            self.noteContext(update, in: adapter.conversationID)
                         }
-                        self.noteContext(update, in: adapter.conversationID)
                         await adapter.consume(update)
                     }
                 }
             }
-            guard let self, self.providerListeners[provider]?.generation == generation else { return }
+            guard let self else { return }
+            // Nobody hands them anything more.
+            for (key, adapter) in self.adaptersByKey where key.connectionGeneration == generation {
+                adapter.markDrained()
+            }
+            guard self.providerListeners[provider]?.generation == generation else { return }
             self.providerListeners[provider] = nil
         }
         providerListeners[provider] = (generation, task)

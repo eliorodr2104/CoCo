@@ -3,16 +3,12 @@ import SwiftUI
 struct ContentView: View {
 
     #if os(macOS)
-    let services: AppServices
-
-    init(services: AppServices? = nil) {
-        self.services = services ?? AppServices()
-    }
+    let model: ShellModel
     #endif
 
     var body: some View {
         #if os(macOS)
-        ShellView(services: services)
+        ShellView(model: model)
         #else
         ShellView()
         #endif
@@ -20,5 +16,9 @@ struct ContentView: View {
 }
 
 #Preview {
+    #if os(macOS)
+    ContentView(model: ShellModel(services: .makePreviewServices()))
+    #else
     ContentView()
+    #endif
 }

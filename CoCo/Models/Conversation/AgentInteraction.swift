@@ -24,7 +24,7 @@ nonisolated struct AgentInteraction: Sendable, Hashable, Identifiable {
 
     enum Kind: Sendable, Hashable {
         case permission(
-            requestID: Int,
+            requestID: ACPRequestID,
             toolKind : ACPToolCallUpdate.Kind?,
             toolTitle: String,
             detail   : String?,
@@ -50,6 +50,8 @@ nonisolated struct AgentInteraction: Sendable, Hashable, Identifiable {
     let kind      : Kind
     var resolution: Resolution?
     var isCollapsed: Bool
+    /// Whether CoCo can save a rule for exactly this action, when the person asks it to.
+    var canRemember = false
     let createdAt : Date
     var resolvedAt: Date?
 
@@ -120,6 +122,11 @@ nonisolated struct AgentInteraction: Sendable, Hashable, Identifiable {
         case .question(_, let detail, _, _, _):
             detail
         }
+    }
+
+    /// The main button of a permission: never what allows more than this one time.
+    var primaryOption: ACPPermissionOption? {
+        if case .permission(_, _, _, _, let options) = kind { options.narrowest(for: .allow) } else { nil }
     }
 
     var isCommandPermission: Bool {

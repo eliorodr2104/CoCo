@@ -26,6 +26,11 @@ nonisolated struct MCPServerConfig: Sendable, Hashable, Codable, Identifiable {
         self.isEnabled = isEnabled
     }
 
+    /// Reached over HTTP or SSE, which an agent may not support.
+    var isRemote: Bool {
+        if case .stdio = transport { false } else { true }
+    }
+
     /// Encodes this server configuration in ACP v1 `session/new` `mcpServers` format.
     func acpJSONValue() -> JSONValue {
         switch transport {

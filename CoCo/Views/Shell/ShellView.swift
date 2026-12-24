@@ -10,34 +10,20 @@ import UniformTypeIdentifiers
 
 struct ShellView: View {
 
-    @State
-    private var sidebar: SidebarViewModel
-
     #if os(macOS)
-    @State
-    private var conversation: ConversationViewModel
+    /// What the window shows. It is not the window's own, and goes on without it.
+    let model: ShellModel
 
-    @State
-    private var onboarding: OnboardingViewModel
-
-    @State
-    private var services: AppServices
-
-    @State
-    private var conversationSource: InMemoryConversationSource
-
-    @State
-    private var gitInspector: GitChangesViewModel
-
-    @State
-    private var toolbar: ChatToolbarModel
+    private var sidebar     : SidebarViewModel { model.sidebar }
+    private var conversation: ConversationViewModel { model.conversation }
+    private var onboarding  : OnboardingViewModel { model.onboarding }
+    private var services    : AppServices { model.services }
+    private var gitInspector: GitChangesViewModel { model.changes }
+    private var diffCard    : DiffCardModel { model.diffCard }
+    private var toolbar     : ChatToolbarModel { model.toolbar }
 
     @State
     private var isInspectorPresented: Bool = false
-
-    /// The changes over the composer.
-    @State
-    private var diffCard: DiffCardModel
 
     /// Goes up whenever the project's files may have changed: a turn ended, the app is in front again.
     @State
@@ -59,9 +45,6 @@ struct ShellView: View {
     @State
     private var isLeavingOnboarding: Bool = false
 
-    @State
-    private var hasCompletedInitialRestore: Bool = false
-
     /// The usage under the toolbar's ring.
     @State
     private var showsUsage: Bool = false
@@ -77,116 +60,9 @@ struct ShellView: View {
 
     private let workspace = SystemWorkspaceOpening()
 
-    init(services: AppServices? = nil) {
-        let resolvedServices = services ?? AppServices()
-        let isPreview        = resolvedServices.conversationStore.storageURL == nil
-        let conversationID   = UUID()
-        let source           = InMemoryConversationSource()
-        let sidebar          = SidebarViewModel(
-            projects: isPreview
-                ? SidebarViewModel.makeSampleProjects(primaryThreadID: conversationID)
-                : []
-        )
-        let conversation = ConversationViewModel(
-            conversationID  : conversationID,
-            assistantName   : "CoCo",
-            source          : source,
-            workspace       : workspace,
-            acpRegistry     : resolvedServices.acpRegistry,
-            permissionBridge: resolvedServices.permissionBridge,
-            permissionPolicy: resolvedServices.permissionPolicy,
-            attachmentStore : resolvedServices.attachmentStore
-        )
-        conversation.transcript.usesExternalScrollPill = true
-        conversation.workingDirectoryProvider = { [weak sidebar] id in
-            guard let sidebar else { return nil }
-
-            if let owner = sidebar.projects.first(where: { $0.threads.contains(where: { $0.id == id }) }) {
-                return owner.folderURL
-            }
-            return sidebar.draftProject?.folderURL
-        }
-        let git = GitWorkspaceService()
-        conversation.transcript.gitHistory = { try? await git.history(at: $0) }
-        conversation.projectIDProvider = { [weak sidebar] id in
-            guard let sidebar else { return nil }
-
-            if let owner = sidebar.projects.first(where: { $0.threads.contains(where: { $0.id == id }) }) {
-                return owner.id
-            }
-            return sidebar.draftProject?.id
-        }
-        conversation.onFirstMessage = { [weak sidebar] id, text in
-            guard let sidebar else { return }
-
-            sidebar.createThread(
-                id   : id,
-                in   : sidebar.draftProjectID,
-                title: text
-            )
-        }
-        conversation.onForked = { [weak sidebar] origin, copy in
-            sidebar?.fileFork(
-                copy,
-                of: origin
-            )
-        }
-        conversation.onTurnStarted = { [weak sidebar] id in
-            sidebar?.updateStatus(
-                .working,
-                for: id
-            )
-        }
-        conversation.onTurnFinished = { [weak sidebar] id in
-            sidebar?.updateStatus(
-                .finished,
-                for: id
-            )
-        }
-        conversation.onAnswered = { [weak sidebar] id in
-            sidebar?.noteReply(in: id)
-        }
-        conversation.onTurnFailed = { [weak sidebar] id in
-            sidebar?.updateStatus(
-                .error,
-                for: id
-            )
-        }
-        conversation.onTurnMeasured = { [weak resolvedServices] turn, measure in
-            resolvedServices?.recordTurn(turn, measure)
-        }
-        conversation.onPermissionChange = { [weak sidebar, weak conversation] id, request in
-            if request != nil {
-                sidebar?.updateStatus(
-                    .waiting,
-                    for: id
-                )
-            } else if conversation?.isAnswering(in: id) == true {
-                sidebar?.updateStatus(
-                    .working,
-                    for: id
-                )
-            }
-        }
-        let changes  = GitChangesViewModel(service: git)
-        let diffCard = DiffCardModel()
-        conversation.transcript.onShowChanges = { [weak changes, weak diffCard] words in
-            changes?.selectComparison(.uncommitted)
-            diffCard?.toggle(from: words)
-        }
-        _gitInspector       = State(initialValue: changes)
-        _diffCard           = State(initialValue: diffCard)
-        _toolbar            = State(initialValue: ChatToolbarModel(service: git))
-        _conversation       = State(initialValue: conversation)
-        _conversationSource = State(initialValue: source)
-        _onboarding         = State(initialValue: OnboardingViewModel(services: resolvedServices))
-        _services           = State(initialValue: resolvedServices)
-        _sidebar            = State(initialValue: sidebar)
-    }
     #else
-    init() {
-        _sidebar = State(initialValue: SidebarViewModel())
-    }
+    @State
+    private var sidebar = SidebarViewModel()
     #endif
 
     var body: some View {
@@ -234,7 +110,12 @@ struct ShellView: View {
         .onChange(of: services.isOnboardingPresented) { _, isPresented in
             if isPresented {
                 onboarding.phase = .switcher
+                onboarding.syncFromServices()
             }
+        }
+        // Settings can be open beside the onboarding, and what is revoked there stays so.
+        .onChange(of: services.allowSafeReads) {
+            onboarding.syncFromServices()
         }
         .onChange(of: onboarding.appearanceChoice) { _, newValue in
             services.appearanceChoice = newValue
@@ -256,7 +137,9 @@ struct ShellView: View {
             syncPreferencesToServices()
         }
         .task {
-            await restoreConversations()
+            await model.restore()
+            // It may have changed while no window was there to follow it.
+            model.openSelectedThread()
         }
         .onAppear {
             services.knownProjects = sidebar.projects
@@ -273,7 +156,7 @@ struct ShellView: View {
             SidebarView(
                 viewModel     : sidebar,
                 onNewChat     : startNewThread,
-                onDeleteThread: deleteThread
+                onDeleteThread: model.deleteThread
             )
             .toolbar(removing: .sidebarToggle)
             .navigationSplitViewColumnWidth(
@@ -394,10 +277,10 @@ struct ShellView: View {
             adoptPendingProjects()
         }
         .onChange(of: sidebar.draftProjectID) {
-            applyPreferredProvider()
+            model.applyPreferredProvider()
         }
         .onChange(of: services.projectOverrides) {
-            applyPreferredProvider()
+            model.applyPreferredProvider()
         }
         #endif
     }
@@ -531,7 +414,7 @@ struct ShellView: View {
 
     /// Nothing to show, rather than nothing yet: a restored chat is empty until its rows are ready.
     private var isChatEmpty: Bool {
-        !showsSample && conversation.transcript.isEmpty && hasCompletedInitialRestore
+        !showsSample && conversation.transcript.isEmpty && model.isRestored
             && (sidebar.selectedThreadID == nil
                 || sidebar.selectedThreadID == conversation.transcript.shownConversationID)
     }
@@ -668,10 +551,7 @@ struct ShellView: View {
         .onChange(of: sidebar.selectedThreadID) {
             closeSample()
             diffCard.close()
-            guard hasCompletedInitialRestore,
-                  let selectedID = sidebar.selectedThreadID else { return }
-
-            self.conversation.openConversation(selectedID)
+            model.openSelectedThread()
         }
         .fileImporter(
             isPresented            : $isFolderImporterVisible,
@@ -681,6 +561,8 @@ struct ShellView: View {
             if case .success(let urls) = result, let url = urls.first {
                 if let relocatingID = relocatingProjectID {
                     sidebar.updateFolderURL(url, for: relocatingID)
+                    // It may be where it was, and there again.
+                    projectRevision += 1
                     dismissedMissingProjectIDs.remove(relocatingID)
                     relocatingProjectID = nil
                 } else {
@@ -694,14 +576,7 @@ struct ShellView: View {
     }
 
     private func syncPreferencesToServices() {
-        services.applyPreferences(
-            theme         : onboarding.selectedTheme,
-            fontFamily    : onboarding.editorFontFamily,
-            fontSize      : onboarding.editorFontSize,
-            lineSpacingPts: onboarding.editorLineSpacing.points,
-            allowSafeReads: onboarding.defaultPermissionMode == .allowSafeReads
-        )
-        services.appearanceChoice = onboarding.appearanceChoice
+        onboarding.applyToServices()
         services.applyAppearance()
     }
 
@@ -732,7 +607,7 @@ struct ShellView: View {
 
         if let activeProjectID,
            !dismissedMissingProjectIDs.contains(activeProjectID),
-           let status = sidebar.workspaceStatus(for: activeProjectID) {
+           let status = toolbar.folderStatus {
             switch status {
             case .available:
                 EmptyView()
@@ -803,106 +678,8 @@ struct ShellView: View {
     }
 
     private func startNewThread() {
-        let newID = UUID()
         closeSample()
-        sidebar.beginNewThread()
-        conversation.openConversation(newID)
-        applyPreferredProvider()
-    }
-
-    /// Stops what the thread is doing and forgets it, on disk too. The one on screen gives way to a new chat first,
-    /// so its composer is not saved as a draft of it.
-    private func deleteThread(_ id: UUID) {
-        if sidebar.selectedThreadID == id {
-            startNewThread()
-        }
-        conversation.discardConversation(id)
-        sidebar.removeThread(id)
-        Task {
-            await conversationSource.removeConversation(id)
-        }
-    }
-
-    private func restoreConversations() async {
-        guard !hasCompletedInitialRestore else { return }
-
-        let store = services.conversationStore
-        if store.storageURL == nil {
-            conversation.loadSampleConversation()
-            hasCompletedInitialRestore = true
-            return
-        }
-
-        if await store.hasPersistedFile() {
-            var (snapshot, didRecover) = await store.load()
-            services.didRecoverConversationsFromFile = didRecover
-            if !didRecover {
-                snapshot.markInterruptedWork()
-                await conversationSource.restoreState(
-                    messages: snapshot.messagesByConversation,
-                    events  : snapshot.eventsByConversation
-                )
-                sidebar.restore(from: snapshot)
-                conversation.restoreSessionBindings(snapshot.sessionBindings)
-                if let activeID = sidebar.selectedThreadID ?? snapshot.unsentThreadID {
-                    conversation.restoreInitialConversation(
-                        activeID,
-                        drafts: snapshot.typedDrafts
-                    )
-                } else {
-                    conversation.restoreDrafts(snapshot.typedDrafts)
-                }
-            }
-        }
-
-        hasCompletedInitialRestore = true
-        wirePersistenceHooks()
-    }
-
-    private func wirePersistenceHooks() {
-        let servicesRef     = services
-        let sidebarRef      = sidebar
-        let conversationRef = conversation
-        let sourceRef       = conversationSource
-
-        let schedule: @MainActor () -> Void = { [weak servicesRef, weak sidebarRef, weak conversationRef, weak sourceRef] in
-            servicesRef?.scheduleConversationPersist { [weak sidebarRef, weak conversationRef, weak sourceRef] in
-                guard let sidebarRef, let conversationRef, let sourceRef else { return nil }
-
-                let sidebarParts = sidebarRef.exportSnapshotParts()
-                let timeline     = await sourceRef.exportState()
-                let bindings     = conversationRef.snapshotSessionBindings()
-                let drafts       = conversationRef.snapshotDrafts()
-                return PersistedConversationSnapshot(
-                    projects        : sidebarParts.projects,
-                    threads         : sidebarParts.threads,
-                    messages        : PersistedConversationSnapshot.flattenMessages(timeline.messages),
-                    events          : PersistedConversationSnapshot.flattenEvents(timeline.events),
-                    sessionBindings : bindings,
-                    selectedThreadID: sidebarParts.selectedThreadID,
-                    draftProjectID  : sidebarParts.draftProjectID,
-                    newThreadID     : sidebarParts.selectedThreadID == nil ? conversationRef.conversationID : nil,
-                    drafts          : drafts
-                )
-            }
-        }
-
-        sidebarRef.onStateChanged = schedule
-        conversationRef.onDraftsChanged = { _ in
-            schedule()
-        }
-        conversationRef.composer.onDraftChanged = schedule
-        conversationRef.onSessionBindingsChanged = { _ in
-            schedule()
-        }
-        let sendableSchedule: @Sendable () -> Void = {
-            Task { @MainActor in
-                schedule()
-            }
-        }
-        Task {
-            await sourceRef.setOnMutation(sendableSchedule)
-        }
+        model.startNewThread()
     }
 
     /// Invisible buttons that give the recorded shortcuts an owner in this window.
@@ -946,37 +723,17 @@ struct ShellView: View {
         }
         services.projectsAwaitingSidebar = []
     }
-
-    /// Selects a project's preferred provider for the next session; a running chat is left alone.
-    private func applyPreferredProvider() {
-        let composer = conversation.composer
-        guard sidebar.selectedThreadID == nil,
-              let projectID = sidebar.draftProjectID,
-              let provider = services.projectOverrides[projectID]?.preferredProvider,
-              composer.modelSelection.provider != provider else { return }
-
-        let info = composer.catalogues[provider]?.first
-        guard let model = info?.id ?? provider.defaultModels.first else { return }
-
-        composer.selectModel(
-            ModelSelection(
-                provider: provider,
-                model   : model,
-                effort  : info?.startingEffort ?? .medium
-            )
-        )
-    }
     #endif
 }
 
 #if os(macOS)
 #Preview("Shell · Dark") {
-    ShellView(services: .makePreviewServices())
+    ShellView(model: ShellModel(services: .makePreviewServices()))
         .preferredColorScheme(.dark)
 }
 
 #Preview("Shell · Light") {
-    ShellView(services: .makePreviewServices())
+    ShellView(model: ShellModel(services: .makePreviewServices()))
         .preferredColorScheme(.light)
 }
 #endif

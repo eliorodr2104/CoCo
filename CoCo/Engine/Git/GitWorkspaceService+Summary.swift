@@ -4,6 +4,7 @@ nonisolated extension GitWorkspaceService {
 
     /// What the chat's header says of the repository `directoryURL` is in. Lines are counted against the last
     /// commit, staged or not.
+    @concurrent
     func summary(at directoryURL: URL) async throws(GitError) -> GitSummary {
         try validateDirectory(directoryURL)
 
@@ -32,6 +33,7 @@ nonisolated extension GitWorkspaceService {
     }
 
     /// The branch others are compared with, when the repository has one of the usual names.
+    @concurrent
     func mainBranch(in workspace: GitWorkspace) async -> String? {
         let names = ["main", "master", "trunk"]
         let known = try? await output(

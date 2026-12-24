@@ -137,6 +137,50 @@ nonisolated struct CLIClientTests {
         #expect(seen == [.contextUpdated(sessionID: session, tokens: 1_005, window: nil), .contextCompacted(sessionID: session)])
     }
 
+    @Test("Claude is told the kind of each remote MCP server, and one it leaves out is shown once")
+    func givesClaudeItsServers() async throws {
+        let written = Mutex<[JSONValue]>([])
+        let client  = ClaudeCLIClient(
+            profile: ACPAgentProfile(provider: .claudeCode, bridge: .claudeCLI, executable: "/bin/sh"),
+            launch : { command throws(ACPError) in
+                // The file is gone after the turn.
+                if let flag = command.arguments.firstIndex(of: "--mcp-config"),
+                   let data = FileManager.default.contents(atPath: command.arguments[flag + 1]),
+                   let json = try? JSONDecoder().decode(JSONValue.self, from: data) {
+                    written.withLock { $0.append(json) }
+                }
+                let tool = ScriptedCLITool()
+                tool.emit(#"{"type":"system","subtype":"init","mcp_server_errors":[{"name":"web","type":"invalid_config","message":"Bad header"}]}"#)
+                Task { await tool.exit() }
+                return tool
+            }
+        )
+        try await client.connect()
+        let url     = try #require(URL(string: "https://example.com/mcp"))
+        let session = try await client.newSession(cwd: "/", mcpServers: [
+            MCPServerConfig(name: "web", transport: .http(url: url, headers: ["A": "1"])),
+            MCPServerConfig(name: "events", transport: .sse(url: url, headers: [:])),
+            MCPServerConfig(name: "local", transport: .stdio(command: "mcp", args: [], env: [:])),
+        ])
+        for _ in 0..<2 { _ = try await client.prompt(sessionID: session, blocks: [.text("hi")]) }
+        await client.disconnect()
+
+        let servers = try #require(written.withLock { $0.first }?["mcpServers"])
+        #expect(servers["web"]?["type"] == .string("http"))
+        #expect(servers["web"]?["url"] == .string(url.absoluteString))
+        #expect(servers["web"]?["headers"]?["A"] == .string("1"))
+        #expect(servers["events"]?["type"] == .string("sse"))
+        #expect(servers["local"]?["command"] == .string("mcp"))
+
+        var skipped: [ACPToolCallUpdate] = []
+        for await update in await client.updates {
+            if case .toolCallUpdate(_, let call) = update { skipped.append(call) }
+        }
+        #expect(skipped.count == 1)
+        #expect(skipped.first?.status == .failed && skipped.first?.output == "Bad header")
+        #expect(skipped.first?.title?.contains("web") == true)
+    }
+
     @Test("Cancel ends a running tool and returns only once it is gone", arguments: bridges)
     func cancelWaitsForTheTool(provider: ModelProvider) async throws {
         let launches = Launches()

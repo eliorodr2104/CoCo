@@ -41,6 +41,12 @@ struct PermissionRulesView: View {
                 Text(rule.matchTitle)
                     .font(.system(.callout, design: .monospaced))
                     .lineLimit(1)
+                Text(targetText(of: rule))
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                    .help(targetText(of: rule))
                 Text("\(rule.provider.title) · \(rule.projectPath)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -60,6 +66,12 @@ struct PermissionRulesView: View {
             }
             .controlSize(.small)
         }
+    }
+
+    private func targetText(of rule: ACPPermissionRule) -> String {
+        guard rule.targets.isEmpty else { return rule.targets.joined(separator: ", ") }
+
+        return rule.decision == .allow ? "Saved without a target: CoCo asks again" : "Any target"
     }
 
     private func reload() async {

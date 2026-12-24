@@ -278,7 +278,7 @@ struct ConversationComposer: View {
 
     private var composerBar: ComposerBar {
         ComposerBar(
-            draft      : $viewModel.draft,
+            draft      : $viewModel.typedDraft,
             recipient  : viewModel.recipient,
             canAnswer  : viewModel.canAnswer,
             isAnswering: viewModel.isAnswering,

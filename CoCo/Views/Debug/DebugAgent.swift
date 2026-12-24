@@ -32,6 +32,7 @@ actor DebugAgent: ACPClientProtocol {
 
     func prompt(sessionID: String, blocks: [ACPContentBlock]) async throws(ACPError) -> String {
         stopped.remove(sessionID)
+        defer { continuation.yield(.turnCompleted(sessionID: sessionID, stopReason: "end_turn")) }
         var steps: [(after: Double, update: ACPSessionUpdate)] = [
             (0.9, .agentThoughtChunk(sessionID: sessionID, text: "The store drops expired tokens as they are read.")),
             (0.8, .agentMessageChunk(sessionID: sessionID, text: "I will check the store and run its tests.")),
@@ -65,6 +66,6 @@ actor DebugAgent: ACPClientProtocol {
         stopped.insert(sessionID)
     }
 
-    func respondToPermission(requestID: Int, optionID: String?) {}
+    func respondToPermission(requestID: ACPRequestID, optionID: String?) {}
 }
 #endif

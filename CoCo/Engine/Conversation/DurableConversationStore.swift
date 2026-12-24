@@ -8,20 +8,12 @@ actor DurableConversationStore {
 
     nonisolated let storageURL: URL?
 
-    private let encoder: JSONEncoder
-    private let decoder: JSONDecoder
-
-    private var cachedSnapshot    : PersistedConversationSnapshot = .empty
-    private var malformedBackupURL: URL?
+    private var file          : PreservedJSONFile
+    private var cachedSnapshot: PersistedConversationSnapshot = .empty
 
     init(storageURL: URL? = CoCoAppSupport.fileURL(named: "conversations.json")) {
         self.storageURL = storageURL
-
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        self.encoder = encoder
-
-        self.decoder = JSONDecoder()
+        self.file       = PreservedJSONFile(url: storageURL)
     }
 
     /// Returns `true` when a backing store file currently exists on disk.
@@ -32,49 +24,46 @@ actor DurableConversationStore {
 
     /// Returns the backup location of the most recently recovered malformed file, if any.
     func lastMalformedBackupURL() -> URL? {
-        malformedBackupURL
+        file.backupURL
+    }
+
+    /// Why nothing can be saved for now: the file on disk is unreadable, and could not be moved aside.
+    func blockedReason() -> String? {
+        guard let storageURL, file.isBlocked else { return nil }
+
+        return PreservedJSONFileError.unreadable(storageURL).localizedDescription
+    }
+
+    /// Whether an unreadable history is still beside this one, for the person to recover.
+    func hasUnreadableCopy() -> Bool {
+        file.hasUnreadableCopy
     }
 
     /// Loads the persisted snapshot from disk.
     ///
     /// If the file is malformed or uses an unsupported future schema version, the original bytes
     /// are preserved to a sibling `.corrupt-<timestamp>.json` backup file and this returns
-    /// `(.empty, true)` so callers can recover without losing the unreadable data.
+    /// `(.empty, true)` so callers can recover without losing the unreadable data. When that backup
+    /// cannot be made it returns `(.empty, false)`, and nothing is saved over the file: see `blockedReason()`.
     @discardableResult
     func load() -> (snapshot: PersistedConversationSnapshot, didRecoverFromMalformed: Bool) {
-        guard let storageURL else {
+        guard storageURL != nil else {
             return (cachedSnapshot, false)
         }
-        guard FileManager.default.fileExists(atPath: storageURL.path) else {
-            malformedBackupURL = nil
+        guard hasPersistedFile() else {
+            file = PreservedJSONFile(url: storageURL)
             return (.empty, false)
         }
 
-        do {
-            let data = try Data(contentsOf: storageURL)
-            let snapshot = try decoder.decode(PersistedConversationSnapshot.self, from: data)
-            guard snapshot.schemaVersion <= PersistedConversationSnapshot.currentSchemaVersion else {
-                malformedBackupURL = try? preserveCorruptFile(at: storageURL)
-                cachedSnapshot = .empty
-                return (.empty, true)
-            }
-            malformedBackupURL = nil
-            cachedSnapshot = snapshot
-            return (snapshot, false)
-        } catch {
-            malformedBackupURL = try? preserveCorruptFile(at: storageURL)
-            cachedSnapshot = .empty
-            return (.empty, true)
-        }
+        cachedSnapshot = file.read(PersistedConversationSnapshot.self) {
+            $0.schemaVersion <= PersistedConversationSnapshot.currentSchemaVersion
+        } ?? .empty
+        return (cachedSnapshot, file.backupURL != nil)
     }
 
     /// Atomically writes `snapshot` to disk and updates the in-memory cache only after commit.
-    func save(_ snapshot: PersistedConversationSnapshot) throws {
-        if let storageURL {
-            try CoCoAppSupport.ensureParentDirectory(for: storageURL)
-            let data = try encoder.encode(snapshot)
-            try data.write(to: storageURL, options: .atomic)
-        }
+    func save(_ snapshot: PersistedConversationSnapshot) throws(PreservedJSONFileError) {
+        try file.write(snapshot)
         cachedSnapshot = snapshot
     }
 
@@ -164,32 +153,11 @@ actor DurableConversationStore {
     /// Removes the backing JSON file from disk and clears the cached snapshot.
     func deleteStoreFile() throws {
         cachedSnapshot = .empty
-        malformedBackupURL = nil
+        file = PreservedJSONFile(url: storageURL)
         guard let storageURL,
               FileManager.default.fileExists(atPath: storageURL.path) else {
             return
         }
         try FileManager.default.removeItem(at: storageURL)
-    }
-
-    private func preserveCorruptFile(at fileURL: URL) throws -> URL {
-        let formatter = DateFormatter()
-        formatter.locale     = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone   = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "yyyyMMdd-HHmmss-SSS"
-        let stamp = formatter.string(from: Date())
-
-        let directory = fileURL.deletingLastPathComponent()
-        let baseName  = fileURL.deletingPathExtension().lastPathComponent
-        let ext       = fileURL.pathExtension.isEmpty ? "json" : fileURL.pathExtension
-
-        var backupURL = directory.appendingPathComponent("\(baseName).corrupt-\(stamp).\(ext)")
-        if FileManager.default.fileExists(atPath: backupURL.path) {
-            backupURL = directory.appendingPathComponent(
-                "\(baseName).corrupt-\(stamp)-\(UUID().uuidString.prefix(8)).\(ext)"
-            )
-        }
-        try FileManager.default.moveItem(at: fileURL, to: backupURL)
-        return backupURL
     }
 }

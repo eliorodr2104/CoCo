@@ -9,6 +9,11 @@ final class GitChangesViewModel {
 
     /// The most that is read of a file Git does not know, which has no patch to show.
     nonisolated private static let newFileLimit = 512 * 1024
+    /// The most that is read, and kept as lines, of all of them together.
+    nonisolated private static let newFilesByteLimit = 16 * 1024 * 1024
+    nonisolated private static let newFilesLineLimit = 100_000
+    /// How far a file is looked into for what no text has, as Git does.
+    nonisolated private static let binaryPeek = 8_000
 
     private struct Loaded: Sendable {
 
@@ -21,6 +26,14 @@ final class GitChangesViewModel {
         /// What tells one state of each hunk of those lines from another.
         let prints : [String: [Int]]
         let longest: Int
+        /// Why a new file has no lines, by its path.
+        let notes  : [String: String]
+    }
+
+    private enum NewFile {
+
+        case lines(GitFilePatch, bytes: Int)
+        case none(because: String)
     }
 
     /// Some lines as they were when they were reviewed. Changed since, they are to be looked at again.
@@ -128,7 +141,7 @@ final class GitChangesViewModel {
         guard let selected, let changeSet, patch(of: selected) == nil else { return nil }
 
         if selected.isBinary { return "Not a text file, so there are no lines to show." }
-        if selected.status == .untracked { return "A new file, too large or not text." }
+        if let note = loaded[comparison]?.notes[selected.path] { return note }
         if changeSet.isTruncated { return "Too much changed to show this file here." }
         return selected.status == .renamed ? "Renamed, with no line changed." : "No line changed."
     }
@@ -384,9 +397,26 @@ final class GitChangesViewModel {
     @concurrent
     private nonisolated static func read(_ set: GitChangeSet, in root: URL) async -> Loaded {
         var patches = GitFilePatch.files(in: set.patch)
-        // ponytail: the first new files only, each read whole; one at a time as it is shown if that is ever slow.
-        for change in set.changes.filter({ $0.status == .untracked }).prefix(200) {
-            patches[change.path] = newFile(at: root.appending(path: change.path))
+        var notes  : [String: String] = [:]
+        var bytes  = newFilesByteLimit
+        var lines  = newFilesLineLimit
+        // ponytail: the first new files only, as far as the limits go; one at a time as it is shown if that is ever missed.
+        for (index, change) in set.changes.filter({ $0.status == .untracked }).enumerated() {
+            // Nobody waits for it any more.
+            guard !Task.isCancelled else { break }
+            guard index < 200, bytes >= newFileLimit, lines >= DiffDocument.maximumLines else {
+                notes[change.path] = "There are too many new files to show this one here."
+                continue
+            }
+
+            switch newFile(at: root.appending(path: change.path)) {
+            case .lines(let patch, let size):
+                patches[change.path] = patch
+                bytes -= size
+                lines -= patch.lines.count
+            case .none(let reason):
+                notes[change.path] = reason
+            }
         }
         let groups = GitChangeGroup.groups(of: set.changes)
         return Loaded(
@@ -395,16 +425,33 @@ final class GitChangesViewModel {
             files  : groups.flatMap(\.files),
             patches: patches,
             prints : patches.mapValues(\.fingerprints),
-            longest: patches.values.map(\.lines.count).max() ?? 0
+            longest: patches.values.map(\.lines.count).max() ?? 0,
+            notes  : notes
         )
     }
 
-    private nonisolated static func newFile(at url: URL) -> GitFilePatch? {
-        let facts = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-        guard facts?.isRegularFile == true, let size = facts?.fileSize, size > 0, size <= newFileLimit,
-              let data = try? Data(contentsOf: url), !data.contains(0), let text = String(data: data, encoding: .utf8)
-        else { return nil }
+    /// No more of the file is read than its limit, whatever it became since its size was asked for, and no more of its
+    /// lines made than are shown.
+    private nonisolated static func newFile(at url: URL) -> NewFile {
+        let notText = NewFile.none(because: "Not a text file, so there are no lines to show.")
+        guard (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { return notText }
+        guard let file = try? FileHandle(forReadingFrom: url) else { return .none(because: "This new file could not be read.") }
 
-        return GitFilePatch(newFile: text)
+        defer { try? file.close() }
+        do {
+            guard var data = try file.read(upToCount: binaryPeek), !data.isEmpty else { return .none(because: "A new file with nothing in it.") }
+            guard !data.contains(0) else { return notText }
+
+            data.append(try file.read(upToCount: newFileLimit + 1 - data.count) ?? Data())
+            guard data.count <= newFileLimit else {
+                let limit = ByteCountFormatter.string(fromByteCount: Int64(newFileLimit), countStyle: .memory)
+                return .none(because: "A new file of more than \(limit), too large to show here.")
+            }
+            guard !data.contains(0), let text = String(data: data, encoding: .utf8) else { return notText }
+
+            return .lines(GitFilePatch(newFile: text, limit: DiffDocument.maximumLines), bytes: data.count)
+        } catch {
+            return .none(because: "This new file could not be read.")
+        }
     }
 }

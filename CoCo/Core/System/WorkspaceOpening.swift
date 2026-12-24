@@ -28,23 +28,37 @@ extension WorkspaceOpening {
 
 /// Default live implementation backed by `NSWorkspace.shared`.
 final class SystemWorkspaceOpening: WorkspaceOpening {
-    init() {}
 
+    private let workspace: NSWorkspace
+
+    init(workspace: NSWorkspace = .shared) {
+        self.workspace = workspace
+    }
+
+    /// A file that opening could run is only shown in the Finder, whoever asks: an agent may have written it.
     @discardableResult
     func open(_ url: URL) -> Bool {
-        NSWorkspace.shared.open(url)
+        guard !runs(url) else {
+            workspace.activateFileViewerSelecting([url])
+            return false
+        }
+        return workspace.open(url)
     }
 
     /// Only the app that opens the file anyway is asked for the line, so a link never brings up another one.
     @discardableResult
     func open(_ url: URL, line: Int?) -> Bool {
-        guard let line,
-              let app  = NSWorkspace.shared.urlForApplication(toOpen: url),
+        guard let line, !runs(url),
+              let app  = workspace.urlForApplication(toOpen: url),
               let jump = EditorLineJump(file: url, line: line, app: app, bundleID: Bundle(url: app)?.bundleIdentifier),
-              jump.run(orElse: { NSWorkspace.shared.open(url) })
+              jump.run(orElse: { self.open(url) })
         else { return open(url) }
 
         return true
+    }
+
+    private func runs(_ url: URL) -> Bool {
+        url.isFileURL && FileReference.runs(url)
     }
 
     func icon(forFile path: String) -> NSImage {

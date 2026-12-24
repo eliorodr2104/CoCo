@@ -9,6 +9,7 @@ final class HunkToggle: NSButton {
     private var isReviewed = false
     private var showsWord  = true
     private var accent     = NSColor.controlAccentColor
+    private var place      = ""
     private var isHovered  = false { didSet { if isHovered != oldValue { restyle() } } }
     private var hoverArea: NSTrackingArea?
 
@@ -25,8 +26,12 @@ final class HunkToggle: NSButton {
         nil
     }
 
-    /// `place` is where its lines are, for those who do not see them.
+    /// `place` is where its lines are, for those who do not see them. Asked for the same again, as at every step of
+    /// a scroll, it stays as it is.
     func show(isReviewed: Bool, showsWord: Bool, accent: NSColor, place: String) {
+        guard isReviewed != self.isReviewed || showsWord != self.showsWord || accent != self.accent || place != self.place else { return }
+
+        self.place      = place
         self.isReviewed = isReviewed
         self.showsWord  = showsWord
         self.accent     = accent

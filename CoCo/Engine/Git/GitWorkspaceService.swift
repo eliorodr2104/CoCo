@@ -9,6 +9,7 @@ import Foundation
 /// - Disables interactive prompts, pagers, optional locks, external diffs, textconv, fsmonitor, and hooks.
 /// - Enforces strict timeouts (`5s` inspect/metadata, `15s` diff) and bounded output buffers
 ///   (`4 MiB` patch, `64 KiB` stderr) with cooperative task cancellation.
+/// - Every way in is `@concurrent`: what Git says is parsed off the caller's actor, which is the main one.
 /// - Rejects option-like revisions and validates references with `--end-of-options`.
 nonisolated final class GitWorkspaceService: GitWorkspaceServing, Sendable {
 
@@ -67,6 +68,7 @@ nonisolated final class GitWorkspaceService: GitWorkspaceServing, Sendable {
 
     // MARK: - GitWorkspaceServing
 
+    @concurrent
     func inspect(at directoryURL: URL) async throws(GitError) -> GitWorkspace {
         try validateDirectory(directoryURL)
 
@@ -123,6 +125,7 @@ nonisolated final class GitWorkspaceService: GitWorkspaceServing, Sendable {
         )
     }
 
+    @concurrent
     func changes(in workspace: GitWorkspace, comparison: GitComparison) async throws(GitError) -> GitChangeSet {
         try validateDirectory(workspace.rootURL)
 
@@ -143,6 +146,7 @@ nonisolated final class GitWorkspaceService: GitWorkspaceServing, Sendable {
         )
     }
 
+    @concurrent
     func worktrees(in workspace: GitWorkspace) async throws(GitError) -> [GitWorktree] {
         try validateDirectory(workspace.rootURL)
 

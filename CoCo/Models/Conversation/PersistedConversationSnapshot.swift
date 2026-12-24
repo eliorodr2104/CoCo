@@ -292,6 +292,8 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
     var draftProjectID  : UUID?
     /// The chat being written when it has no thread yet: nothing else tells whose draft that is.
     var newThreadID     : UUID?
+    /// The project that chat is meant for, which is not `draftProjectID` while another chat is on screen.
+    var newThreadProjectID: UUID?
     var drafts          : [String: ThreadDraft]
 
     init(
@@ -304,6 +306,7 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
         selectedThreadID: UUID? = nil,
         draftProjectID  : UUID? = nil,
         newThreadID     : UUID? = nil,
+        newThreadProjectID: UUID? = nil,
         drafts          : [UUID: ThreadDraft] = [:]
     ) {
         self.schemaVersion    = schemaVersion
@@ -315,6 +318,7 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
         self.selectedThreadID = selectedThreadID
         self.draftProjectID   = draftProjectID
         self.newThreadID      = newThreadID
+        self.newThreadProjectID = newThreadProjectID
         self.drafts           = Dictionary(
             uniqueKeysWithValues: drafts.map { ($0.key.uuidString, $0.value) }
         )
@@ -331,6 +335,7 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
         self.selectedThreadID = try container.decodeIfPresent(UUID.self, forKey: .selectedThreadID)
         self.draftProjectID   = try container.decodeIfPresent(UUID.self, forKey: .draftProjectID)
         self.newThreadID      = try container.decodeIfPresent(UUID.self, forKey: .newThreadID)
+        self.newThreadProjectID = try container.decodeIfPresent(UUID.self, forKey: .newThreadProjectID)
         self.drafts           = try container.decodeIfPresent([String: ThreadDraft].self, forKey: .drafts) ?? [:]
     }
 
@@ -416,7 +421,7 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
     /// Explicitly marks work that was still in flight during a previous app session as interrupted
     /// without automatically reissuing any prompts.
     mutating func markInterruptedWork() {
-        for index in threads.indices where threads[index].status == .working {
+        for index in threads.indices where [.working, .waiting].contains(threads[index].status) {
             threads[index].status = .error
         }
         for index in messages.indices {
@@ -426,6 +431,33 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
             case .savedLocally, .completed, .interrupted:
                 break
             }
+        }
+        closeOpenTurns()
+    }
+
+    /// Ends the turns that began and never ended, which would be shown as still thinking.
+    private mutating func closeOpenTurns() {
+        for (conversationID, timeline) in Dictionary(grouping: events, by: \.conversationID) {
+            let turns = timeline.filter {
+                [.executionStarted, .executionCompleted, .executionStopped, .executionFailed].contains($0.type)
+            }
+            guard let open = turns.max(by: { ($0.timestamp, $0.localOrder) < ($1.timestamp, $1.localOrder) }),
+                  open.type == .executionStarted else { continue }
+
+            let dates = timeline.map(\.timestamp)
+                + messages.lazy.filter { $0.conversationID == conversationID }.map(\.createdAt)
+            events.append(
+                EventRecord(
+                    id            : UUID(),
+                    conversationID: conversationID,
+                    authorID      : open.authorID,
+                    // After everything the turn left, whatever breaks a tie.
+                    timestamp     : (dates.max() ?? open.timestamp).addingTimeInterval(0.001),
+                    localOrder    : (timeline.map(\.localOrder).max() ?? 0) + 1,
+                    type          : .executionStopped,
+                    summary       : "Interrupted"
+                )
+            )
         }
     }
 

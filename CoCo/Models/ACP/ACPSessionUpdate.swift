@@ -14,6 +14,7 @@ nonisolated enum ACPSessionUpdate: Sendable, Hashable {
     /// How full the session's context is, and its size when the agent says that too.
     case contextUpdated(sessionID: String, tokens: Int, window: Int?)
     case contextCompacted(sessionID: String)
+    /// The last word on a turn, however it ended: nothing more of it comes.
     case turnCompleted(sessionID: String, stopReason: String)
     case connectionStateChanged(provider: ModelProvider, state: ACPConnectionState)
 }

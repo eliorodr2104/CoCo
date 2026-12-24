@@ -4,6 +4,8 @@ import SwiftUI
 /// Actions emitted by an `AgentInteractionBubbleView` inside the transcript.
 nonisolated enum AgentInteractionAction: Sendable, Equatable {
     case choosePermission(interactionID: UUID, optionID: String?)
+    /// Answers this once and saves a rule of CoCo's own for the next time.
+    case rememberPermission(interactionID: UUID, decision: ACPPermissionRule.Decision)
     case submitQuestion(interactionID: UUID, optionIDs: [String], otherText: String?)
     case cancel(interactionID: UUID)
     case toggleCollapse(interactionID: UUID)
@@ -163,6 +165,10 @@ struct AgentInteractionBubbleView: View {
 
             Spacer(minLength: 0)
 
+            if interaction.isPending, interaction.canRemember, case .permission(_, _, _, _, let options) = interaction.kind {
+                rememberMenu(options: options)
+            }
+
             if interaction.isResolved {
                 Button("Fold", systemImage: "chevron.up") {
                     onAction(.toggleCollapse(interactionID: interaction.id))
@@ -179,6 +185,29 @@ struct AgentInteractionBubbleView: View {
         }
         // The button that folds it comes with the answer, and the card keeps its height.
         .frame(height: 20)
+    }
+
+    /// CoCo's own rule, apart from what the agent offers to remember by itself.
+    private func rememberMenu(options: [ACPPermissionOption]) -> some View {
+        Menu("Remember for this project…") {
+            if options.narrowest(for: .allow) != nil {
+                Button("Always Allow This Action") {
+                    onAction(.rememberPermission(interactionID: interaction.id, decision: .allow))
+                }
+            }
+            if options.narrowest(for: .deny) != nil {
+                Button("Always Deny This Action") {
+                    onAction(.rememberPermission(interactionID: interaction.id, decision: .deny))
+                }
+            }
+        }
+        // As a plain button it keeps the font and the colour, which a borderless menu does not.
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .font(.system(size: 11))
+        .foregroundStyle(quiet)
+        .fixedSize()
+        .help("Answers now and saves a rule for this same action on the same target. You can revoke it in Settings.")
     }
 
     /// How much of its colour the card keeps on its edge once answered.
@@ -282,8 +311,8 @@ struct AgentInteractionBubbleView: View {
             .tint(.primary)
 
             // What refuses first and what allows last, with the least of it filled, where a dialog has its
-            // main button.
-            let main = options.first(where: \.allows)
+            // main button. What allows for good is never filled, wherever the agent puts it.
+            let main = interaction.primaryOption
             ForEach(options.filter { !$0.allows } + options.filter { $0.allows && $0 != main } + [main].compactMap(\.self)) { option in
                 if option == main {
                     Button {

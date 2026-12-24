@@ -27,6 +27,8 @@ actor ACPClient: ACPClientProtocol {
     private var advertisedOptionsBySession: [String: ACPSessionOptions] = [:]
     private var knownRemoteSessionIDs     : Set<String> = []
     private var usageBySession            : [String: TurnUsage] = [:]
+    /// The tool calls under way, by session and ID: a permission request may name one and say nothing else.
+    private var callsBySession            : [String: [String: ACPToolCallUpdate]] = [:]
 
     init(
         provider         : ModelProvider,
@@ -163,6 +165,7 @@ actor ACPClient: ACPClientProtocol {
         advertisedOptionsBySession.removeAll()
         knownRemoteSessionIDs.removeAll()
         usageBySession.removeAll()
+        callsBySession.removeAll()
         await transport.stop()
         setState(.disconnected)
         updatesYield.finish()
@@ -300,6 +303,20 @@ actor ACPClient: ACPClientProtocol {
         sessionID: String,
         blocks   : [ACPContentBlock]
     ) async throws(ACPError) -> String {
+        do throws(ACPError) {
+            let stopReason = try await answer(sessionID: sessionID, blocks: blocks)
+            updatesYield.yield(.turnCompleted(sessionID: sessionID, stopReason: stopReason))
+            return stopReason
+        } catch {
+            updatesYield.yield(.turnCompleted(sessionID: sessionID, stopReason: "error"))
+            throw error
+        }
+    }
+
+    private func answer(
+        sessionID: String,
+        blocks   : [ACPContentBlock]
+    ) async throws(ACPError) -> String {
         guard state.isReady else {
             throw .processNotRunning
         }
@@ -309,18 +326,12 @@ actor ACPClient: ACPClientProtocol {
         ])
         // What the agent said in an earlier turn is not this turn's.
         usageBySession[sessionID] = nil
+        callsBySession[sessionID] = nil
         let result = try await sendRequest(
             method: "session/prompt",
             params: params
         )
-        let stopReason = result["stopReason"]?.stringValue ?? "end_turn"
-        updatesYield.yield(
-            .turnCompleted(
-                sessionID : sessionID,
-                stopReason: stopReason
-            )
-        )
-        return stopReason
+        return result["stopReason"]?.stringValue ?? "end_turn"
     }
 
     func cancel(sessionID: String) async throws(ACPError) {
@@ -334,7 +345,7 @@ actor ACPClient: ACPClientProtocol {
     }
 
     func respondToPermission(
-        requestID: Int,
+        requestID: ACPRequestID,
         optionID : String?
     ) async throws(ACPError) {
         let outcome: JSONValue = if let optionID {
@@ -349,7 +360,7 @@ actor ACPClient: ACPClientProtocol {
         }
         let response: JSONValue = .object([
             "jsonrpc": .string("2.0"),
-            "id"     : .number(Double(requestID)),
+            "id"     : requestID.jsonValue,
             "result" : .object([
                 "outcome": outcome,
             ]),
@@ -478,9 +489,16 @@ actor ACPClient: ACPClientProtocol {
     private func handleIncomingLine(
         _ data    : Data,
         generation: Int
-    ) {
+    ) async {
         guard generation == transportGeneration else { return }
         guard let message = try? decoder.decode(JSONValue.self, from: data) else {
+            await recordDiagnostic(
+                phase    : .transport,
+                direction: .incoming,
+                kind     : "unreadable line (\(data.count) bytes)",
+                outcome  : "skipped",
+                withheld : true
+            )
             return
         }
 
@@ -501,7 +519,7 @@ actor ACPClient: ACPClientProtocol {
         let params = message["params"] ?? .null
 
         // Agent-initiated request (has `id` + `method`)
-        if let requestID = message["id"]?.intValue {
+        if let requestID = ACPRequestID(message["id"]) {
             handleAgentRequest(
                 id    : requestID,
                 method: method,
@@ -547,6 +565,7 @@ actor ACPClient: ACPClientProtocol {
 
         case "tool_call":
             if let toolCall = ACPToolCallUpdate(json: update) {
+                note(toolCall, in: sessionID)
                 updatesYield.yield(
                     .toolCall(
                         sessionID: sessionID,
@@ -557,6 +576,7 @@ actor ACPClient: ACPClientProtocol {
 
         case "tool_call_update":
             if let toolCall = ACPToolCallUpdate(json: update) {
+                note(toolCall, in: sessionID)
                 updatesYield.yield(
                     .toolCallUpdate(
                         sessionID: sessionID,
@@ -601,14 +621,24 @@ actor ACPClient: ACPClientProtocol {
         }
     }
 
+    /// Keeps the newest state of a call until it ends, and returns it. Done here, where messages are read in the
+    /// order they came, so a request always finds the call announced before it.
+    @discardableResult
+    private func note(_ update: ACPToolCallUpdate, in sessionID: String) -> ACPToolCallUpdate {
+        let call    = update.merged(into: callsBySession[sessionID]?[update.toolCallID])
+        let isEnded = call.status == .completed || call.status == .failed
+        callsBySession[sessionID, default: [:]][call.toolCallID] = isEnded ? nil : call
+        return call
+    }
+
     private func handleAgentRequest(
-        id    : Int,
+        id    : ACPRequestID,
         method: String,
         params: JSONValue
     ) {
         if method == "session/request_permission" {
             let sessionID = params["sessionId"]?.stringValue ?? ""
-            let toolCall  = params["toolCall"].flatMap(ACPToolCallUpdate.init(json:))
+            let toolCall  = params["toolCall"].flatMap(ACPToolCallUpdate.init(json:)).map { note($0, in: sessionID) }
             let options   = params["options"]?.arrayValue?.compactMap(ACPPermissionOption.init(json:)) ?? []
             let request   = ACPPermissionRequest(
                 requestID: id,
@@ -634,7 +664,7 @@ actor ACPClient: ACPClientProtocol {
         // Unsupported agent-initiated method returns JSON-RPC Method Not Found.
         let errorResponse: JSONValue = .object([
             "jsonrpc": .string("2.0"),
-            "id"     : .number(Double(id)),
+            "id"     : id.jsonValue,
             "error"  : .object([
                 "code"   : .number(-32601),
                 "message": .string("Method not implemented by CoCo: \(method)"),
@@ -653,6 +683,7 @@ actor ACPClient: ACPClientProtocol {
         advertisedOptionsBySession.removeAll()
         knownRemoteSessionIDs.removeAll()
         usageBySession.removeAll()
+        callsBySession.removeAll()
         if case .failed = state {
             // Preserve explicit failure state across EOF teardown.
         } else if state != .disconnected {

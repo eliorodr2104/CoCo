@@ -11,6 +11,8 @@ final class SidebarViewModel {
     var expandedProjectIDs: Set<UUID>
     var searchQuery       : String = ""
     var draftProjectID    : UUID?
+    /// The project of the new chat that waits to be sent, while another chat is on screen.
+    private(set) var newChatProjectID: UUID?
     var searchFocusRequest: Int = 0
     /// Answers that arrived in each chat while another was on screen. For the light on their rows alone, so
     /// it is never saved.
@@ -70,6 +72,15 @@ final class SidebarViewModel {
         return nil
     }
 
+    func project(holding threadID: UUID) -> SidebarProject? {
+        projects.first { $0.threads.contains { $0.id == threadID } }
+    }
+
+    /// The project a chat works in: its own, or the one picked for a chat that is not filed yet.
+    func project(ofChat id: UUID) -> SidebarProject? {
+        project(holding: id) ?? draftProject
+    }
+
     var windowTitle: String {
         if let context = selectedContext {
             return "\(context.project.name) / \(context.thread.title)"
@@ -94,6 +105,9 @@ final class SidebarViewModel {
     }
 
     func selectThread(_ threadID: UUID) {
+        if selectedThreadID == nil {
+            newChatProjectID = draftProjectID
+        }
         selectedThreadID = threadID
         if let owner = projects.first(where: { $0.threads.contains(where: { $0.id == threadID }) }) {
             draftProjectID = owner.id
@@ -101,8 +115,12 @@ final class SidebarViewModel {
         onStateChanged?()
     }
 
-    /// Starts drafting a fresh thread whose target project can be picked in the composer.
-    func beginNewThread() {
+    /// Starts drafting a fresh thread whose target project can be picked in the composer, or goes back to the one
+    /// being written, and to its project.
+    func beginNewThread(resuming: Bool = false) {
+        if resuming, selectedThreadID != nil, projects.contains(where: { $0.id == newChatProjectID }) {
+            draftProjectID = newChatProjectID
+        }
         selectedThreadID = nil
         if draftProjectID == nil {
             draftProjectID = projects.first?.id
@@ -162,7 +180,8 @@ final class SidebarViewModel {
         onStateChanged?()
     }
 
-    /// Inserts a newly started thread at the top of the selected project and marks it selected.
+    /// Inserts a newly started thread at the top of the selected project and marks it selected. One that is there
+    /// already is only selected.
     @discardableResult
     func createThread(
         id       : UUID = UUID(),
@@ -171,6 +190,11 @@ final class SidebarViewModel {
         status   : SidebarThreadStatus = .working,
         now      : Date = Date()
     ) -> SidebarThread {
+        if let known = projects.lazy.flatMap(\.threads).first(where: { $0.id == id }) {
+            selectThread(id)
+            return known
+        }
+
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let displayTitle = if trimmed.isEmpty {
             "New chat"
@@ -198,6 +222,10 @@ final class SidebarViewModel {
                 projects[index].threads.insert(thread, at: 0)
                 draftProjectID = fallback.id
             }
+        }
+        // The new chat that was on screen is this one now.
+        if selectedThreadID == nil {
+            newChatProjectID = nil
         }
         selectedThreadID = thread.id
         onStateChanged?()
@@ -276,6 +304,7 @@ final class SidebarViewModel {
         let restored       = snapshot.restoreSidebarProjects()
         projects           = restored.projects
         expandedProjectIDs = restored.expandedProjectIDs
+        newChatProjectID   = snapshot.newThreadProjectID
 
         if let selected = snapshot.selectedThreadID,
            projects.contains(where: { $0.threads.contains(where: { $0.id == selected }) }) {

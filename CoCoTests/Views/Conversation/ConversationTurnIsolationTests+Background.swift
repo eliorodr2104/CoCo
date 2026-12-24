@@ -53,6 +53,7 @@ extension ConversationTurnIsolationTests {
             permissionPolicy: ACPPermissionPolicy(storageURL: nil)
         )
         vm.workingDirectoryProvider = { _ in folder }
+        vm.takePermissionRequests()
 
         let sidebar = SidebarViewModel()
         let project = sidebar.addProject(name: "App")
@@ -180,7 +181,7 @@ extension ConversationTurnIsolationTests {
         let options = [ACPPermissionOption(optionID: "yes", name: "Allow", kind: .allowOnce)]
         func ask(_ sessionID: String, _ requestID: Int) -> Task<String?, Never> {
             let request = ACPPermissionRequest(
-                requestID: requestID,
+                requestID: .int(requestID),
                 sessionID: sessionID,
                 toolCall : nil,
                 options  : options,
@@ -233,6 +234,82 @@ extension ConversationTurnIsolationTests {
         let events = await pair.source.exportState().events
         #expect(events[pair.threadB]?.map(\.type).contains(.executionCompleted) == true)
         #expect(events[pair.threadB]?.map(\.type).contains(.executionStopped) == false)
+    }
+
+    @Test("Half an answer is marked as interrupted, whether the turn is stopped or fails", arguments: [true, false])
+    func marksHalfAnAnswer(stops: Bool) async throws {
+        let folder = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let gate   = AsyncGate()
+        let client = ScriptedFakeACPClient(
+            provider     : .codex,
+            promptHandler: { _, _ in
+                await gate.enterAndWait()
+                return .failure(.transportFailed("Gone"))
+            }
+        )
+        let source = InMemoryConversationSource()
+        let vm     = ConversationViewModel(
+            conversationID  : UUID(),
+            source          : source,
+            workspace       : NoopWorkspaceOpening(),
+            acpRegistry     : ACPProviderRegistry(
+                profiles     : [.codex: ACPAgentProfile(provider: .codex, bridge: .acp, executable: "codex")],
+                clientFactory: { _, _, _ in client }
+            ),
+            permissionPolicy: ACPPermissionPolicy(storageURL: nil)
+        )
+        vm.workingDirectoryProvider = { _ in folder }
+        vm.composer.selectModel(ModelSelection(provider: .codex, model: "gpt-5.4", effort: .medium))
+        vm.composer.draft = "Go"
+        vm.sendOrQueue()
+        await gate.waitUntilEntered()
+        await client.emit(.agentMessageChunk(sessionID: "sess-1", text: "Half an"))
+        func answer() async -> MessageSnapshot? {
+            await source.exportState().messages[vm.conversationID]?.last { !$0.isFromPerson }
+        }
+        for _ in 0..<300 where await answer() == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(await answer()?.delivery == .responding)
+
+        if stops { vm.stop() }
+        await gate.release()
+        #expect(await waitUntil { vm.runningConversationIDs.isEmpty })
+        for _ in 0..<300 where await answer()?.delivery == .responding { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(await answer()?.delivery == .interrupted)
+        #expect(await answer()?.text == "Half an")
+    }
+
+    @Test("A second model on the same bridge takes no request from the first, and cancels none as it goes")
+    func bridgeHasOneOwner() async throws {
+        let pair = try await makePair()
+        let request = ACPPermissionRequest(
+            requestID: 1,
+            sessionID: "sess-2",
+            toolCall : nil,
+            options  : [ACPPermissionOption(optionID: "yes", name: "Allow", kind: .allowOnce)],
+            provider : .codex
+        )
+        func makeOther() -> ConversationViewModel {
+            ConversationViewModel(
+                conversationID  : UUID(),
+                source          : InMemoryConversationSource(),
+                workspace       : NoopWorkspaceOpening(),
+                permissionBridge: pair.bridge,
+                permissionPolicy: ACPPermissionPolicy(storageURL: nil)
+            )
+        }
+        var other: ConversationViewModel? = makeOther()
+        let answer = Task { await pair.bridge.chooseOption(for: request) }
+        #expect(await waitUntil { pair.vm.pendingPermission != nil })
+        #expect(other?.pendingPermission == nil)
+        weak let gone = other
+        other = nil
+        #expect(gone == nil)
+        #expect(pair.bridge.isPending(request))
+
+        pair.vm.respondToPermission(optionID: "yes")
+        #expect(await answer.value == "yes")
+        await finish(pair)
     }
 
     @Test("Steered then queued messages leave from their own thread while another is on screen")

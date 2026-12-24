@@ -26,6 +26,7 @@ struct ConversationTurnIsolationTests {
         private var promptHandler  : @Sendable (String, [ACPContentBlock]) async -> Result<String, ACPError>
         private var cancelHandler  : @Sendable (String) async -> Void
         private var newSessionCount: Int = 0
+        private(set) var givenServers: [MCPServerConfig] = []
         private var cancelledIDs   : [String] = []
         private var promptCalls    : [(sessionID: String, text: String)] = []
 
@@ -68,6 +69,7 @@ struct ConversationTurnIsolationTests {
             mcpServers: [MCPServerConfig]
         ) async throws(ACPError) -> String {
             newSessionCount += 1
+            givenServers = mcpServers
             return newSessionCount == 1 ? nextSessionID : "\(nextSessionID)-\(newSessionCount)"
         }
 
@@ -87,7 +89,9 @@ struct ConversationTurnIsolationTests {
                 if case .text(let value) = block { value } else { nil }
             }.joined()
             promptCalls.append((sessionID, text))
-            return try await promptHandler(sessionID, blocks).get()
+            let result = await promptHandler(sessionID, blocks)
+            continuation.yield(.turnCompleted(sessionID: sessionID, stopReason: (try? result.get()) ?? "error"))
+            return try result.get()
         }
 
         func cancel(sessionID: String) async throws(ACPError) {
@@ -95,7 +99,7 @@ struct ConversationTurnIsolationTests {
             await cancelHandler(sessionID)
         }
 
-        func respondToPermission(requestID: Int, optionID: String?) async throws(ACPError) {}
+        func respondToPermission(requestID: ACPRequestID, optionID: String?) async throws(ACPError) {}
 
         func emit(_ update: ACPSessionUpdate) {
             continuation.yield(update)
@@ -722,9 +726,9 @@ struct ConversationTurnIsolationTests {
         #expect(finished == 0)
 
         await ending.release()
+        await work.release()
         #expect(await waitUntil { finished == 1 })
         #expect(await client.stats().prompts.map(\.text) == ["long", "next"])
-        await work.release()
     }
 }
 #endif

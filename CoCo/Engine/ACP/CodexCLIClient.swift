@@ -142,6 +142,20 @@ actor CodexCLIClient: ACPClientProtocol {
         sessionID: String,
         blocks   : [ACPContentBlock]
     ) async throws(ACPError) -> String {
+        do throws(ACPError) {
+            let stopReason = try await answer(sessionID: sessionID, blocks: blocks)
+            updatesYield.yield(.turnCompleted(sessionID: sessionID, stopReason: stopReason))
+            return stopReason
+        } catch {
+            updatesYield.yield(.turnCompleted(sessionID: sessionID, stopReason: "error"))
+            throw error
+        }
+    }
+
+    private func answer(
+        sessionID: String,
+        blocks   : [ACPContentBlock]
+    ) async throws(ACPError) -> String {
         guard let executablePath = resolvedPath,
               let config = sessions[sessionID] else {
             throw .processNotRunning
@@ -216,12 +230,6 @@ actor CodexCLIClient: ACPClientProtocol {
             throw .transportFailed(diagnostics.isEmpty ? "codex exited with status \(status)" : diagnostics)
         }
 
-        updatesYield.yield(
-            .turnCompleted(
-                sessionID : sessionID,
-                stopReason: "end_turn"
-            )
-        )
         return "end_turn"
     }
 
@@ -231,7 +239,7 @@ actor CodexCLIClient: ACPClientProtocol {
     }
 
     func respondToPermission(
-        requestID: Int,
+        requestID: ACPRequestID,
         optionID : String?
     ) async throws(ACPError) {}
 

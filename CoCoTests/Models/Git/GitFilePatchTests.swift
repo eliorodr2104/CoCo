@@ -24,4 +24,22 @@ struct GitFilePatchTests {
         #expect(files["gone file.txt"]?.lines.map(\.kind) == [.hunk, .deletion])
         #expect(GitFilePatch.files(in: "").isEmpty)
     }
+
+    @Test("A new file has as many lines as it may, a count of the others, and changes with them")
+    func newFile() {
+        func made(_ text: String) -> [Int] {
+            let patch = GitFilePatch(newFile: text, limit: 2)
+            return [patch.lines.count, patch.leftOver]
+        }
+        #expect(made("") == [0, 0])
+        #expect(made("a") == [1, 0])
+        #expect(made("a\nb") == [2, 0])
+        #expect(made("a\nb\n") == [2, 0])
+        #expect(made("a\nb\nc") == [2, 1])
+        #expect(made("a\nb\nc\n\n") == [2, 2])
+        #expect(GitFilePatch(newFile: "a\n\nb\n").lines.map(\.text) == ["a", "", "b"])
+
+        let prints = ["a\nb\nc", "a\nb\nd", "a\nb\nc"].map { GitFilePatch(newFile: $0, limit: 2).fingerprints }
+        #expect(prints[0] == prints[2] && prints[0] != prints[1])
+    }
 }

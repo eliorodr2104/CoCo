@@ -8,9 +8,7 @@ actor ACPPermissionPolicy {
 
     private var rules          : [ACPPermissionRule]
     private var allowsSafeReads: Bool
-    private let storageURL     : URL?
-    private let encoder        = JSONEncoder()
-    private let decoder        = JSONDecoder()
+    private var file           : PreservedJSONFile
 
     init(
         rules          : [ACPPermissionRule] = [],
@@ -19,8 +17,7 @@ actor ACPPermissionPolicy {
     ) {
         self.rules           = rules
         self.allowsSafeReads = allowsSafeReads
-        self.storageURL      = storageURL
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        self.file            = PreservedJSONFile(url: storageURL)
     }
 
     func setAllowsSafeReads(_ allowed: Bool) {
@@ -32,12 +29,9 @@ actor ACPPermissionPolicy {
     }
 
     func load() {
-        guard let storageURL,
-              let data = try? Data(contentsOf: storageURL),
-              let decoded = try? decoder.decode([ACPPermissionRule].self, from: data) else {
-            return
-        }
-        rules = decoded
+        guard let saved = file.read([ACPPermissionRule].self) else { return }
+
+        rules = saved
     }
 
     func allRules() -> [ACPPermissionRule] {
@@ -50,10 +44,44 @@ actor ACPPermissionPolicy {
                 && $0.projectPath == rule.projectPath
                 && $0.toolKind == rule.toolKind
                 && $0.matchTitle == rule.matchTitle
+                && $0.targets == rule.targets
                 && $0.decision == rule.decision
         }
         rules.append(rule)
         persist()
+    }
+
+    /// Saves the person's explicit decision about exactly what `request` asks. False when what it acts on cannot
+    /// be told for certain, as then no rule could tell it from another.
+    @discardableResult
+    func remember(
+        _ decision : ACPPermissionRule.Decision,
+        provider   : ModelProvider,
+        projectPath: String,
+        request    : ACPPermissionRequest
+    ) -> Bool {
+        guard canRemember(request, projectPath: projectPath), let call = request.toolCall else { return false }
+
+        recordRule(
+            ACPPermissionRule(
+                provider   : provider,
+                projectPath: projectPath,
+                toolKind   : call.kind,
+                matchTitle : Self.title(of: call),
+                targets    : Self.targets(of: call, in: projectPath),
+                decision   : decision
+            )
+        )
+        return true
+    }
+
+    func canRemember(
+        _ request  : ACPPermissionRequest,
+        projectPath: String?
+    ) -> Bool {
+        guard let projectPath, let call = request.toolCall else { return false }
+
+        return !Self.title(of: call).isEmpty && !Self.targets(of: call, in: projectPath).isEmpty
     }
 
     func revokeRule(id: UUID) {
@@ -67,15 +95,8 @@ actor ACPPermissionPolicy {
     }
 
     private func persist() {
-        guard let storageURL else { return }
-
-        do {
-            try CoCoAppSupport.ensureParentDirectory(for: storageURL)
-            let data = try encoder.encode(rules)
-            try data.write(to: storageURL, options: .atomic)
-        } catch {
-            // Keep in-memory state consistent even if disk write fails.
-        }
+        // Keep in-memory state consistent even if disk write fails.
+        try? file.write(rules)
     }
 
     /// Returns the currently offered option ID matching a saved scoped rule or safe-read default,
@@ -85,42 +106,94 @@ actor ACPPermissionPolicy {
         projectPath: String?,
         request    : ACPPermissionRequest
     ) -> String? {
-        guard let projectPath, !projectPath.isEmpty else {
+        guard let projectPath, !projectPath.isEmpty, let call = request.toolCall else {
             return nil
         }
 
-        let rawTitle = request.toolCall?.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let toolKind = request.toolCall?.kind
+        let title = Self.title(of: call)
 
-        if !rawTitle.isEmpty {
+        if !title.isEmpty {
+            let targets = Self.targets(of: call, in: projectPath)
             let matches = rules.filter {
                 $0.matches(
                     provider   : provider,
                     projectPath: projectPath,
-                    toolKind   : toolKind,
-                    title      : rawTitle
+                    toolKind   : call.kind,
+                    title      : title,
+                    targets    : targets
                 )
             }
             if !matches.isEmpty {
                 // Deny strictly wins conflicts.
-                if matches.contains(where: { $0.decision == .deny }) {
-                    return request.options.first {
-                        $0.kind == .rejectOnce || $0.kind == .rejectAlways
-                    }?.optionID
-                }
-                return request.options.first {
-                    $0.kind == .allowOnce || $0.kind == .allowAlways
-                }?.optionID
+                let isDenied = matches.contains { $0.decision == .deny }
+                return request.options.narrowest(for: isDenied ? .deny : .allow)?.optionID
             }
         }
 
-        // Only strictly read-only tool calls can bypass prompting when opted in; writes, deletes,
-        // executes, moves, fetches, and untyped tool calls always prompt.
-        if allowsSafeReads, toolKind == .read {
-            return request.options.first { $0.kind == .allowOnce }?.optionID
-                ?? request.options.first { $0.kind == .allowAlways }?.optionID
+        // Only strictly read-only tool calls can bypass prompting when opted in, and only for files that are
+        // really in the project; writes, deletes, executes, moves, fetches, and untyped tool calls always
+        // prompt, as does a "read" that runs a command or reaches an address.
+        if allowsSafeReads, call.kind == .read, call.command == nil, call.address == nil,
+           Self.areInside(call.locations, projectPath) {
+            return request.options.narrowest(for: .allow)?.optionID
         }
 
         return nil
+    }
+
+    private static func title(of call: ACPToolCallUpdate) -> String {
+        call.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
+    /// Whether there are locations and each one, with its links and `..` followed, is in the project.
+    private static func areInside(_ locations: [String], _ projectPath: String) -> Bool {
+        guard !locations.isEmpty, let root = existingPath(projectPath) else { return false }
+
+        return locations.allSatisfy { location in
+            guard let path = existingPath(absolute(location, in: root)) else { return false }
+
+            return path == root || path.hasPrefix(root + "/")
+        }
+    }
+
+    /// What tells this call from another with the same title, in one order whatever the agent's: the command and
+    /// its folder, and the files. Empty when that is not known for certain.
+    private static func targets(of call: ACPToolCallUpdate, in projectPath: String) -> [String] {
+        guard let root = existingPath(projectPath) else { return [] }
+
+        if call.command == nil {
+            // Without its command or its arguments, any other tool could be doing anything.
+            guard [.read, .edit, .delete, .move, .search].contains(call.kind), !call.locations.isEmpty else { return [] }
+        }
+        let paths = (call.locations + [call.directory].compactMap(\.self)).map { targetPath(absolute($0, in: root)) }
+        guard !paths.contains(nil) else { return [] }
+
+        let files = paths.prefix(call.locations.count).compactMap(\.self)
+        let place = paths.dropFirst(call.locations.count).compactMap(\.self).map { "in \($0)" }
+        return [call.command.map { "$ \($0)" }].compactMap(\.self) + place + Set(files).sorted()
+    }
+
+    private static func absolute(_ path: String, in root: String) -> String {
+        path.isEmpty || path.hasPrefix("/") ? path : "\(root)/\(path)"
+    }
+
+    /// Where a path really leads, as the system follows it. Nil when nothing is there.
+    private static func existingPath(_ path: String) -> String? {
+        // C would read only what comes before a NUL.
+        guard !path.isEmpty, !path.contains("\0"), let resolved = realpath(path, nil) else { return nil }
+        defer { free(resolved) }
+
+        return String(cString: resolved)
+    }
+
+    /// As `existingPath`, and for a file yet to be written, where it would be in its folder.
+    private static func targetPath(_ path: String) -> String? {
+        if let existing = existingPath(path) { return existing }
+
+        let name = (path as NSString).lastPathComponent
+        // A link to nowhere has attributes of its own.
+        guard ![".", ".."].contains(name), (try? FileManager.default.attributesOfItem(atPath: path)) == nil else { return nil }
+
+        return existingPath((path as NSString).deletingLastPathComponent).map { "\($0)/\(name)" }
     }
 }

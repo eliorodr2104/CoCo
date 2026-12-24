@@ -13,7 +13,11 @@ struct ACPPermissionPolicyTests {
 
     private static func makeRequest(
         kind: ACPToolCallUpdate.Kind?,
-        title: String?
+        title: String?,
+        locations: [String] = [],
+        command: String? = nil,
+        directory: String? = nil,
+        options: [ACPPermissionOption] = options
     ) -> ACPPermissionRequest {
         ACPPermissionRequest(
             requestID: 1,
@@ -22,20 +26,50 @@ struct ACPPermissionPolicyTests {
                 toolCallID: "tool-1",
                 title: title,
                 kind: kind,
-                status: .pending
+                status: .pending,
+                locations: locations,
+                command: command,
+                directory: directory
             ),
             options: options
         )
     }
 
+    /// `project`, with `Sources/App.swift` and `secrets.env` in it, beside `outside/private.txt`.
+    private struct Workspace {
+        let base   : URL
+        let project: String
+        let outside: String
+
+        init() throws {
+            base    = FileManager.default.temporaryDirectory
+                .appending(path: "coco-permission-workspace-\(UUID().uuidString)", directoryHint: .isDirectory)
+            project = base.appending(path: "project").path
+            outside = base.appending(path: "outside").path
+            for folder in [project + "/Sources", outside, project + "-other"] {
+                try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+            }
+            for file in [project + "/Sources/App.swift", project + "/secrets.env", outside + "/private.txt", project + "-other/a.txt"] {
+                try Data("x".utf8).write(to: URL(filePath: file))
+            }
+        }
+
+        func remove() {
+            try? FileManager.default.removeItem(at: base)
+        }
+    }
+
     @Test("Deny rule strictly wins over matching allow rule")
-    func denyWinsOverAllow() async {
-        let projectPath = "/tmp/workspace-a"
+    func denyWinsOverAllow() async throws {
+        let workspace = try Workspace()
+        defer { workspace.remove() }
+        let projectPath = workspace.project
         let allowRule = ACPPermissionRule(
             provider: .antigravity,
             projectPath: projectPath,
             toolKind: .execute,
             matchTitle: "Run swift test",
+            targets: ["$ swift test"],
             decision: .allow
         )
         let denyRule = ACPPermissionRule(
@@ -43,6 +77,7 @@ struct ACPPermissionPolicyTests {
             projectPath: projectPath,
             toolKind: .execute,
             matchTitle: "Run swift test",
+            targets: ["$ swift test"],
             decision: .deny
         )
 
@@ -50,44 +85,45 @@ struct ACPPermissionPolicyTests {
         let decision = await policy.evaluate(
             provider: .antigravity,
             projectPath: projectPath,
-            request: Self.makeRequest(kind: .execute, title: "Run swift test")
+            request: Self.makeRequest(kind: .execute, title: "Run swift test", command: "swift test")
         )
 
         #expect(decision == "reject-once")
     }
 
     @Test("Rules never cross provider or project boundaries and blank project/title always prompt")
-    func enforcesStrictScoping() async {
-        let rule = ACPPermissionRule(
+    func enforcesStrictScoping() async throws {
+        let workspace = try Workspace()
+        defer { workspace.remove() }
+        let policy = ACPPermissionPolicy()
+        await policy.remember(
+            .allow,
             provider: .antigravity,
-            projectPath: "/tmp/workspace-a",
-            toolKind: .edit,
-            matchTitle: "Edit README.md",
-            decision: .allow
+            projectPath: workspace.project,
+            request: Self.makeRequest(kind: .edit, title: "Edit README.md", locations: ["README.md"])
         )
-        let policy = ACPPermissionPolicy(rules: [rule])
 
         // Exact match allows.
         let matching = await policy.evaluate(
             provider: .antigravity,
-            projectPath: "/tmp/workspace-a",
-            request: Self.makeRequest(kind: .edit, title: "Edit README.md")
+            projectPath: workspace.project,
+            request: Self.makeRequest(kind: .edit, title: "Edit README.md", locations: ["README.md"])
         )
         #expect(matching == "allow-once")
 
         // Different provider prompts.
         let wrongProvider = await policy.evaluate(
             provider: .claudeCode,
-            projectPath: "/tmp/workspace-a",
-            request: Self.makeRequest(kind: .edit, title: "Edit README.md")
+            projectPath: workspace.project,
+            request: Self.makeRequest(kind: .edit, title: "Edit README.md", locations: ["README.md"])
         )
         #expect(wrongProvider == nil)
 
         // Different project prompts.
         let wrongProject = await policy.evaluate(
             provider: .antigravity,
-            projectPath: "/tmp/workspace-b",
-            request: Self.makeRequest(kind: .edit, title: "Edit README.md")
+            projectPath: workspace.outside,
+            request: Self.makeRequest(kind: .edit, title: "Edit README.md", locations: ["README.md"])
         )
         #expect(wrongProject == nil)
 
@@ -95,25 +131,28 @@ struct ACPPermissionPolicyTests {
         let nilProject = await policy.evaluate(
             provider: .antigravity,
             projectPath: nil,
-            request: Self.makeRequest(kind: .edit, title: "Edit README.md")
+            request: Self.makeRequest(kind: .edit, title: "Edit README.md", locations: ["README.md"])
         )
         #expect(nilProject == nil)
 
         let emptyTitle = await policy.evaluate(
             provider: .antigravity,
-            projectPath: "/tmp/workspace-a",
-            request: Self.makeRequest(kind: .edit, title: "   ")
+            projectPath: workspace.project,
+            request: Self.makeRequest(kind: .edit, title: "   ", locations: ["README.md"])
         )
         #expect(emptyTitle == nil)
     }
 
     @Test("allowsSafeReads only bypasses prompting for read tool calls and never overrides deny")
-    func safeReadsBehavior() async {
+    func safeReadsBehavior() async throws {
+        let workspace = try Workspace()
+        defer { workspace.remove() }
         let denyRead = ACPPermissionRule(
             provider: .antigravity,
-            projectPath: "/tmp/workspace-a",
+            projectPath: workspace.project,
             toolKind: .read,
             matchTitle: "Read secrets.env",
+            targets: [],
             decision: .deny
         )
         let policy = ACPPermissionPolicy(rules: [denyRead], allowsSafeReads: false)
@@ -121,8 +160,8 @@ struct ACPPermissionPolicyTests {
         // Opt-out by default prompts even for reads.
         let disabledRead = await policy.evaluate(
             provider: .antigravity,
-            projectPath: "/tmp/workspace-a",
-            request: Self.makeRequest(kind: .read, title: "Read Package.swift")
+            projectPath: workspace.project,
+            request: Self.makeRequest(kind: .read, title: "Read App.swift", locations: ["Sources/App.swift"])
         )
         #expect(disabledRead == nil)
 
@@ -132,16 +171,16 @@ struct ACPPermissionPolicyTests {
         // Read without deny rule is auto-allowed with allowOnce.
         let allowedRead = await policy.evaluate(
             provider: .antigravity,
-            projectPath: "/tmp/workspace-a",
-            request: Self.makeRequest(kind: .read, title: "Read Package.swift")
+            projectPath: workspace.project,
+            request: Self.makeRequest(kind: .read, title: "Read App.swift", locations: ["Sources/App.swift"])
         )
         #expect(allowedRead == "allow-once")
 
         // Explicit deny rule still wins over allowsSafeReads.
         let deniedRead = await policy.evaluate(
             provider: .antigravity,
-            projectPath: "/tmp/workspace-a",
-            request: Self.makeRequest(kind: .read, title: "Read secrets.env")
+            projectPath: workspace.project,
+            request: Self.makeRequest(kind: .read, title: "Read secrets.env", locations: ["secrets.env"])
         )
         #expect(deniedRead == "reject-once")
 
@@ -149,8 +188,8 @@ struct ACPPermissionPolicyTests {
         for kind: ACPToolCallUpdate.Kind? in [.edit, .delete, .execute, .move, .fetch, .other, nil] {
             let decision = await policy.evaluate(
                 provider: .antigravity,
-                projectPath: "/tmp/workspace-a",
-                request: Self.makeRequest(kind: kind, title: "Action")
+                projectPath: workspace.project,
+                request: Self.makeRequest(kind: kind, title: "Action", locations: ["Sources/App.swift"])
             )
             #expect(decision == nil)
         }
@@ -170,6 +209,7 @@ struct ACPPermissionPolicyTests {
             projectPath: "/tmp/a",
             toolKind: .edit,
             matchTitle: "Edit A",
+            targets: ["/tmp/a/A"],
             decision: .allow
         )
         let ruleB = ACPPermissionRule(
@@ -177,6 +217,7 @@ struct ACPPermissionPolicyTests {
             projectPath: "/tmp/b",
             toolKind: .execute,
             matchTitle: "Run B",
+            targets: ["$ b"],
             decision: .deny
         )
         await policy.recordRule(ruleA)
@@ -186,9 +227,145 @@ struct ACPPermissionPolicyTests {
         await reloaded.load()
         let loadedRules = await reloaded.allRules()
         #expect(Set(loadedRules.map(\.id)) == [ruleA.id, ruleB.id])
+        #expect(Set(loadedRules.map(\.targets)) == [["/tmp/a/A"], ["$ b"]])
 
         await reloaded.revokeAll(forProjectPath: "/tmp/a")
         let remaining = await reloaded.allRules()
         #expect(remaining.map(\.id) == [ruleB.id])
+    }
+
+    @Test("A read that leaves the project, or does not say where it goes, always asks")
+    func readsOutsideTheProjectAsk() async throws {
+        let workspace = try Workspace()
+        defer { workspace.remove() }
+        let files = FileManager.default
+        try files.createSymbolicLink(atPath: workspace.project + "/file-link", withDestinationPath: workspace.outside + "/private.txt")
+        try files.createSymbolicLink(atPath: workspace.project + "/folder-link", withDestinationPath: workspace.outside)
+        try files.createSymbolicLink(atPath: workspace.project + "/inner-link", withDestinationPath: "Sources")
+        try files.createSymbolicLink(atPath: workspace.base.path + "/project-link", withDestinationPath: workspace.project)
+        let policy = ACPPermissionPolicy(allowsSafeReads: true)
+        func answer(_ locations: [String], in project: String? = workspace.project, command: String? = nil) async -> String? {
+            await policy.evaluate(
+                provider: .antigravity,
+                projectPath: project,
+                request: Self.makeRequest(kind: .read, title: "Read", locations: locations, command: command)
+            )
+        }
+
+        let inside = workspace.project + "/Sources/App.swift"
+        for allowed in [[inside], ["Sources/App.swift"], ["inner-link/App.swift"], ["Sources/../secrets.env"], [workspace.project], [inside, "secrets.env"]] {
+            #expect(await answer(allowed) == "allow-once", "\(allowed)")
+        }
+        #expect(await answer([inside], in: workspace.base.path + "/project-link") == "allow-once")
+
+        for asked in [
+            [], [""], [workspace.outside + "/private.txt"], ["../outside/private.txt"],
+            [workspace.project + "/Sources/../../outside/private.txt"], ["file-link"], ["folder-link/private.txt"],
+            // A link is followed before `..`: this is not the project's own file.
+            ["folder-link/../project-other/a.txt"], [workspace.project + "-other/a.txt"],
+            ["missing.txt"], ["~/x"], ["Sources/App.swift\0/../../x"], [inside, workspace.outside + "/private.txt"],
+        ] {
+            #expect(await answer(asked) == nil, "\(asked)")
+        }
+        #expect(await answer([inside], in: nil) == nil)
+        #expect(await answer([inside], in: "") == nil)
+        #expect(await answer([inside], in: workspace.base.path + "/nowhere") == nil)
+        #expect(await answer([inside], command: "cat Sources/App.swift ~/.ssh/id_rsa") == nil)
+    }
+
+    @Test("A rule covers its own target: the same title on another file, command or folder asks")
+    func rulesAreBoundToTheirTarget() async throws {
+        let workspace = try Workspace()
+        defer { workspace.remove() }
+        let policy = ACPPermissionPolicy()
+        let long   = "swift test --filter A && echo done"
+        let edit   = Self.makeRequest(kind: .edit, title: "Edit file", locations: ["Sources/App.swift"])
+        let run    = Self.makeRequest(kind: .execute, title: "swift te…done", command: long)
+        for request in [edit, run] {
+            #expect(await policy.remember(.allow, provider: .codex, projectPath: workspace.project, request: request))
+        }
+        func answer(_ request: ACPPermissionRequest) async -> String? {
+            await policy.evaluate(provider: .codex, projectPath: workspace.project, request: request)
+        }
+
+        #expect(await answer(edit) == "allow-once")
+        #expect(await answer(run) == "allow-once")
+        // The same file, written another way.
+        #expect(await answer(Self.makeRequest(kind: .edit, title: "Edit file", locations: [workspace.project + "/Sources/../Sources/App.swift"])) == "allow-once")
+
+        for other in [["secrets.env"], ["Sources/App.swift", "secrets.env"], []] {
+            #expect(await answer(Self.makeRequest(kind: .edit, title: "Edit file", locations: other)) == nil, "\(other)")
+        }
+        #expect(await answer(Self.makeRequest(kind: .execute, title: "swift te…done", command: "swift test; rm -rf ~ && echo done")) == nil)
+        #expect(await answer(Self.makeRequest(kind: .execute, title: "swift te…done", command: long, directory: workspace.outside)) == nil)
+        #expect(await answer(Self.makeRequest(kind: .execute, title: "swift te…done")) == nil)
+
+        // The file now leads elsewhere.
+        try FileManager.default.removeItem(atPath: workspace.project + "/Sources/App.swift")
+        try FileManager.default.createSymbolicLink(atPath: workspace.project + "/Sources/App.swift", withDestinationPath: workspace.outside + "/private.txt")
+        #expect(await answer(edit) == nil)
+    }
+
+    @Test("What cannot be told from another action cannot be remembered")
+    func unidentifiedActionsAreNotRemembered() async throws {
+        let workspace = try Workspace()
+        defer { workspace.remove() }
+        let policy = ACPPermissionPolicy()
+        for request in [
+            Self.makeRequest(kind: .execute, title: "Run"),
+            Self.makeRequest(kind: .execute, title: "Run", locations: ["Sources"]),
+            Self.makeRequest(kind: .edit, title: "Edit"),
+            Self.makeRequest(kind: .edit, title: nil, locations: ["secrets.env"]),
+            Self.makeRequest(kind: .other, title: "Tool", locations: ["secrets.env"]),
+            Self.makeRequest(kind: nil, title: "Tool", locations: ["secrets.env"]),
+        ] {
+            #expect(await policy.remember(.allow, provider: .codex, projectPath: workspace.project, request: request) == false)
+        }
+        #expect(await policy.allRules().isEmpty)
+    }
+
+    @Test("CoCo never answers \"allow always\" by itself, wherever the agent puts it")
+    func neverPicksAllowAlways() async throws {
+        let workspace = try Workspace()
+        defer { workspace.remove() }
+        let policy = ACPPermissionPolicy(allowsSafeReads: true)
+        func request(_ kind: ACPToolCallUpdate.Kind, _ options: [ACPPermissionOption]) -> ACPPermissionRequest {
+            Self.makeRequest(kind: kind, title: "Do it", locations: ["Sources/App.swift"], options: options)
+        }
+        let alwaysFirst = [Self.options[1], Self.options[0], Self.options[2]]
+        await policy.remember(.allow, provider: .codex, projectPath: workspace.project, request: request(.edit, alwaysFirst))
+
+        for kind in [ACPToolCallUpdate.Kind.read, .edit] {
+            let once = await policy.evaluate(provider: .codex, projectPath: workspace.project, request: request(kind, alwaysFirst))
+            #expect(once == "allow-once")
+            let onlyAlways = await policy.evaluate(provider: .codex, projectPath: workspace.project, request: request(kind, [Self.options[1]]))
+            #expect(onlyAlways == nil)
+        }
+    }
+
+    @Test("Rules saved before targets existed still load: they refuse, and no longer allow")
+    func rulesWithoutTargets() async throws {
+        let workspace = try Workspace()
+        defer { workspace.remove() }
+        let file = workspace.base.appending(path: "rules.json")
+        func rule(_ title: String, _ decision: String) -> String {
+            """
+            {"id":"\(UUID().uuidString)","provider":"\(ModelProvider.codex.rawValue)","projectPath":"\(workspace.project)",
+             "toolKind":"edit","matchTitle":"\(title)","decision":"\(decision)","createdAt":0}
+            """
+        }
+        try Data("[\(rule("Old allow", "allow")),\(rule("Old deny", "deny"))]".utf8).write(to: file)
+        let policy = ACPPermissionPolicy(storageURL: file)
+        await policy.load()
+
+        #expect(await policy.allRules().count == 2)
+        for (title, expected) in [("Old allow", nil), ("Old deny", "reject-once")] as [(String, String?)] {
+            let answer = await policy.evaluate(
+                provider: .codex,
+                projectPath: workspace.project,
+                request: Self.makeRequest(kind: .edit, title: title, locations: ["secrets.env"])
+            )
+            #expect(answer == expected)
+        }
     }
 }

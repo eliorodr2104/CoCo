@@ -176,6 +176,8 @@ final class TranscriptController: NSObject {
         menu.popUp(positioning: nil, at: point, in: view)
     }
 
+    @ObservationIgnored var reducesMotion: () -> Bool = { MotionPreferences.reducesMotion }
+
     @ObservationIgnored let source: any ConversationWindowSource
     @ObservationIgnored let pipeline: any MessageContentPipeline
     @ObservationIgnored let pasteboard: NSPasteboard

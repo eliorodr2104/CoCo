@@ -516,7 +516,7 @@ private extension OnboardingViewModel {
         isEditingMCP: Bool = false
     ) -> OnboardingViewModel {
         let model = OnboardingViewModel(
-            services: AppServices(),
+            services: .makePreviewServices(),
             stateURL: nil
         )
         model.phase              = phase

@@ -19,10 +19,15 @@ final class ACPTurnAdapter {
     private var accumulatedThought = ""
     private var thoughtLogged     = false
     private var hasFinished       = false
+    private var isInterrupted     = false
     private var seenToolCallIDs   = Set<String>()
     /// What each call said of itself, which an agent need not say again as it ends.
     private var calls             = [String: ACPToolCallUpdate]()
     private var startedTools      = Set<String>()
+    /// The turn was cut loose: what its agent still says is not written.
+    private(set) var isDetached   = false
+    private var isDrained         = false
+    private var drainWaiters      = [UUID: CheckedContinuation<Bool, Never>]()
 
     init(
         store         : any ConversationWriting,
@@ -48,6 +53,12 @@ final class ACPTurnAdapter {
     }
 
     func consume(_ update: ACPSessionUpdate) async {
+        if case .turnCompleted = update {
+            markDrained()
+            return
+        }
+        guard !isDetached, !isInterrupted else { return }
+
         switch update {
         case .agentThoughtChunk(_, let text):
             await endMessage()
@@ -65,7 +76,7 @@ final class ACPTurnAdapter {
             }
 
         case .toolCall(_, let reported), .toolCallUpdate(_, let reported):
-            let call = Self.merged(reported, into: calls[reported.toolCallID])
+            let call = reported.merged(into: calls[reported.toolCallID])
             calls[call.toolCallID] = call
             // Only a new call: one that ends late may do so in the middle of a sentence.
             if startedTools.insert(call.toolCallID).inserted {
@@ -102,6 +113,7 @@ final class ACPTurnAdapter {
                     text    : accumulatedText,
                     delivery: .responding
                 )
+                await keepInterrupted(messageID)
             } else if accumulatedText.contains(where: { !$0.isWhitespace }) {
                 let created = await store.appendMessage(
                     in      : conversationID,
@@ -110,35 +122,104 @@ final class ACPTurnAdapter {
                     delivery: .responding
                 )
                 assistantMessageID = created.id
+                await keepInterrupted(created.id)
             }
             onRefresh()
 
         case .agentMessageEnded:
             await endMessage()
 
-        case .turnCompleted:
-            await finishIfNeeded()
-
-        case .plan, .permissionRequested, .contextUpdated, .contextCompacted, .connectionStateChanged:
+        case .turnCompleted, .plan, .permissionRequested, .contextUpdated, .contextCompacted, .connectionStateChanged:
             break
         }
     }
 
-    func finishIfNeeded() async {
+    func detach() {
+        isDetached = true
+    }
+
+    /// Everything the agent said in the turn was handed over, or there is nobody left to do it.
+    func markDrained() {
+        isDrained = true
+        let waiters = drainWaiters.values
+        drainWaiters.removeAll()
+        for waiter in waiters {
+            waiter.resume(returning: true)
+        }
+    }
+
+    /// Returns once the turn has nothing more to say, or false when `limit` is over first.
+    func waitUntilDrained(within limit: Duration) async -> Bool {
+        guard !isDrained else { return true }
+
+        let id = UUID()
+        let timer = Task {
+            try await Task.sleep(for: limit)
+            drainWaiters.removeValue(forKey: id)?.resume(returning: false)
+        }
+        defer { timer.cancel() }
+        return await withCheckedContinuation { drainWaiters[id] = $0 }
+    }
+
+    /// Closes the turn. Call it once every update was consumed.
+    func finishIfNeeded(stopReason: String = "end_turn") async {
         guard !hasFinished else { return }
         hasFinished = true
 
         await endMessage()
+        let shortfall = Self.shortfall(of: stopReason)
         _ = await store.appendEvent(
             in      : conversationID,
             authorID: assistantID,
-            type    : .executionCompleted
+            type    : shortfall == nil ? .executionCompleted : .executionFailed,
+            summary : shortfall == nil ? "" : "Failed",
+            detail  : shortfall
         )
         onRefresh()
     }
 
-    /// The message under way is whole: more words make another.
-    private func endMessage() async {
+    /// The turn was stopped or failed: what it said so far stays, marked as cut short, and nothing more is taken in.
+    func interrupt() async {
+        guard !hasFinished else { return }
+        hasFinished   = true
+        isInterrupted = true
+
+        await endMessage(as: .interrupted)
+        onRefresh()
+    }
+
+    /// Words that were being written while the turn was interrupted belong to it too.
+    private func keepInterrupted(_ messageID: UUID) async {
+        guard isInterrupted else { return }
+
+        await store.updateMessage(
+            messageID,
+            in      : conversationID,
+            text    : nil,
+            delivery: .interrupted
+        )
+    }
+
+    /// Why an answer that ended for `stopReason` is not a whole one, or nil when it is.
+    static func shortfall(of stopReason: String) -> String? {
+        switch stopReason {
+        case "refusal":
+            "The agent declined to go on with this request."
+        case "max_tokens":
+            "The answer was cut short: it reached the model’s token limit."
+        case "model_context_window_exceeded":
+            "The answer was cut short: the model’s context window is full."
+        case "max_turn_requests":
+            "The agent stopped early: it reached the most steps it may take in one turn."
+        case "error":
+            "The agent ended the turn with an error."
+        default:
+            nil
+        }
+    }
+
+    /// The message under way is whole, or as whole as it will be: more words make another.
+    private func endMessage(as delivery: MessageDelivery = .completed) async {
         guard let messageID = assistantMessageID else {
             accumulatedText = ""
             return
@@ -151,24 +232,7 @@ final class ACPTurnAdapter {
             messageID,
             in      : conversationID,
             text    : text,
-            delivery: .completed
-        )
-    }
-
-    private static func merged(
-        _ call    : ACPToolCallUpdate,
-        into known: ACPToolCallUpdate?
-    ) -> ACPToolCallUpdate {
-        guard let known else { return call }
-
-        return ACPToolCallUpdate(
-            toolCallID: call.toolCallID,
-            title     : call.title ?? known.title,
-            kind      : call.kind ?? known.kind,
-            status    : call.status ?? known.status,
-            locations : call.locations.isEmpty ? known.locations : call.locations,
-            output    : call.output ?? known.output,
-            exitCode  : call.exitCode ?? known.exitCode
+            delivery: delivery
         )
     }
 

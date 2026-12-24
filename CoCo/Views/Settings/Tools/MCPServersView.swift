@@ -177,6 +177,9 @@ struct MCPServersView: View {
         .first { $0.id == server.id }?.state ?? .disabled
 
         let (text, color): (String, Color) = switch state {
+        case .active where bridge == .acp && server.isRemote:
+            // Each agent says so when it connects, and is not given the server otherwise.
+            ("\(label) · If Supported", .secondary)
         case .active:       ("\(label) · Active", .green)
         case .disabled:     ("\(label) · Off", .secondary)
         case .unsupported:  ("\(label) · Unsupported", .orange)
