@@ -13,6 +13,8 @@ struct GitChangesViewModelTests {
             .staged     : [("Sources/A.swift", "a")],
         ]
 
+        private var folders = ["/nowhere", "/nowhere-side", "/nowhere-gone"]
+
         func change(_ path: String, to line: String) {
             sets[.uncommitted] = sets[.uncommitted]?.map { $0.path == path ? (path, line) : $0 }
         }
@@ -28,9 +30,33 @@ struct GitChangesViewModelTests {
             )
         }
 
-        func worktrees(in workspace: GitWorkspace) async throws(GitError) -> [GitWorktree] { [] }
+        func worktrees(in workspace: GitWorkspace) async throws(GitError) -> [GitWorktree] {
+            folders.enumerated().map { index, path in
+                GitWorktree(path: URL(filePath: path), branchName: path, headCommit: nil, isLocked: false, isBare: false, isPrimary: index == 0)
+            }
+        }
 
         func mainBranch(in workspace: GitWorkspace) async -> String? { "main" }
+
+        func history(at directoryURL: URL) async throws(GitError) -> GitHistory {
+            GitHistory([.init(hash: "abc1234", parents: [], subject: "one", isHead: true)])
+        }
+
+        func summary(at directoryURL: URL) async throws(GitError) -> GitSummary {
+            guard !directoryURL.path.hasSuffix("gone") else { throw .invalidInput("There is no such folder.") }
+
+            return GitSummary(branch: "fix", files: 0, additions: 0, deletions: 0)
+        }
+
+        func add(_ worktree: GitNewWorktree, to workspace: GitWorkspace) async throws(GitError) {
+            guard !folders.contains(worktree.folder.path) else { throw .invalidInput("Something is there.") }
+
+            folders.append(worktree.folder.path)
+        }
+
+        func remove(_ worktree: GitWorktree, from workspace: GitWorkspace) async throws(GitError) {
+            folders.removeAll { $0 == worktree.path.path }
+        }
 
         func changes(in workspace: GitWorkspace, comparison: GitComparison) async throws(GitError) -> GitChangeSet {
             guard let files = sets[comparison] else { throw .timedOut }
@@ -49,6 +75,45 @@ struct GitChangesViewModelTests {
         }
     }
 
+    /// The same changes for every comparison, but those of the branch.
+    private struct Fixed: GitWorkspaceServing {
+
+        let set   : GitChangeSet
+        let branch: GitChangeSet
+
+        func inspect(at directoryURL: URL) async throws(GitError) -> GitWorkspace {
+            GitWorkspace(rootURL: directoryURL, commonDirURL: directoryURL, branchName: "fix", headCommit: "a", isDetached: false, isUnborn: false)
+        }
+
+        func worktrees(in workspace: GitWorkspace) async throws(GitError) -> [GitWorktree] { [] }
+
+        func mainBranch(in workspace: GitWorkspace) async -> String? { "main" }
+
+        func changes(in workspace: GitWorkspace, comparison: GitComparison) async throws(GitError) -> GitChangeSet {
+            if case .branch = comparison { branch } else { set }
+        }
+    }
+
+    private static func set(
+        _ files    : [(path: String, isBinary: Bool)],
+        patch      : String,
+        isTruncated: Bool = false,
+        untracked  : GitChangeSet.Untracked = .listed
+    ) -> GitChangeSet {
+        GitChangeSet(
+            comparison  : .uncommitted,
+            changes     : files.map { GitFileChange(path: $0.path, oldPath: nil, status: .modified, additions: 1, deletions: 0, isBinary: $0.isBinary) },
+            patch       : patch,
+            isTruncated : isTruncated,
+            hasConflicts: false,
+            untracked   : untracked
+        )
+    }
+
+    private static func patch(_ path: String, _ lines: String...) -> String {
+        "diff --git a/\(path) b/\(path)\n--- a/\(path)\n+++ b/\(path)\n@@ -1 +1 @@\n" + lines.map { "+\($0)\n" }.joined()
+    }
+
     private let repository = Repository()
 
     private func loaded() async throws -> GitChangesViewModel {
@@ -61,6 +126,11 @@ struct GitChangesViewModelTests {
     private func settle(_ model: GitChangesViewModel) async throws {
         for _ in 0 ..< 200 where model.isLoading { try await Task.sleep(for: .milliseconds(5)) }
         try #require(!model.isLoading)
+    }
+
+    private func wait(until isDone: () -> Bool) async throws {
+        for _ in 0 ..< 200 where !isDone() { try await Task.sleep(for: .milliseconds(5)) }
+        try #require(isDone())
     }
 
     @Test("Every comparison is counted, and one that fails costs the others nothing")
@@ -87,6 +157,87 @@ struct GitChangesViewModelTests {
         model.step(by: 1)
         model.selectComparison(.staged)
         #expect(model.selected?.path == "Sources/A.swift")
+    }
+
+    @Test("Details go on to the commits and the worktrees, which are read only then, and back to the same comparison")
+    func sections() async throws {
+        let model = try await loaded()
+        model.selectComparison(.staged)
+        #expect(model.section == .changes && model.graph == nil && model.worktreeStates.isEmpty)
+
+        model.select(.commits)
+        try await wait { model.graph != nil }
+        #expect(model.section == .commits && model.comparison == .staged)
+        #expect(model.graph?.rows.map(\.commit.subject) == ["one"])
+
+        model.select(.worktrees)
+        try await wait { model.worktreeStates.count == 3 }
+        #expect(model.checkouts.count == 3)
+        #expect(model.checkouts.map(model.isHere) == [true, false, false])
+        #expect(model.worktreeStates[model.checkouts[2].id] == .missing)
+        if case .found? = model.worktreeStates[model.checkouts[1].id] {} else { Issue.record("Not looked at") }
+
+        model.select(.changes)
+        #expect(model.section == .changes && model.comparison == .staged)
+    }
+
+    @Test("A worktree that is made or removed is in the list, and one that is refused says why")
+    func changesWorktrees() async throws {
+        let model = try await loaded()
+        model.select(.worktrees)
+        #expect(model.bases == ["fix", "main"])
+
+        let new = GitNewWorktree(branch: "new", base: "fix", folder: URL(filePath: "/nowhere-new"))
+        #expect(await model.add(new))
+        try await settle(model)
+        #expect(model.checkouts.map(\.path.path).last == "/nowhere-new")
+
+        #expect(await !model.add(new))
+        #expect(model.worktreeError == "Something is there." && !model.isChangingWorktrees)
+        model.dismissWorktreeError()
+        #expect(model.worktreeError == nil)
+
+        await model.remove(try #require(model.checkouts.last))
+        try await settle(model)
+        #expect(model.checkouts.count == 3)
+    }
+
+    @Test("The rows of the diff open it, go on to another file in it, and close it")
+    func pressesFiles() async throws {
+        let model = try await loaded()
+        let card  = DiffCardModel()
+        let files = model.files
+        card.press(files[1], of: model) { nil }
+        #expect(card.isOpen && model.selectedPath == files[1].path)
+
+        let opened = card.card?.id
+        card.press(files[2], of: model) { nil }
+        #expect(card.isOpen && card.card?.id == opened && model.selectedPath == files[2].path)
+
+        card.press(files[2], of: model) { nil }
+        #expect(!card.isOpen && card.phase == .returning)
+        // Again before it is back in its words.
+        card.press(files[2], of: model) { nil }
+        #expect(card.isOpen)
+    }
+
+    @Test("A light knows where a file of the tree is, and the ring it grows from")
+    func placesFiles() {
+        let changes = ["README.md", "Sources/A.swift", "Sources/B.swift", "Tests/C.swift"].map {
+            GitFileChange(path: $0, oldPath: nil, status: .modified, additions: 1, deletions: 0, isBinary: false)
+        }
+        let groups = GitChangeGroup.groups(of: changes)
+        let head   = ChangeTree.headHeight, folder = ChangeTree.folderHeight, row = ChangeFileRow.height
+
+        #expect(ChangeTree.place(of: "README.md", in: groups, folded: []) == TreePlace(fork: head / 2, radius: TreePath.head, row: head + row / 2))
+        let fork = head + row + folder / 2
+        #expect(ChangeTree.place(of: "Sources/B.swift", in: groups, folded: []) == TreePlace(fork: fork, radius: TreePath.knot, row: fork + folder / 2 + row * 1.5))
+
+        // Put away, it is in its folder's ring, and the ones under it are higher up.
+        let folded: Set = [groups[1].id]
+        #expect(ChangeTree.place(of: "Sources/B.swift", in: groups, folded: folded) == TreePlace(fork: fork, radius: TreePath.knot, row: nil))
+        #expect(ChangeTree.place(of: "Tests/C.swift", in: groups, folded: folded)?.fork == fork + folder)
+        #expect(ChangeTree.place(of: "Nowhere.swift", in: groups, folded: []) == nil)
     }
 
     @Test("A review holds until the file changes")
@@ -129,6 +280,72 @@ struct GitChangesViewModelTests {
         #expect(model.reviewedHunks == [0, 1, 2])
         model.toggleReviewed(file)
         #expect(model.reviewedHunks.isEmpty)
+    }
+
+    @Test("The lines of a file never stand under another's name, nor under another comparison")
+    func neverShowsOtherLines() async throws {
+        let model = try await loaded()
+        func shown() async throws -> DiffDocument {
+            for _ in 0 ..< 200 where model.document == nil { try await Task.sleep(for: .milliseconds(5)) }
+            return try #require(model.document)
+        }
+        #expect(try await shown().path == "README.md")
+        model.step(by: 1)
+        #expect(model.document == nil)
+        #expect(try await shown().path == "Sources/B.swift")
+
+        model.step(by: 1)
+        #expect(try await shown().path == "Sources/A.swift")
+        model.selectComparison(.staged)
+        #expect(model.selected?.path == "Sources/A.swift" && model.document == nil)
+        #expect(try await shown().path == "Sources/A.swift")
+
+        // Read again, the same lines stay where they are.
+        model.refresh()
+        #expect(model.document != nil)
+        try await settle(model)
+        #expect(model.document != nil)
+    }
+
+    @Test("What is not all shown cannot be reviewed: a picture, a file with no lines, one that was cut or is too long")
+    func refusesReviews() async throws {
+        let long = (0 ... DiffDocument.maximumLines).map { "+\($0)\n" }.joined()
+        let set  = Self.set(
+            [("long", false), ("none", false), ("picture", true), ("whole", false), ("cut", false)],
+            patch: "diff --git a/long b/long\n+++ b/long\n@@ -1 +1 @@\n" + long
+                + Self.patch("whole", "a") + Self.patch("cut", "a", "b"),
+            isTruncated: true
+        )
+        let model = GitChangesViewModel(service: Fixed(set: set, branch: set))
+        model.load(directoryURL: URL(filePath: "/nowhere"))
+        try await settle(model)
+
+        for file in model.files {
+            #expect(model.canReview(file) == (file.path == "whole"))
+            model.toggleReviewed(file)
+        }
+        #expect(model.files.filter(model.isReviewed).map(\.path) == ["whole"])
+        #expect(model.reviewedCount == 1)
+
+        let cut = try #require(model.files.first { $0.path == "cut" })
+        model.select(cut)
+        #expect(model.isCut)
+        model.toggleReviewed(hunk: 0)
+        #expect(model.reviewedHunks.isEmpty)
+    }
+
+    @Test("New files that are left out are told")
+    func tellsOmissions() async throws {
+        let model = GitChangesViewModel(service: Fixed(
+            set   : Self.set([("a", false), ("new/", false)], patch: Self.patch("a", "x"), untracked: .byFolder),
+            branch: Self.set([], patch: "", untracked: .omitted)
+        ))
+        model.load(directoryURL: URL(filePath: "/nowhere"))
+        try await settle(model)
+        #expect(model.omissionNote?.contains("by folder") == true)
+        model.selectComparison(.branch(base: "main"))
+        #expect(model.omissionNote == "New files not in Git yet are left out.")
+        #expect(try await loaded().omissionNote == nil)
     }
 
     @Test("A note stays with its project, outlives its line, and goes into the message with it")

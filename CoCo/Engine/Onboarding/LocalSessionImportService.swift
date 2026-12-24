@@ -159,9 +159,9 @@ nonisolated enum LocalSessionImportService {
             let values = try? item.resourceValues(forKeys: [.isRegularFileKey, .contentModificationDateKey])
             guard values?.isRegularFile == true else { continue }
             candidates.append((item, values?.contentModificationDate ?? .distantPast))
-            if candidates.count >= 240 { break }
         }
 
+        // Cut only once they are in order: the disk gives them in its own.
         for candidate in candidates.sorted(by: { $0.date > $1.date }).prefix(60) {
             guard let head = readPrefix(of: candidate.url, maxBytes: 16 * 1024),
                   let firstLine = head.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: true).first,

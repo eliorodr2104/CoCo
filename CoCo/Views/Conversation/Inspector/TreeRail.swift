@@ -1,75 +1,82 @@
 #if os(macOS)
 import SwiftUI
 
-/// The trunk of a tree beside one of its rows, sober and always there, and the root that grows from it to the row
-/// when the row matters: under the pointer, or chosen, when it is lit.
+/// The trunk of a tree beside one of its rows, with the ring something grows from or the branch that leaves for the
+/// row. It is one path of one thickness, on whole pixels: rows under each other make a single line. `TreeLight` goes
+/// over it.
 struct TreeRail: View {
 
     /// The same column as the sidebar's, so what is in a tree lines up wherever it is.
     static let width: CGFloat = SidebarMetrics.rail
     static let gap  : CGFloat = SidebarMetrics.railGap
-    private static let trunk: CGFloat = width / 2
 
-    enum Reach {
-        case none
-        case hovered
-        case chosen
+    enum Kind: Equatable {
+        /// Where the tree begins.
+        case head(hasMore: Bool)
+        /// A knot others grow from, as a folder.
+        case fork(hasMore: Bool)
+        case leaf(isLast: Bool)
     }
 
-    let reach: Reach
-    /// The trunk ends here, fading out.
-    var isLast = false
-
-    @Environment(\.cocoTheme)
-    private var theme
-
-    @Environment(\.colorScheme)
-    private var colorScheme
-
-    @Environment(\.accessibilityReduceMotion)
-    private var reducesMotion
+    let kind  : Kind
+    /// How far down the row it is level with; nil for its middle.
+    var middle: CGFloat?
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            Rectangle()
-                .fill(
-                    LinearGradient(
-                        colors    : [Color.primary.opacity(0.16), Color.primary.opacity(isLast ? 0 : 0.16)],
-                        startPoint: .center,
-                        endPoint  : .bottom
-                    )
-                )
-                .frame(width: 1.5)
-                .padding(.leading, Self.trunk - 0.75)
-
-            Root()
-                .trim(from: 0, to: reach == .none ? 0 : 1)
-                .stroke(ink, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-                .opacity(reach == .none ? 0 : 1)
-                .animation(reducesMotion ? nil : .easeOut(duration: reach == .none ? 0.14 : 0.22), value: reach)
+            Lines(kind: kind, middle: middle)
+                .stroke(Color.primary.opacity(0.17), lineWidth: TreePath.lineWidth)
+            if let radius {
+                Ring(radius: radius, middle: middle)
+                    .stroke(Color.primary.opacity(0.5), lineWidth: TreePath.lineWidth)
+            }
+            if case .head = kind {
+                Ring(radius: 1.25, middle: middle)
+                    .fill(Color.primary.opacity(0.85))
+            }
         }
         .frame(width: Self.width + Self.gap)
         .accessibilityHidden(true)
     }
 
-    private var ink: Color {
-        reach == .chosen ? Color(theme.accentColorName).legible(in: colorScheme) : Color.primary.opacity(0.34)
+    private var radius: CGFloat? {
+        switch kind {
+        case .head: TreePath.head
+        case .fork: TreePath.knot
+        case .leaf: nil
+        }
     }
 
-    /// Down along the trunk and off it in one bend, to just before the row's words.
-    private struct Root: Shape {
+    private struct Lines: Shape {
+
+        let kind  : Kind
+        let middle: CGFloat?
 
         func path(in rect: CGRect) -> Path {
-            let bend: CGFloat = 9
-            var path = Path()
-            path.move(to: CGPoint(x: TreeRail.trunk, y: rect.minY))
-            path.addLine(to: CGPoint(x: TreeRail.trunk, y: rect.midY - bend))
-            path.addQuadCurve(
-                to     : CGPoint(x: TreeRail.trunk + bend, y: rect.midY),
-                control: CGPoint(x: TreeRail.trunk, y: rect.midY)
-            )
-            path.addLine(to: CGPoint(x: rect.maxX - 5, y: rect.midY))
+            let middle = middle ?? rect.midY
+            var path   = Path()
+            switch kind {
+            case .head(let hasMore):
+                if hasMore { path.addTrunk(from: middle + TreePath.head, to: rect.maxY) }
+            case .fork(let hasMore):
+                path.addTrunk(from: rect.minY, to: middle - TreePath.knot)
+                if hasMore { path.addTrunk(from: middle + TreePath.knot, to: rect.maxY) }
+            case .leaf(let isLast):
+                path.addBranch(from: rect.minY, to: middle)
+                // On from where the branch leaves it, and not over it again.
+                if !isLast { path.addTrunk(from: middle - TreePath.bend, to: rect.maxY) }
+            }
             return path
+        }
+    }
+
+    private struct Ring: Shape {
+
+        let radius: CGFloat
+        let middle: CGFloat?
+
+        func path(in rect: CGRect) -> Path {
+            Path(ellipseIn: CGRect(x: TreePath.trunk - radius, y: (middle ?? rect.midY) - radius, width: 2 * radius, height: 2 * radius))
         }
     }
 }

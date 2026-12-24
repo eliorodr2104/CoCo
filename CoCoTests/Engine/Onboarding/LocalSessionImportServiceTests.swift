@@ -26,6 +26,27 @@ struct LocalSessionImportServiceTests {
         #expect(LocalSessionImportService.sanitizeGitRemoteURL("not-a-valid-url") == nil)
     }
 
+    @Test("The latest Codex sessions are found however many older ones the disk gives first")
+    func findsTheLatestSessions() throws {
+        let fm   = FileManager.default
+        let home = fm.temporaryDirectory.appendingPathComponent("coco-import-tests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: home) }
+        let sessions = home.appendingPathComponent(".codex/sessions/2026/12/22", isDirectory: true)
+        let recent   = home.appendingPathComponent("Recent", isDirectory: true)
+        let old      = home.appendingPathComponent("Old", isDirectory: true)
+        for folder in [sessions, recent, old] { try fm.createDirectory(at: folder, withIntermediateDirectories: true) }
+
+        // Twenty of 300, spread over them: some come late in whatever order the disk gives them.
+        for index in 0 ..< 300 {
+            let isRecent = index.isMultiple(of: 15)
+            let file     = sessions.appendingPathComponent(String(format: "rollout-%03d.jsonl", index))
+            try Data(#"{"payload":{"cwd":"\#((isRecent ? recent : old).path)"}}"#.utf8).write(to: file)
+            try fm.setAttributes([.modificationDate: Date(timeIntervalSinceNow: isRecent ? 0 : -86_400)], ofItemAtPath: file.path)
+        }
+        let found = LocalSessionImportService.discover(homeDirectory: home)
+        #expect(found.first { $0.name == "Recent" }?.recentSessionCount == 20)
+    }
+
     @Test("Discovers synthetic Claude Code, Codex, and developer folders sorted by session count")
     func discoversSyntheticProjects() throws {
         let fm = FileManager.default

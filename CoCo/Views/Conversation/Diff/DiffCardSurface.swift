@@ -11,7 +11,7 @@ struct DiffCardSurface: View {
     private static let closing = Animation.spring(response: 0.28, dampingFraction: 0.95)
     private static let reduced = Animation.easeOut(duration: 0.11)
     /// Taller than this it would only be further to read across.
-    private static let maximumHeight: CGFloat = 620
+    private static let maximumHeight: CGFloat = 640
     private static let minimumHeight: CGFloat = 260
     private static let wordsRadius  : CGFloat = 6
 
@@ -36,6 +36,16 @@ struct DiffCardSurface: View {
 
     @State
     private var showsContent = false
+
+    /// How far around the glass its light has run, and whether it is still seen.
+    @State
+    private var glint: CGFloat = 0
+
+    @State
+    private var showsGlint = false
+
+    @Environment(\.cocoTheme)
+    private var theme
 
     /// Nothing at all, for one that comes from nowhere or that may not fly.
     @State
@@ -64,13 +74,13 @@ struct DiffCardSurface: View {
         _isVisible   = State(initialValue: origin != nil && !MotionPreferences.reducesMotion)
     }
 
-    /// Where it is once open: with room for the longest of the files, and not only for the one shown, so that its
-    /// buttons stay under the pointer from one to the next.
+    /// Where it is once open: with room for the list and the longest of its files, and not only for the one shown, so
+    /// that it stays as it is from one to the next. What is longer than the window scrolls in it.
     private var place: CGRect {
         let area   = QuoteCardPlacement.area(above: shelf, top: top)
-        let lines  = CGFloat(changes.longestPatch ?? 0) * DiffTextView.lineHeight
-        let notes  = changes.notes.isEmpty ? 0 : DiffCodeView.notesHeight + CGFloat(changes.notesShown.count) * DiffTextView.lineHeight * 2
-        let height = min(area.height, Self.maximumHeight, max(Self.minimumHeight, DiffCardContent.headHeight + lines + notes))
+        let lines  = CGFloat(changes.longestPatch ?? 0) * DiffTextView.lineHeight + CGFloat(changes.files.count) * DiffFileSection.headHeight
+        let notes  = changes.notes.isEmpty ? 0 : DiffCardContent.notesHeight + CGFloat(changes.notesShown.count) * DiffTextView.lineHeight * 2
+        let height = min(area.height, Self.maximumHeight, max(Self.minimumHeight, DiffCardContent.headHeight + lines + notes + 34))
         return CGRect(x: area.minX, y: area.maxY - height, width: area.width, height: height).integral
     }
 
@@ -86,7 +96,7 @@ struct DiffCardSurface: View {
 
         ZStack(alignment: .topLeading) {
             Color.clear
-            DiffCardContent(changes: changes, pieces: pieces, onClose: model.cancel)
+            DiffCardContent(changes: changes, pieces: pieces, isShown: showsContent, onClose: model.cancel)
                 .background {
                     OutsideDismissal(
                         isActive : model.phase == .open,
@@ -96,13 +106,16 @@ struct DiffCardSurface: View {
                     )
                 }
                 .frame(width: place.width, height: place.height)
-                .opacity(showsContent ? 1 : 0)
+                .opacity(showsContent || model.phase == .open ? 1 : 0)
                 .offset(x: place.minX - stage.minX, y: place.minY - stage.minY)
         }
         .clipShape(shape)
         .frame(width: stage.width, height: stage.height, alignment: .topLeading)
         .contentShape(shape)
         .modifier(QuoteCardGlass(shape: shape, hasEdge: true, isVisible: isVisible))
+        .overlay {
+            if showsGlint { light(around: shape) }
+        }
         // Over the glass and not in it, which would cut them.
         .overlay(alignment: .topLeading) {
             if let origin, let picture = origin.picture {
@@ -142,24 +155,67 @@ struct DiffCardSurface: View {
     private func closeOverChat() {
         guard let event = NSApp.currentEvent, let content = event.window?.contentView else { return }
 
-        let pressed = content.hitTest(content.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow)
-        if sequence(first: pressed, next: { $0?.superview }).contains(where: { $0 is TranscriptCollectionView }) { model.cancel() }
+        // From the whole window: the chat goes on under the toolbar, whose words are not the chat's.
+        let window  = content.superview ?? content
+        let pressed = window.hitTest(window.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow)
+        if Self.closes(pressed) { model.cancel() }
+    }
+
+    /// Not on words that open it: they close it by themselves as the press ends, and would find it closed and open it
+    /// again.
+    static func closes(_ pressed: NSView?) -> Bool {
+        let around = sequence(first: pressed) { $0?.superview }
+        return around.contains { $0 is TranscriptCollectionView } && !around.contains { $0 is ChangesLink }
+    }
+
+    /// The light that runs around the glass as it opens, both ways from the corner over `Details`, and goes out.
+    private func light(around shape: QuoteCardShape) -> some View {
+        let accent = Color(theme.accentColorName)
+
+        return ZStack {
+            ForEach([3.5, 1.25], id: \.self) { width in
+                ZStack {
+                    shape.trim(from: 0, to: glint / 2)
+                        .stroke(accent, style: StrokeStyle(lineWidth: width, lineCap: .round))
+                    shape.trim(from: 1 - glint / 2, to: 1)
+                        .stroke(accent, style: StrokeStyle(lineWidth: width, lineCap: .round))
+                }
+                .blur(radius: width > 2 ? 5 : 0)
+                .opacity(width > 2 ? 0.8 : 1)
+            }
+        }
+        .transition(.asymmetric(insertion: .identity, removal: .opacity))
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     // MARK: - Motion
 
     private func open() {
         guard isVisible else {
-            outline      = Self.outline(of: place)
-            showsWords   = false
-            showsContent = true
-            withAnimation(Self.reduced) { isVisible = true }
+            outline    = Self.outline(of: place)
+            showsWords = false
+            withAnimation(Self.reduced) {
+                isVisible    = true
+                showsContent = true
+            }
             return
         }
 
         withAnimation(.easeOut(duration: 0.14)) { showsWords = false }
-        withAnimation(.easeOut(duration: 0.16).delay(0.08)) { showsContent = true }
         withAnimation(Self.opening) { outline = Self.outline(of: place) }
+        // The light goes ahead, and what is on the glass comes together behind it: the words over the files, the files
+        // one by one, the lines of the one that is open.
+        showsGlint = true
+        withAnimation(.smooth(duration: 0.62), completionCriteria: .logicallyComplete) {
+            glint = 1
+        } completion: {
+            withAnimation(.easeOut(duration: 0.35)) { showsGlint = false }
+        }
+        Task {
+            try? await Task.sleep(for: .milliseconds(90))
+            if model.phase == .open { showsContent = true }
+        }
     }
 
     private func goBack() {
@@ -172,7 +228,8 @@ struct DiffCardSurface: View {
             return
         }
 
-        origin = words
+        origin     = words
+        showsGlint = false
         withAnimation(.easeIn(duration: 0.1)) { showsContent = false }
         withAnimation(.easeIn(duration: 0.12).delay(0.12)) { showsWords = true }
         withAnimation(Self.closing, completionCriteria: .logicallyComplete) {

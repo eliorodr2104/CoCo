@@ -122,6 +122,12 @@ nonisolated struct GitFilePatch: Sendable, Equatable {
         return files
     }
 
+    /// The last file of a patch that was cut, which may have lost some of its lines.
+    static func lastPath(in patch: String) -> String? {
+        let start = patch.range(of: "\ndiff --git ", options: [.backwards, .literal])?.lowerBound ?? patch.startIndex
+        return files(in: String(patch[start...])).keys.first
+    }
+
     /// `a/name` or `b/name` as a header has it: quoted as in C when it has odd characters, followed by a tab when it
     /// has spaces. Nil for `/dev/null`.
     private static func path(in header: String) -> String? {

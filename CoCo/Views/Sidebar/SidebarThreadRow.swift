@@ -39,7 +39,10 @@ struct SidebarThreadRow: View {
                 alignment: .top,
                 spacing  : SidebarMetrics.railGap
             ) {
-                SidebarStatusMark(status: thread.status)
+                SidebarStatusMark(
+                    status  : thread.status,
+                    isUnread: thread.hasUnreadReply
+                )
 
                 VStack(
                     alignment: .leading,
@@ -72,10 +75,10 @@ struct SidebarThreadRow: View {
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
-        .help("\(thread.title)\n\(thread.status.title) · \(thread.lastMessageAt.formatted(date: .abbreviated, time: .shortened))")
+        .help("\(thread.title)\n\(thread.stateTitle) · \(thread.lastMessageAt.formatted(date: .abbreviated, time: .shortened))")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(thread.title)
-        .accessibilityValue("\(thread.status.title), \(Self.timestamp(thread.lastMessageAt))")
+        .accessibilityValue("\(thread.stateTitle), \(Self.timestamp(thread.lastMessageAt))")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction(.default, action)
         .accessibilityActions { deleteButton }
@@ -93,7 +96,7 @@ struct SidebarThreadRow: View {
         let time = Self.timestamp(thread.lastMessageAt)
         guard let state = thread.status.caption else { return Text(time) }
 
-        let color = thread.status.color(in: theme).legible(in: colorScheme)
+        let color = thread.status.color(in: theme).legible(in: colorScheme, on: theme)
         return Text("\(Text(state).foregroundStyle(color)) · \(time)")
     }
 

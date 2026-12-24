@@ -117,11 +117,11 @@ struct OnboardingViewModelMCPTests {
     }
 
     @Test("Saving keeps servers added elsewhere in the meantime")
-    func keepsServersFromSettings() async {
+    func keepsServersFromSettings() async throws {
         let model = makeModel()
         await model.services.restoration?.value
         let other = MCPServerConfig(name: "Other", transport: .stdio(command: "other", args: [], env: [:]))
-        await model.services.acpRegistry.setMCPServers([other])
+        try await model.services.acpRegistry.setMCPServers([other])
 
         model.mcpDraft.endpoint = "npx -y @playwright/mcp"
         #expect(await model.saveMCPDraft())

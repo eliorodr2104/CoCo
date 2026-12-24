@@ -1,12 +1,15 @@
 import Darwin
 import Foundation
 
-/// Read-only `/usr/bin/git` workspace inspection service (`COCO-014`).
+/// Runs `/usr/bin/git` for what CoCo shows of a repository (`COCO-014`). All of it reads, but for what
+/// `GitWorkspaceService+Worktrees` does when the person asks.
 ///
 /// Safety guarantees:
 /// - Invokes `/usr/bin/git` directly with structured arguments (no shell interpolation).
 /// - Strips inherited repository-selector environment variables (`GIT_DIR`, `GIT_WORK_TREE`, etc.).
 /// - Disables interactive prompts, pagers, optional locks, external diffs, textconv, fsmonitor, and hooks.
+/// - Never runs the `clean` filters a repository defines for itself, nor looks into its submodules, which have their
+///   own. Those of the person's own configuration, as Git LFS, are kept.
 /// - Enforces strict timeouts (`5s` inspect/metadata, `15s` diff) and bounded output buffers
 ///   (`4 MiB` patch, `64 KiB` stderr) with cooperative task cancellation.
 /// - Every way in is `@concurrent`: what Git says is parsed off the caller's actor, which is the main one.
@@ -30,6 +33,7 @@ nonisolated final class GitWorkspaceService: GitWorkspaceServing, Sendable {
         "GIT_PREFIX",
         "GIT_CEILING_DIRECTORIES",
         "GIT_DISCOVERY_ACROSS_FILESYSTEM",
+        "GIT_CONFIG_PARAMETERS",
     ]
 
     private static let baseArguments: [String] = [
@@ -53,17 +57,20 @@ nonisolated final class GitWorkspaceService: GitWorkspaceServing, Sendable {
     private let inspectTimeout: TimeInterval
     private let diffTimeout: TimeInterval
     private let maxPatchBytes: Int
+    private let maxStatusBytes: Int
 
     init(
         executableURL: URL = GitWorkspaceService.defaultExecutableURL,
         inspectTimeout: TimeInterval = GitWorkspaceService.inspectTimeout,
         diffTimeout: TimeInterval = GitWorkspaceService.diffTimeout,
-        maxPatchBytes: Int = GitWorkspaceService.maxPatchBytes
+        maxPatchBytes: Int = GitWorkspaceService.maxPatchBytes,
+        maxStatusBytes: Int = GitWorkspaceService.maxMetadataBytes
     ) {
         self.executableURL = executableURL
         self.inspectTimeout = inspectTimeout
         self.diffTimeout = diffTimeout
         self.maxPatchBytes = maxPatchBytes
+        self.maxStatusBytes = maxStatusBytes
     }
 
     // MARK: - GitWorkspaceServing
@@ -107,10 +114,11 @@ nonisolated final class GitWorkspaceService: GitWorkspaceServing, Sendable {
             arguments: ["status", "--porcelain=v2", "-z", "--branch", "--untracked-files=no"],
             in: rootURL,
             timeout: inspectTimeout,
-            maxStdoutBytes: Self.maxMetadataBytes,
-            truncateOnLimit: false
+            maxStdoutBytes: maxStatusBytes,
+            // The branch comes first, and nothing else is asked here.
+            truncateOnLimit: true
         )
-        guard statusOutput.exitCode == 0 else {
+        guard statusOutput.wasTruncated || statusOutput.exitCode == 0 else {
             throw Self.classifyFailure(exitCode: statusOutput.exitCode, stderr: statusOutput.stderrText)
         }
 
@@ -168,7 +176,7 @@ nonisolated final class GitWorkspaceService: GitWorkspaceServing, Sendable {
     /// The tree with nothing in it, which every repository knows: what a first commit is compared with.
     private static let emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
-    private func commit(
+    func commit(
         named base  : String,
         in workspace: GitWorkspace
     ) async throws(GitError) -> String {
@@ -198,17 +206,8 @@ nonisolated final class GitWorkspaceService: GitWorkspaceServing, Sendable {
         target      : [String],
         hasUntracked: Bool
     ) async throws(GitError) -> GitChangeSet {
-        let statusOutput = try await runGit(
-            arguments: ["status", "--porcelain=v2", "-z", "--branch", hasUntracked ? "--untracked-files=all" : "--untracked-files=no"],
-            in: workspace.rootURL,
-            timeout: inspectTimeout,
-            maxStdoutBytes: Self.maxMetadataBytes,
-            truncateOnLimit: false
-        )
-        guard statusOutput.exitCode == 0 else {
-            throw Self.classifyFailure(exitCode: statusOutput.exitCode, stderr: statusOutput.stderrText)
-        }
-        let statusSnapshot = GitOutputParser.parseStatus(data: statusOutput.stdout)
+        let (statusSnapshot, listing) = try await status(in: workspace.rootURL, hasUntracked: hasUntracked)
+        let untracked: GitChangeSet.Untracked = if case .branch = comparison { .omitted } else { listing }
 
         let nameStatusOutput = try await runGit(
             arguments: ["diff", "--no-ext-diff", "--no-textconv", "-M", "--name-status", "-z"] + target + ["--"],
@@ -263,8 +262,38 @@ nonisolated final class GitWorkspaceService: GitWorkspaceServing, Sendable {
             changes: changes,
             patch: patchText,
             isTruncated: isTruncated,
-            hasConflicts: hasConflicts
+            hasConflicts: hasConflicts,
+            untracked: untracked
         )
+    }
+
+    /// What Git says of the checkout. New files are listed one by one; by folder where there are too many to name, and
+    /// not at all where even that is too much.
+    func status(
+        in directoryURL: URL,
+        hasUntracked   : Bool = true
+    ) async throws(GitError) -> (snapshot: GitOutputParser.StatusSnapshot, untracked: GitChangeSet.Untracked) {
+        var ways: [(option: String, untracked: GitChangeSet.Untracked)] = hasUntracked
+            ? [("all", .listed), ("normal", .byFolder), ("no", .omitted)]
+            : [("no", .listed)]
+        while true {
+            let way = ways.removeFirst()
+            do throws(GitError) {
+                let output = try await runGit(
+                    arguments: ["status", "--porcelain=v2", "-z", "--branch", "--untracked-files=\(way.option)"],
+                    in: directoryURL,
+                    timeout: inspectTimeout,
+                    maxStdoutBytes: maxStatusBytes,
+                    truncateOnLimit: false
+                )
+                guard output.exitCode == 0 else {
+                    throw Self.classifyFailure(exitCode: output.exitCode, stderr: output.stderrText)
+                }
+                return (GitOutputParser.parseStatus(data: output.stdout), way.untracked)
+            } catch {
+                guard error == .outputLimitExceeded, !ways.isEmpty else { throw error }
+            }
+        }
     }
 
     // MARK: - Merging & Validation
@@ -616,6 +645,70 @@ nonisolated final class GitWorkspaceService: GitWorkspaceServing, Sendable {
         maxStdoutBytes: Int,
         truncateOnLimit: Bool
     ) async throws(GitError) -> ProcessOutput {
+        var arguments = arguments
+        var overrides: [String: String] = [:]
+        // These two read the files as they are now, and that is when Git runs a filter.
+        if let command = arguments.first, ["status", "diff"].contains(command) {
+            // One in a submodule is in a configuration of its own: only which commit it is at is asked.
+            arguments.insert("--ignore-submodules=dirty", at: 1)
+            overrides = try await filterOverrides(in: workingDirectory)
+        }
+        return try await launchGit(
+            arguments      : arguments,
+            overrides      : overrides,
+            in             : workingDirectory,
+            timeout        : timeout,
+            maxStdoutBytes : maxStdoutBytes,
+            truncateOnLimit: truncateOnLimit
+        )
+    }
+
+    /// What turns off every filter the repository's own configuration has a say in. In the environment, which is read
+    /// as `-c` is: there a filter with `=` in its name would be taken for another, and would run.
+    ///
+    /// ponytail: Git LFS installed with `--local` is off too, and its files that were touched show as changed.
+    private func filterOverrides(in directoryURL: URL) async throws(GitError) -> [String: String] {
+        let output = try await launchGit(
+            arguments      : ["config", "--null", "--show-scope", "--name-only", "--get-regexp", #"^filter\..*\.(clean|process|required)$"#],
+            overrides      : [:],
+            in             : directoryURL,
+            timeout        : inspectTimeout,
+            maxStdoutBytes : Self.maxMetadataBytes,
+            truncateOnLimit: false
+        )
+        // 1 is for none.
+        guard output.exitCode == 0 || output.exitCode == 1 else {
+            throw Self.classifyFailure(exitCode: output.exitCode, stderr: output.stderrText)
+        }
+
+        // One whose name could not be given back as it is would run.
+        guard let text = String(data: output.stdout, encoding: .utf8) else {
+            throw .commandFailed(exitCode: -1, detail: "The repository's configuration names a filter that cannot be read.")
+        }
+        let words = text.split(separator: "\0")
+        var names = Set<String>()
+        for index in stride(from: 0, to: words.count - 1, by: 2) where ["local", "worktree"].contains(words[index]) {
+            let key = words[index + 1].dropFirst("filter.".count)
+            if let end = key.lastIndex(of: ".") { names.insert(String(key[..<end])) }
+        }
+        var environment: [String: String] = [:]
+        let settings = names.sorted().flatMap { [("filter.\($0).clean", ""), ("filter.\($0).process", ""), ("filter.\($0).required", "false")] }
+        for (index, setting) in settings.enumerated() {
+            environment["GIT_CONFIG_KEY_\(index)"]   = setting.0
+            environment["GIT_CONFIG_VALUE_\(index)"] = setting.1
+        }
+        environment["GIT_CONFIG_COUNT"] = String(settings.count)
+        return environment
+    }
+
+    private func launchGit(
+        arguments: [String],
+        overrides: [String: String],
+        in workingDirectory: URL,
+        timeout: TimeInterval,
+        maxStdoutBytes: Int,
+        truncateOnLimit: Bool
+    ) async throws(GitError) -> ProcessOutput {
         if Task.isCancelled {
             throw .cancelled
         }
@@ -634,7 +727,7 @@ nonisolated final class GitWorkspaceService: GitWorkspaceServing, Sendable {
 
                     let executableURL = self.executableURL
                     let fullArguments = Self.baseArguments + arguments
-                    let env = Self.sanitizedEnvironment()
+                    let env = Self.sanitizedEnvironment().merging(overrides) { $1 }
 
                     DispatchQueue.global(qos: .userInitiated).async {
                         Self.executeProcess(

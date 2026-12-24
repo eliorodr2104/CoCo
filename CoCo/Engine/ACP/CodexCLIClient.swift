@@ -171,10 +171,10 @@ actor CodexCLIClient: ACPClientProtocol {
                 try? FileManager.default.removeItem(at: picture)
             }
         }
-        // With files the prompt can be longer than an argument may be, so it is read from standard input.
-        let hasFiles   = blocks.contains { if case .text = $0 { false } else { true } }
-        let prompt     = hasFiles ? "-" : words
-        let input      = hasFiles ? Data((words.isEmpty ? "See the attached files." : words).utf8) : nil
+        // On standard input, which is what `-` stands for: anyone on this Mac can read the arguments of a process, and
+        // with files the prompt can be longer than one may be.
+        let prompt     = "-"
+        let input      = Data((words.isEmpty ? "See the attached files." : words).utf8)
         // `--image` takes any number of values: another option has to follow it, not the prompt.
         let imageFlags = pictures.flatMap { ["--image", $0.path] }
 
@@ -187,7 +187,7 @@ actor CodexCLIClient: ACPClientProtocol {
         if let effort = config.selection?.acceptedEffort {
             options += ["-c", "model_reasoning_effort=\"\(effort.rawValue)\""]
         }
-        // After `--` a message that starts with `-`, or reads like `resume`, stays a message.
+        // After `--` nothing is taken for an option.
         if let threadID = config.threadID {
             args += ["exec", "resume"] + imageFlags + ["--json", "--skip-git-repo-check"] + options + ["--", threadID, prompt]
         } else {
@@ -252,10 +252,8 @@ actor CodexCLIClient: ACPClientProtocol {
             guard let data = Data(base64Encoded: base64) else { continue }
 
             let ext = AttachmentKind.allCases.first { $0.mediaType == mimeType }?.fileExtension ?? "png"
-            let url = FileManager.default.temporaryDirectory.appending(path: "coco-image-\(UUID().uuidString).\(ext)")
             do {
-                try data.write(to: url)
-                files.append(url)
+                files.append(try CLITemporaryFile.write(data, for: .image, extension: ext))
             } catch {
                 for file in files {
                     try? FileManager.default.removeItem(at: file)
@@ -294,8 +292,9 @@ actor CodexCLIClient: ACPClientProtocol {
 
             switch itemType {
             case "reasoning":
-                if let text = item["text"]?.stringValue, !text.isEmpty {
-                    updatesYield.yield(.agentThoughtChunk(sessionID: sessionID, text: text))
+                // Whole each time it is told of; the next one is a paragraph of its own.
+                if isDone, let text = item["text"]?.stringValue, !text.isEmpty {
+                    updatesYield.yield(.agentThoughtChunk(sessionID: sessionID, text: text + "\n\n"))
                 }
             case "agent_message":
                 if isDone, let text = item["text"]?.stringValue, !text.isEmpty {
@@ -321,13 +320,14 @@ actor CodexCLIClient: ACPClientProtocol {
             case "file_change":
                 let paths = item["changes"]?.arrayValue?.compactMap { $0["path"]?.stringValue } ?? []
                 let title = paths.isEmpty ? "Updated files" : paths.joined(separator: ", ")
+                let isDeletion = !paths.isEmpty && item["changes"]?.arrayValue?.allSatisfy { $0["kind"]?.stringValue == "delete" } == true
                 updatesYield.yield(
                     .toolCallUpdate(
                         sessionID: sessionID,
                         update   : ACPToolCallUpdate(
                             toolCallID: itemID,
                             title     : title,
-                            kind      : .edit,
+                            kind      : isDeletion ? .delete : .edit,
                             status    : status
                         )
                     )

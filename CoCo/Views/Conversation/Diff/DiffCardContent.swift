@@ -1,38 +1,42 @@
 #if os(macOS)
 import SwiftUI
 
-/// What is on the diff's glass: what the files are compared with, one file, and its changed lines.
+/// What is on the diff's glass: what the files are compared with, and all of them under each other, one with its
+/// changed lines open.
 struct DiffCardContent: View {
 
-    static let inset     : CGFloat = DiffTextView.margin
-    /// All that is not the lines.
-    static let headHeight: CGFloat = 110
+    static let inset      : CGFloat = DiffTextView.margin
+    static let headHeight : CGFloat = 50
+    static let notesHeight: CGFloat = 40
 
     let changes: GitChangesViewModel
     let pieces : PieceFlight
+    /// The glass is on its way to its place, and what is on it may come.
+    let isShown: Bool
     let onClose: () -> Void
+
+    /// The file shown, when its lines are put away.
+    @State
+    private var closed: String?
+
+    @Environment(\.accessibilityReduceMotion)
+    private var reducesMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 0) {
-                ComparisonWords(model: changes)
-                Spacer(minLength: 12)
+            HStack(spacing: 6) {
+                SectionWords(changes: changes, mark: .light)
+                Spacer(minLength: 0)
+                stepper
                 GlyphButton(symbol: "xmark", label: "Close", help: "Close (Esc)", action: onClose)
             }
             .padding(.leading, Self.inset)
             .padding(.trailing, Self.inset - 7)
-            .padding(.top, 12)
+            .frame(height: Self.headHeight)
+            .modifier(AssembledPart(order: 0, isShown: isShown))
 
-            if let file = changes.selected {
-                head(of: file)
-                    .padding(.leading, Self.inset)
-                    .padding(.trailing, Self.inset - 7)
-                    .padding(.top, 14)
-                    .padding(.bottom, 8)
-            }
-
-            lines
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            SectionPager(sections: changes.comparisons, chosen: changes.comparison, page: list)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             if !changes.notesToSend.isEmpty {
                 NotesBar(changes: changes, pieces: pieces)
@@ -40,50 +44,31 @@ struct DiffCardContent: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Changes")
+        .onChange(of: opened) { closed = nil }
     }
 
-    @ViewBuilder
-    private var lines: some View {
-        if let document = changes.document {
-            DiffCodeView(changes: changes, document: document, pieces: pieces)
-        } else if let note = changes.note ?? changes.emptyNote {
-            Text(note)
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(Self.inset)
-        } else {
-            Color.clear
+    /// The file whose lines are there. The one before stays open until they are, so that the list moves only once.
+    private var opened: String? { changes.document?.path ?? changes.selectedPath }
+
+    private func list(of comparison: GitComparison) -> some View {
+        DiffFileList(
+            changes   : changes,
+            comparison: comparison,
+            opened    : opened,
+            closed    : closed,
+            isShown   : isShown,
+            pieces    : pieces,
+            onPress   : press
+        )
+    }
+
+    /// Opens a file in place of the one that is open, or puts its lines away.
+    private func press(_ file: GitFileChange) {
+        guard file.path == changes.selectedPath else { return changes.select(file) }
+
+        withAnimation(reducesMotion ? nil : SectionTransition.animation) {
+            closed = closed == nil ? file.path : nil
         }
-    }
-
-    private func head(of file: GitFileChange) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 9) {
-            Text(file.name)
-                .font(.system(size: 13.5, weight: .semibold))
-                .truncationMode(.middle)
-                .layoutPriority(1)
-            // Whole or not at all: a letter of it says nothing.
-            ViewThatFits(in: .horizontal) {
-                place(file.oldPath.map { "from \($0)" } ?? file.folder)
-                place((file.folder as NSString).lastPathComponent)
-                Color.clear
-                    .frame(width: 0, height: 0)
-            }
-            FileFacts(change: file)
-            Spacer(minLength: 8)
-            ReviewedToggle(changes: changes, file: file)
-            stepper
-        }
-        .lineLimit(1)
-        .help(file.path)
-    }
-
-    private func place(_ words: String) -> some View {
-        Text(words)
-            .font(.system(size: 11.5))
-            .foregroundStyle(.secondary)
-            .fixedSize()
     }
 
     @ViewBuilder
@@ -91,13 +76,13 @@ struct DiffCardContent: View {
         let count = changes.files.count
         if count > 1, let position = changes.position {
             HStack(spacing: 0) {
-                GlyphButton(symbol: "chevron.left", label: "Previous file", help: "Previous file (←)") { changes.step(by: -1) }
+                GlyphButton(symbol: "chevron.up", label: "Previous file", help: "Previous file (←)") { changes.step(by: -1) }
                 Text("\(position + 1) of \(count)")
                     .font(.system(size: 11.5).monospacedDigit())
                     .foregroundStyle(.secondary)
                     .contentTransition(.identity)
                     .fixedSize()
-                GlyphButton(symbol: "chevron.right", label: "Next file", help: "Next file (→)") { changes.step(by: 1) }
+                GlyphButton(symbol: "chevron.down", label: "Next file", help: "Next file (→)") { changes.step(by: 1) }
             }
         }
     }

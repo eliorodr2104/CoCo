@@ -15,6 +15,15 @@ nonisolated enum GitGraphMetrics {
         dot + 3 + CGFloat(min(lane, lanes - 1)) * pitch
     }
 
+    /// From a commit down to the next, bending only between the two.
+    static func line(from start: CGPoint, to end: CGPoint) -> CGPath {
+        let half = (start.y + end.y) / 2
+        let path = CGMutablePath()
+        path.move(to: start)
+        path.addCurve(to: end, control1: CGPoint(x: start.x, y: half), control2: CGPoint(x: end.x, y: half))
+        return path
+    }
+
     /// Where the words start.
     static func indent(_ graph: GitGraph) -> CGFloat {
         x(of: graph.lanes - 1) + dot + 12

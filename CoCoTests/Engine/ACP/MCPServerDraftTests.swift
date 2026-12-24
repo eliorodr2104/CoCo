@@ -106,5 +106,40 @@ struct MCPServerDraftTests {
         let url = try #require(URL(string: draft.endpoint))
         #expect(try draft.result(id: original.id, others: [original]).server.transport == .http(url: url, headers: [:]))
     }
+
+    @Test("Secrets stay with the server they were saved for, unless the person sends them to the new one", arguments: [
+        ("https://a.example/mcp", "https://a.example/other", true),
+        ("https://a.example/mcp", "https://b.example/mcp", false),
+        ("https://a.example/mcp", "http://a.example/mcp", false),
+        ("https://a.example/mcp", "https://a.example:8443/mcp", false),
+        ("npx server", "npx  server", true),
+        ("npx server", "npx other", false),
+    ])
+    func destination(from old: String, to new: String, keeps: Bool) throws {
+        var original = try draft(old).result(id: UUID(), others: []).server
+        original.transport = switch original.transport {
+        case .stdio(let command, let args, _): .stdio(command: command, args: args, env: ["TOKEN": "ref"])
+        case .http(let url, _):                .http(url: url, headers: ["TOKEN": "ref"])
+        case .sse(let url, _):                 .sse(url: url, headers: ["TOKEN": "ref"])
+        }
+        func values(_ draft: MCPServerDraft) throws -> [String: String] {
+            switch try draft.result(id: original.id, others: [original]).server.transport {
+            case .stdio(_, _, let values), .http(_, let values), .sse(_, let values): values
+            }
+        }
+
+        var draft = MCPServerDraft(editing: original)
+        draft.endpoint = new
+        #expect(try values(draft) == (keeps ? ["TOKEN": "ref"] : [:]))
+        #expect((draft.savedValuesNotice?.contains("TOKEN") ?? false) == !keeps)
+
+        guard !keeps else { return }
+        #expect(draft.canKeepSavedValues)
+        draft.keepSavedValues()
+        #expect(try values(draft) == ["TOKEN": "ref"] && draft.savedValuesNotice == nil)
+        // Agreed for that one alone.
+        draft.endpoint += "x"
+        #expect(try values(draft).isEmpty == !draft.keepsSavedValues)
+    }
 }
 #endif

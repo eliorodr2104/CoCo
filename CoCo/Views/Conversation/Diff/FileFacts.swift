@@ -6,6 +6,9 @@ struct FileFacts: View {
 
     let change: GitFileChange
 
+    @Environment(\.cocoTheme)
+    private var theme
+
     @Environment(\.colorScheme)
     private var colorScheme
 
@@ -13,7 +16,7 @@ struct FileFacts: View {
         HStack(spacing: 6) {
             if let word {
                 Text(word)
-                    .foregroundStyle(change.status == .conflicted ? Color.red.legible(in: colorScheme) : .secondary)
+                    .foregroundStyle(change.status == .conflicted ? Color.red.legible(in: colorScheme, on: theme) : .secondary)
             }
             if let additions = change.additions, let deletions = change.deletions, additions + deletions > 0 {
                 LineCounts(additions: additions, deletions: deletions)

@@ -48,7 +48,7 @@ extension TranscriptController {
             add("Ask Again") { [weak self] in self?.perform(.replay, in: id) }
             add("Fork From Here") { [weak self] in self?.perform(.fork, in: id) }
         }
-        if RowGeometry.shape(of: row.item.kind) == .bubble, row.item.messageID != nil {
+        if row.item.messageID != nil {
             add("Select Message") { [weak self] in self?.click(id, modifiers: []) }
         }
         let actions = RowAction.actions(in: row.text)

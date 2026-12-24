@@ -7,6 +7,9 @@ struct LineCounts: View {
     let additions: Int
     let deletions: Int
 
+    @Environment(\.cocoTheme)
+    private var theme
+
     @Environment(\.colorScheme)
     private var colorScheme
 
@@ -14,11 +17,11 @@ struct LineCounts: View {
         HStack(spacing: 4) {
             if additions > 0 {
                 Text("+\(additions)")
-                    .foregroundStyle(Color.green.legible(in: colorScheme))
+                    .foregroundStyle(Color.green.legible(in: colorScheme, on: theme))
             }
             if deletions > 0 {
                 Text("−\(deletions)")
-                    .foregroundStyle(Color.red.legible(in: colorScheme))
+                    .foregroundStyle(Color.red.legible(in: colorScheme, on: theme))
             }
         }
         .monospacedDigit()

@@ -27,9 +27,7 @@ extension TranscriptController {
             guard let cell = collectionView.item(at: indexPath) as? TranscriptCell else { continue }
             let row = rows[indexPath.item]
             cell.rowView.show(selection: drawnSelection(ofRow: indexPath.item))
-            let isBubble = RowGeometry.shape(of: row.item.kind) == .bubble
-            cell.rowView.isBubbleSelected = isBubble
-                && (row.item.messageID.map(bubbleSelection.contains) ?? false)
+            cell.rowView.isBubbleSelected = row.item.messageID.map(bubbleSelection.contains) ?? false
         }
     }
 
@@ -48,13 +46,21 @@ extension TranscriptController {
             beginSelection(at: point, clickCount: 2)
         case .click(_, let modifiers):
             guard let hit = selectionPoint(at: point) else { return }
-            click(hit.itemID, modifiers: modifiers)
+            // An answer has no bubble to press: a plain click in its text selects nothing.
+            if modifiers.isDisjoint(with: [.command, .shift]),
+               rows.contains(where: { $0.item.id == hit.itemID && RowGeometry.shape(of: $0.item.kind) == .document }) {
+                focus(hit.itemID)
+                textSelection = nil
+                setBubbles([], anchor: nil)
+            } else {
+                click(hit.itemID, modifiers: modifiers)
+            }
         }
     }
 
     // MARK: Bubbles
 
-    /// The loaded rows whose message is selected as a bubble, in reading order.
+    /// The loaded rows whose message is selected whole, the person's or the agent's, in reading order.
     var selectedBubbleRows: [PreparedRow] {
         bubbleSelection.isEmpty ? [] : rows.filter { $0.item.messageID.map(bubbleSelection.contains) ?? false }
     }
@@ -66,7 +72,6 @@ extension TranscriptController {
         textSelection = nil
         focus(id)
         guard let index = rows.firstIndex(where: { $0.item.id == id }),
-              RowGeometry.shape(of: rows[index].item.kind) == .bubble,
               let message = rows[index].item.messageID
         else {
             setBubbles([], anchor: nil)
@@ -74,9 +79,7 @@ extension TranscriptController {
         }
         if modifiers.contains(.shift), let anchor = bubbleAnchor,
            let from = rows.firstIndex(where: { $0.item.messageID == anchor }) {
-            let range = rows[min(from, index)...max(from, index)]
-                .filter { RowGeometry.shape(of: $0.item.kind) == .bubble }
-                .compactMap(\.item.messageID)
+            let range = rows[min(from, index)...max(from, index)].compactMap(\.item.messageID)
             bubbleSelection = bubbleBase.union(range)
             showSelection()
         } else if modifiers.contains(.command) {
@@ -101,7 +104,6 @@ extension TranscriptController {
     /// other row, or with one of its actions reached, it runs as Return does.
     func toggleFocusedBubble() {
         guard let index = focusedIndex, rows.indices.contains(index), focusedAction?.id != rows[index].item.id,
-              RowGeometry.shape(of: rows[index].item.kind) == .bubble,
               rows[index].item.messageID != nil
         else { return activateFocused() }
         click(rows[index].item.id, modifiers: .command)
@@ -118,9 +120,7 @@ extension TranscriptController {
     /// one, and otherwise the bubble selection from the focused message.
     func extend(by step: Int) {
         guard textSelection?.isEmpty != false else { return extendSelection(byRow: step) }
-        let messages = rows.indices.filter {
-            RowGeometry.shape(of: rows[$0].item.kind) == .bubble && rows[$0].item.messageID != nil
-        }
+        let messages = rows.indices.filter { rows[$0].item.messageID != nil }
         guard !messages.isEmpty else { return }
         guard !bubbleSelection.isEmpty, let focused = focusedIndex else {
             let start = focusedIndex.flatMap { index in messages.first { $0 >= index } } ?? messages[messages.count - 1]
@@ -175,14 +175,11 @@ extension TranscriptController {
         return .init(itemID: id, offset: cell.rowView.nearestCharacter(to: local))
     }
 
-    /// Command A inside the transcript: every loaded message as a bubble, not
+    /// Command A inside the transcript: every loaded message, whoever wrote it, not
     /// the app. Copying it gives the text a select all of the rows would.
     func selectAll() {
         textSelection = nil
-        let ids = rows
-            .filter { RowGeometry.shape(of: $0.item.kind) == .bubble }
-            .compactMap(\.item.messageID)
-        setBubbles(Set(ids), anchor: bubbleAnchor)
+        setBubbles(Set(rows.compactMap(\.item.messageID)), anchor: bubbleAnchor)
     }
 
     /// Selects the focused row's whole text.

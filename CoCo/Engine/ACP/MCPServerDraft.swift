@@ -19,7 +19,8 @@ nonisolated struct MCPServerDraft: Sendable, Equatable {
         case nameMissing
         case nameTaken(String)
         case secretNameMissing
-        case secretNotSaved
+        case variableInvalid(String)
+        case secretNotSaved(KeychainSecretError)
 
         var message: String {
             switch self {
@@ -29,7 +30,10 @@ nonisolated struct MCPServerDraft: Sendable, Equatable {
             case .nameMissing:         "Give this server a name."
             case .nameTaken(let name): "A server named “\(name)” already exists."
             case .secretNameMissing:   "Name the environment variable."
-            case .secretNotSaved:      "Could not save the secret in the macOS Keychain."
+            case .variableInvalid(let name):
+                "“\(name)” is there twice, or is not a name a variable can have."
+            case .secretNotSaved(let error):
+                "Could not save the secret in the macOS Keychain. \(error.localizedDescription)"
             }
         }
     }
@@ -50,6 +54,8 @@ nonisolated struct MCPServerDraft: Sendable, Equatable {
     var secretValue = ""
     /// Environment variables or headers the edited server already has.
     var savedValues: [String: String] = [:]
+    /// Where the person agreed to send the saved values, other than where they went so far.
+    private var approvedDestination: [String]?
 
     init() {}
 
@@ -91,11 +97,44 @@ nonisolated struct MCPServerDraft: Sendable, Equatable {
         isRemote ? "Authorization" : "API_KEY"
     }
 
-    /// Saved values only mean something to the kind of server they were saved for.
+    /// Who is given the values: the origin of an address, or a whole command line, as any word of it can change
+    /// what runs. Nil while it cannot be told.
+    private var destination: [String]? {
+        isRemote
+            ? URL(string: trimmedEndpoint).map(Self.origin)
+            : try? Self.words(in: trimmedEndpoint)
+    }
+
+    private static func origin(of url: URL) -> [String] {
+        [url.scheme?.lowercased() ?? "", url.host()?.lowercased() ?? "", url.port.map(String.init) ?? ""]
+    }
+
+    /// Saved values stay with the server they were saved for, unless the person sends them to the new one.
     var keepsSavedValues: Bool {
-        guard let original else { return false }
-        let wasRemote = if case .stdio = original.transport { false } else { true }
-        return wasRemote == isRemote
+        guard let original, original.isRemote == isRemote, let destination else { return false }
+
+        let earlier = switch original.transport {
+        case .stdio(let command, let args, _): [command] + args
+        case .http(let url, _), .sse(let url, _): Self.origin(of: url)
+        }
+        return destination == earlier || destination == approvedDestination
+    }
+
+    /// Whether the values left behind could still be sent to the new server. They mean nothing to another kind of one.
+    var canKeepSavedValues: Bool {
+        !savedValues.isEmpty && !keepsSavedValues && original?.isRemote == isRemote && destination != nil
+    }
+
+    /// What becomes of the saved values when the server they were for is changed.
+    var savedValuesNotice: String? {
+        guard !savedValues.isEmpty, !keepsSavedValues else { return nil }
+
+        let names = savedValues.keys.sorted().formatted(.list(type: .and))
+        return "This is another server now. Saving removes what was stored for the earlier one: \(names)."
+    }
+
+    mutating func keepSavedValues() {
+        approvedDestination = destination
     }
 
     /// A short name read from the command or the address, used when none is typed.
@@ -146,10 +185,7 @@ nonisolated struct MCPServerDraft: Sendable, Equatable {
 
         let transport: MCPServerConfig.Transport
         if isRemote {
-            guard let url = URL(string: trimmedEndpoint),
-                  let scheme = url.scheme?.lowercased(),
-                  ["http", "https"].contains(scheme),
-                  url.host()?.isEmpty == false else { throw .endpointInvalid }
+            guard let url = Self.remoteURL(trimmedEndpoint) else { throw .endpointInvalid }
             transport = switch effectiveRemote {
             case .http: .http(url: url, headers: values)
             case .sse:  .sse(url: url, headers: values)
@@ -174,6 +210,15 @@ nonisolated struct MCPServerDraft: Sendable, Equatable {
             ),
             secretRef: secretRef
         )
+    }
+
+    static func remoteURL(_ text: String) -> URL? {
+        guard let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let scheme = url.scheme?.lowercased(),
+              ["http", "https"].contains(scheme),
+              url.host()?.isEmpty == false else { return nil }
+
+        return url
     }
 
     /// Splits a command line at its spaces, keeping quoted parts together as a shell would.

@@ -42,11 +42,18 @@ final class ShellModel {
         let git            = GitWorkspaceService()
         self.services     = services
         self.newChatID    = conversationID
-        self.source       = InMemoryConversationSource()
-        self.sidebar      = SidebarViewModel(
+        let sidebar        = SidebarViewModel(
             projects: isPreview
                 ? SidebarViewModel.makeSampleProjects(primaryThreadID: conversationID)
                 : []
+        )
+        self.sidebar      = sidebar
+        self.source       = InMemoryConversationSource(
+            onMessage: { [weak sidebar] id, date in
+                Task { @MainActor [weak sidebar] in
+                    sidebar?.recordMessage(in: id, at: date)
+                }
+            }
         )
         self.conversation = ConversationViewModel(
             conversationID  : conversationID,

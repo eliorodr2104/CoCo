@@ -1,92 +1,135 @@
 #if os(macOS)
 import SwiftUI
 
-/// The project's checkouts on one trunk: the one of this chat with its changed files, by folder where that helps, and
-/// the other worktrees after them.
+/// What changed in this chat's checkout as a tree: its files, by folder where that helps.
 struct ChangeTree: View {
 
-    static let margin: CGFloat = 18
-    private static let headHeight  : CGFloat = 32
-    private static let folderHeight: CGFloat = 28
+    static let margin      : CGFloat = 18
+    static let headHeight  : CGFloat = 34
+    static let folderHeight: CGFloat = 30
 
-    let changes      : GitChangesViewModel
-    let maximumHeight: CGFloat
-    let onShow       : (_ words: @escaping () -> QuoteOrigin?) -> Void
-    let onOpen       : (URL) -> Void
-    let onReveal     : (URL) -> Void
+    let changes   : GitChangesViewModel
+    let comparison: GitComparison
+    let card      : DiffCardModel
+    let onOpen    : (URL) -> Void
+    let onReveal  : (URL) -> Void
 
     /// Folders whose files are put away.
+    @Binding
+    var folded: Set<String>
+
+    /// The file under the pointer.
     @State
-    private var folded: Set<String> = []
+    private var pointed: String?
+
+    @Environment(\.cocoTheme)
+    private var theme
+
+    @Environment(\.colorScheme)
+    private var colorScheme
 
     @Environment(\.accessibilityReduceMotion)
     private var reducesMotion
 
     var body: some View {
+        let groups = changes.groups(of: comparison)
+        let last   = groups.last
+
         ScrollViewReader { scroll in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    checkout
-                    ForEach(changes.groups) { group in
-                        if let folder = group.folder { row(of: group, named: folder) }
-                        if !folded.contains(group.id) {
+                    head(hasMore: !groups.isEmpty || changes.emptyNote(of: comparison) != nil)
+                    ForEach(groups) { group in
+                        let isFolded = folded.contains(group.id)
+                        if let folder = group.folder {
+                            row(of: group, named: folder, hasMore: !isFolded || group.id != last?.id)
+                        }
+                        if !isFolded {
                             ForEach(group.files) { file in
-                                row(of: file, showsFolder: group.folder == nil)
+                                row(of: file, showsFolder: group.folder == nil, isLast: group.id == last?.id && file.id == group.files.last?.id)
                                     .id(file.path)
                             }
                         }
                     }
-                    if let note = changes.emptyNote { leaf(note) }
-                    ForEach(others) { worktree in
-                        row(of: worktree)
-                    }
+                    if let note = changes.emptyNote(of: comparison) { leaf(note) }
                 }
+                .overlay(alignment: .topLeading) { lights(on: groups) }
                 .padding(.horizontal, Self.margin)
-                .padding(.bottom, 10)
+                .padding(.bottom, 14)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(height: min(height, maximumHeight), alignment: .top)
             // Also when it was chosen over the composer.
-            .onChange(of: changes.selectedPath) { _, path in
-                if let path { withAnimation(reducesMotion ? nil : .easeOut(duration: 0.22)) { scroll.scrollTo(path) } }
+            .onChange(of: shown) { _, path in
+                if let path { withAnimation(reducesMotion ? nil : .smooth(duration: 0.24)) { scroll.scrollTo(path) } }
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Changed files")
     }
 
-    /// Every row has a height of its own, so the whole does without laying them out.
-    private var height: CGFloat {
-        let files = changes.groups.reduce(0) { height, group in
-            height + (group.folder == nil ? 0 : Self.folderHeight)
-                + (folded.contains(group.id) ? 0 : CGFloat(group.files.count) * ChangeFileRow.height)
+    /// The file whose lines are open.
+    private var shown: String? {
+        card.isOpen && changes.comparison == comparison ? changes.selectedPath : nil
+    }
+
+    // MARK: Light
+
+    @ViewBuilder
+    private func lights(on groups: [GitChangeGroup]) -> some View {
+        ZStack(alignment: .topLeading) {
+            if let pointed, pointed != shown, let place = Self.place(of: pointed, in: groups, folded: folded) {
+                TreeLight(place: place, color: .primary.opacity(0.55), glows: false)
+            }
+            if let shown, let place = Self.place(of: shown, in: groups, folded: folded) {
+                TreeLight(place: place, color: Color(theme.accentColorName).legible(in: colorScheme, on: theme), glows: true)
+            }
         }
-        return Self.headHeight * CGFloat(1 + others.count) + files + (changes.emptyNote == nil ? 0 : ChangeFileRow.height) + 10
     }
 
-    /// The other places the project is checked out in.
-    private var others: [GitWorktree] {
-        let root = changes.workspace?.rootURL.standardizedFileURL.path(percentEncoded: false)
-        return changes.worktrees.filter { !$0.isBare && $0.path.standardizedFileURL.path(percentEncoded: false) != root }
+    /// Every kind of row has a height of its own, so this is known without laying them out.
+    static func place(of path: String, in groups: [GitChangeGroup], folded: Set<String>) -> TreePlace? {
+        var top    = headHeight
+        var fork   = headHeight / 2
+        var radius = TreePath.head
+        for group in groups {
+            if group.folder != nil {
+                fork   = top + folderHeight / 2
+                radius = TreePath.knot
+                top   += folderHeight
+            }
+            let index = group.files.firstIndex { $0.path == path }
+            if folded.contains(group.id) {
+                if index != nil { return TreePlace(fork: fork, radius: radius, row: nil) }
+            } else {
+                if let index { return TreePlace(fork: fork, radius: radius, row: top + (CGFloat(index) + 0.5) * ChangeFileRow.height) }
+                top += CGFloat(group.files.count) * ChangeFileRow.height
+            }
+        }
+        return nil
     }
 
-    // MARK: Checkouts
+    // MARK: Rows
 
-    private var checkout: some View {
-        let reviewed = changes.reviewedCount
+    private func head(hasMore: Bool) -> some View {
+        let count    = changes.files(of: comparison).count
+        let reviewed = changes.comparison == comparison ? changes.reviewedCount : 0
 
-        return node(isHere: true) {
+        return HStack(spacing: 0) {
+            TreeRail(kind: .head(hasMore: hasMore))
             Text(changes.headerBranchTitle)
                 .font(.system(size: 13, weight: .semibold))
                 .truncationMode(.middle)
             Spacer(minLength: 8)
             if reviewed > 0 {
-                Text("\(reviewed) of \(changes.files.count) reviewed")
+                Text("\(reviewed) of \(count) reviewed")
                     .font(.system(size: 11).monospacedDigit())
                     .foregroundStyle(.secondary)
                     .fixedSize()
             }
         }
+        .lineLimit(1)
+        .frame(height: Self.headHeight)
+        .contentShape(Rectangle())
         .contextMenu {
             Button("Refresh", action: changes.refresh)
             if let root = changes.workspace?.rootURL {
@@ -97,55 +140,9 @@ struct ChangeTree: View {
         .accessibilityAddTraits(.isHeader)
     }
 
-    private func row(of worktree: GitWorktree) -> some View {
-        let path = worktree.path.path(percentEncoded: false)
-
-        return node(isHere: false) {
-            Text(worktree.branchName ?? worktree.headCommit.map { String($0.prefix(7)) } ?? "No branch")
-                .font(.system(size: 13))
-                .foregroundStyle(.secondary)
-                .truncationMode(.middle)
-                .layoutPriority(1)
-            Text((path as NSString).abbreviatingWithTildeInPath)
-                .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
-                .truncationMode(.head)
-            if worktree.isLocked {
-                Image(systemName: "lock")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel("Locked")
-            }
-            Spacer(minLength: 0)
-        }
-        .help(path)
-        .contextMenu {
-            Button("Reveal in Finder") { onReveal(worktree.path) }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Worktree")
-    }
-
-    /// A checkout is where the trunk has a knot: full for this one, hollow for the others.
-    private func node(isHere: Bool, @ViewBuilder words: () -> some View) -> some View {
-        HStack(spacing: TreeRail.gap) {
-            Circle()
-                .strokeBorder(.secondary, lineWidth: isHere ? 3.5 : 1.5)
-                .frame(width: 7, height: 7)
-                .frame(width: TreeRail.width)
-                .accessibilityHidden(true)
-            HStack(alignment: .firstTextBaseline, spacing: 6, content: words)
-        }
-        .lineLimit(1)
-        .frame(height: Self.headHeight)
-        .contentShape(Rectangle())
-    }
-
-    // MARK: Files
-
     private func leaf(_ words: String) -> some View {
         HStack(spacing: 0) {
-            TreeRail(reach: .none, isLast: others.isEmpty)
+            TreeRail(kind: .leaf(isLast: true))
             Text(words)
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
@@ -154,12 +151,11 @@ struct ChangeTree: View {
         .frame(height: ChangeFileRow.height)
     }
 
-    private func row(of group: GitChangeGroup, named folder: String) -> some View {
+    private func row(of group: GitChangeGroup, named folder: String, hasMore: Bool) -> some View {
         let isFolded = folded.contains(group.id)
 
         return HStack(spacing: 0) {
-            // Put away, it is what is chosen in it.
-            TreeRail(reach: isFolded && group.files.contains { $0.path == changes.selectedPath } ? .chosen : .none)
+            TreeRail(kind: .fork(hasMore: hasMore))
             Text(folder)
                 .foregroundStyle(.secondary)
                 .truncationMode(.head)
@@ -186,21 +182,24 @@ struct ChangeTree: View {
     }
 
     private func fold(_ group: GitChangeGroup) {
-        withAnimation(reducesMotion ? nil : .easeOut(duration: 0.16)) {
+        withAnimation(reducesMotion ? nil : .smooth(duration: 0.2)) {
             if folded.remove(group.id) == nil { folded.insert(group.id) }
         }
     }
 
-    private func row(of file: GitFileChange, showsFolder: Bool) -> some View {
+    private func row(of file: GitFileChange, showsFolder: Bool, isLast: Bool) -> some View {
         ChangeFileRow(
             change     : file,
             showsFolder: showsFolder,
-            isChosen   : file.path == changes.selectedPath,
+            isShown    : file.path == shown,
             isReviewed : changes.isReviewed(file),
             progress   : changes.progress(of: file),
-            isLast     : others.isEmpty && file.path == changes.files.last?.path,
-            onChoose   : { changes.select(file) },
-            onShow     : onShow
+            isLast     : isLast,
+            onHover    : { isOver in
+                // The row the pointer goes to can say so before the one it leaves.
+                if isOver { pointed = file.path } else if pointed == file.path { pointed = nil }
+            },
+            onPress    : { words in card.press(file, of: changes, from: words) }
         )
         .contextMenu { menu(for: file) }
     }
@@ -210,6 +209,7 @@ struct ChangeTree: View {
         Button(changes.isReviewed(change) ? "Mark as Not Reviewed" : "Mark as Reviewed") {
             changes.toggleReviewed(change)
         }
+        .disabled(!changes.canReview(change))
         if let file = changes.url(of: change) {
             Divider()
             Button("Open") { onOpen(file) }

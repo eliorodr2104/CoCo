@@ -2,8 +2,8 @@
 import AppKit
 import SwiftUI
 
-/// The scrolling text of `DiffCodeView`. What is taken from it goes to the composer as any piece of the chat does.
-struct DiffScrollView: NSViewRepresentable {
+/// The text of `DiffCodeView`, as high as all of its lines: what it is in scrolls. What is taken from it goes to the composer as any piece of the chat does.
+struct DiffLinesView: NSViewRepresentable {
 
     let changes : GitChangesViewModel
     let document: DiffDocument
@@ -24,34 +24,30 @@ struct DiffScrollView: NSViewRepresentable {
         Coordinator(pieces: pieces)
     }
 
-    func makeNSView(context: Context) -> NSScrollView {
-        let text   = context.coordinator.text
-        let scroll = NSScrollView()
-        scroll.drawsBackground       = false
-        scroll.hasVerticalScroller   = true
-        scroll.autohidesScrollers    = true
-        scroll.verticalScrollElasticity = .allowed
-        scroll.documentView          = text
-        scroll.wantsLayer            = true
-        // The last line can be read clear of the fade.
-        scroll.automaticallyAdjustsContentInsets = false
-        scroll.contentInsets         = NSEdgeInsets(top: 0, left: 0, bottom: 20, right: 0)
-        scroll.contentView.postsBoundsChangedNotifications = true
-        context.coordinator.follow(scroll.contentView)
-        return scroll
+    func makeNSView(context: Context) -> DiffTextView {
+        let text = context.coordinator.text
+        // As high as its lines, where it is told to be.
+        text.isVerticallyResizable = false
+        text.autoresizingMask      = []
+        return text
     }
 
-    func updateNSView(_ view: NSScrollView, context: Context) {
-        let text = context.coordinator.text
+    func updateNSView(_ text: DiffTextView, context: Context) {
+        fill(text, context)
+    }
+
+    /// Asked before the view is updated, for lines it does not have yet.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView text: DiffTextView, context: Context) -> CGSize? {
+        guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
+
+        fill(text, context)
+        return CGSize(width: width, height: text.height(forWidth: width))
+    }
+
+    private func fill(_ text: DiffTextView, _ context: Context) {
         context.coordinator.theme = theme
-        if text.document != nil, text.document?.path != document.path, !MotionPreferences.reducesMotion {
-            let fade = CATransition()
-            fade.type     = .fade
-            fade.duration = 0.18
-            view.layer?.add(fade, forKey: kCATransition)
-        }
         text.changes = changes
-        text.accent  = NSColor(Color(theme.accentColorName).legible(in: colorScheme))
+        text.accent  = NSColor(Color(theme.accentColorName).legible(in: colorScheme, on: theme))
         text.show(document, family: typography.family, pointSize: CGFloat(max(10, typography.size - 1)))
         text.show(reviewed: reviewed, notes: notes)
     }
@@ -80,13 +76,19 @@ struct DiffScrollView: NSViewRepresentable {
                 }
             }
             grip.find = { [weak self] event in self?.selection(under: event) }
+            text.onEnclosed = { [weak self] clip in self?.follow(clip) }
         }
 
         isolated deinit {
             if let scrolling { NotificationCenter.default.removeObserver(scrolling) }
         }
 
-        func follow(_ clip: NSClipView) {
+        private func follow(_ clip: NSClipView?) {
+            if let scrolling { NotificationCenter.default.removeObserver(scrolling) }
+            scrolling = nil
+            guard let clip else { return }
+
+            clip.postsBoundsChangedNotifications = true
             scrolling = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: .main) { [weak text] _ in
                 MainActor.assumeIsolated {
                     text?.placePill()

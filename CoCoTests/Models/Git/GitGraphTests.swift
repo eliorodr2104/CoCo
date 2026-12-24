@@ -1,3 +1,4 @@
+import SwiftUI
 import Testing
 @testable import CoCo
 
@@ -55,5 +56,17 @@ struct GitGraphTests {
         #expect(graph.rows.map(\.lane) == [0, 1, 0, 1, 0])
         #expect(graph.branch(of: 1) == 0 ..< 4 && graph.branch(of: 3) == 0 ..< 4)
         #expect(graph.branch(of: 0) == 0 ..< 5 && graph.branch(of: 4) == 0 ..< 5)
+    }
+
+    @Test("A line between two branches goes from the one's colour to the other's, and one within a branch keeps its own")
+    func blends() {
+        func resolved(_ colors: [Color]) -> [Color.Resolved] { colors.map { $0.resolve(in: EnvironmentValues()) } }
+        func distance(_ a: Color.Resolved, _ b: Color.Resolved) -> Float { max(abs(a.red - b.red), abs(a.green - b.green), abs(a.blue - b.blue)) }
+
+        let own   = (0 ... 1).flatMap { resolved(TranscriptColors.lanes(from: $0, to: $0, theme: .graphite)) }
+        let blend = resolved(TranscriptColors.lanes(from: 0, to: 1, theme: .graphite))
+        #expect(own.count == 2 && distance(own[0], own[1]) > 0.1)
+        #expect(distance(blend[0], own[0]) < 0.01 && distance(blend[blend.count - 1], own[1]) < 0.01)
+        #expect(zip(blend, blend.dropFirst()).allSatisfy { distance($0, $1) < distance(own[0], own[1]) / 2 })
     }
 }

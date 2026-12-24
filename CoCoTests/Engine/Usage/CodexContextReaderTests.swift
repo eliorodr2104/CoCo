@@ -41,6 +41,24 @@ struct CodexContextReaderTests {
         try append(String(next.dropFirst(40)) + #"{"type":"event_msg","payload":{"type":"token_count","info":null}}"# + "\n", to: file)
         let usage = await reader.context(of: thread, now: day)
         #expect(usage?.contextTokens == 60_000 && usage?.contextWindow == nil)
+        // The compaction was read before there was a count to tell it with, and is told once.
+        #expect(usage?.wasCompacted == true)
+        try append(count(61_000), to: file)
+        #expect(await reader.context(of: thread, now: day)?.wasCompacted == false)
+
+        // A thread that goes on days later is still found.
+        let later = Calendar.current.date(byAdding: .day, value: 40, to: day) ?? day
+        let old   = CodexContextReader(root: root)
+        #expect(await old.context(of: thread, now: later)?.contextTokens == 61_000)
+        try append(count(62_000), to: file)
+        #expect(await old.context(of: thread, now: later)?.contextTokens == 62_000)
+
+        // One that is nowhere is looked for everywhere once, and still where a new one would be.
+        let new  = UUID().uuidString.lowercased()
+        #expect(await old.context(of: new, now: day) == nil)
+        try Data(count(5).utf8).write(to: folder.appending(path: "rollout-y-\(new).jsonl"))
+        #expect(await old.context(of: new, now: later) == nil)
+        #expect(await old.context(of: new, now: day)?.contextTokens == 5)
 
         #expect(await reader.context(of: "../\(thread)", now: day) == nil)
         #expect(await CodexContextReader(root: root).context(of: UUID().uuidString, now: day) == nil)

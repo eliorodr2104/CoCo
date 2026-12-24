@@ -937,6 +937,7 @@ final class ConversationViewModel {
         var cancellation: Cancellation?
         if let turn = run.turn {
             reportUsage(of: turn)
+            Task { await acpRegistry.endTurn(turn.id) }
             if let sessionID = turn.sessionID {
                 // It stays until the agent is done with the turn, so a later one knows the session is not free yet.
                 let adapter = adaptersByKey[SessionAdapterKey(
@@ -1155,12 +1156,15 @@ final class ConversationViewModel {
         return bound.count == 1 ? bound.first : nil
     }
 
-    /// Says in the chat that another agent goes on with it, before the first message that agent is given.
+    /// Says in the chat that another agent goes on with it, over the first message that agent is given, which was
+    /// sent at `date`. Only once the agent has a session, as one that could not begin took nothing over.
     private func noteHandoff(
-        to selection: ModelSelection,
-        in id       : UUID
+        from previous: ModelProvider?,
+        to selection : ModelSelection,
+        in id        : UUID,
+        at date      : Date
     ) async {
-        guard let previous = await previousProvider(in: id), previous != selection.provider else { return }
+        guard let previous, previous != selection.provider else { return }
 
         lastProvider[id] = selection.provider
         // Nothing was said yet that another agent could go on from.
@@ -1173,7 +1177,8 @@ final class ConversationViewModel {
                 to   : selection.provider,
                 model: composer.title(of: selection)
             ),
-            in: id
+            in: id,
+            at: date
         )
     }
 
@@ -1202,14 +1207,18 @@ final class ConversationViewModel {
         runs[activeConversationID]?.replyTask?.cancel()
         // A turn sent right after Stop waits for the stopped one to be really over.
         let stopping = runs[activeConversationID]?.stopTask
-        runs[activeConversationID]?.replyTask = Task { [weak self] in
+        let turnID   = turn.id
+        runs[activeConversationID]?.replyTask = Task { [weak self, acpRegistry] in
+            defer { Task { await acpRegistry.endTurn(turnID) } }
             await stopping?.value
             // Cut loose, the turn gave its message back (`detachTurn`).
             guard let self, self.owns(turn) else { return }
-            await self.noteHandoff(to: requestedSelection, in: activeConversationID)
+            // Before the session is, which is then what the chat was last with.
+            let previous = await self.previousProvider(in: activeConversationID)
             guard self.owns(turn) else { return }
+            self.lastProvider[activeConversationID] = previous
             self.runs[activeConversationID]?.unsent = nil
-            _ = await source.appendMessage(
+            let sent = await source.appendMessage(
                 in         : activeConversationID,
                 authorID   : nil,
                 text       : outgoing.text,
@@ -1241,7 +1250,7 @@ final class ConversationViewModel {
                 }
                 let resolvedCWD = workspaceURL.standardizedFileURL.path
 
-                let client = try await self.acpRegistry.connect(provider: provider)
+                let client = try await self.acpRegistry.connect(provider: provider, for: turnID)
                 guard self.owns(turn) else { return }
 
                 let generation = self.connectionGeneration(for: provider, client: client)
@@ -1256,7 +1265,7 @@ final class ConversationViewModel {
                 self.runs[activeConversationID]?.client = client
                 self.ensureListener(for: provider, client: client, generation: generation)
 
-                let profile = await self.acpRegistry.profile(for: provider)
+                let profile = await self.acpRegistry.connectedProfile(for: provider)
                 guard self.owns(turn) else { return }
                 let resolvedProfilePath = profile?.executable
 
@@ -1282,7 +1291,7 @@ final class ConversationViewModel {
                     self.awaitingHistory.insert(activeConversationID)
                     self.sessionsByConversation.removeValue(forKey: activeConversationID)
                     let projectID = self.projectIDProvider?(activeConversationID)
-                    let mcpServers = await self.acpRegistry.effectiveMCPServers(
+                    let mcpServers = try await self.acpRegistry.effectiveMCPServers(
                         for         : provider,
                         projectID   : projectID,
                         capabilities: await Self.capabilities(of: client)
@@ -1353,6 +1362,9 @@ final class ConversationViewModel {
                     connectionGeneration: generation
                 )
 
+                await self.noteHandoff(from: previous, to: requestedSelection, in: activeConversationID, at: sent.createdAt)
+                guard self.owns(turn) else { return }
+
                 let adapter = ACPTurnAdapter(
                     store         : self.source,
                     conversationID: activeConversationID,
@@ -1382,8 +1394,8 @@ final class ConversationViewModel {
 
                 turn.promptedAt = .now
                 turn.model      = requestedSelection.model
-                self.lastProvider[activeConversationID]        = provider
-                self.sessionUsage[activeConversationID]?.model = requestedSelection.model
+                self.lastProvider[activeConversationID] = provider
+                self.sessionUsage[activeConversationID]?.ask(requestedSelection.model)
                 self.runs[activeConversationID]?.turn = turn
 
                 let stopReason = try await client.prompt(
@@ -1445,7 +1457,7 @@ final class ConversationViewModel {
                     await self.retire(routed.adapter, for: routed.key, wasPrompted: turn.promptedAt != nil)
                 }
                 guard self.owns(turn) else { return }
-                let profile = await self.acpRegistry.profile(for: provider)
+                let profile = await self.acpRegistry.connectedProfile(for: provider)
                 var usage: TurnUsage?
                 if turn.promptedAt != nil,
                    let client = self.runs[activeConversationID]?.client,

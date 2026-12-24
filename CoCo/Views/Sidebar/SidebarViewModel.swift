@@ -7,7 +7,10 @@ import Observation
 final class SidebarViewModel {
 
     var projects          : [SidebarProject]
-    var selectedThreadID  : UUID?
+    /// The chat on screen: its answers are read, however it was opened.
+    var selectedThreadID  : UUID? {
+        didSet { readReply() }
+    }
     var expandedProjectIDs: Set<UUID>
     var searchQuery       : String = ""
     var draftProjectID    : UUID?
@@ -29,6 +32,7 @@ final class SidebarViewModel {
         self.selectedThreadID   = selectedThreadID ?? projects.first?.threads.first?.id
         self.expandedProjectIDs = expandedProjectIDs ?? Set(projects.map(\.id))
         self.draftProjectID     = projects.first?.id
+        readReply()
     }
 
     var isSearching: Bool {
@@ -278,23 +282,32 @@ final class SidebarViewModel {
         onStateChanged?()
     }
 
-    /// An answer arrived in `threadID`. The chat on screen needs no sign of it.
+    /// An answer arrived in `threadID`. The chat on screen needs no sign of it, and another keeps it until opened.
     func noteReply(in threadID: UUID) {
         guard threadID != selectedThreadID else { return }
 
+        updateThread(threadID) { $0.hasUnreadReply = true }
         flashReply(in: threadID)
+        onStateChanged?()
+    }
+
+    private func readReply() {
+        guard selectedContext?.thread.hasUnreadReply == true, let selectedThreadID else { return }
+
+        updateThread(selectedThreadID) { $0.hasUnreadReply = false }
     }
 
     func flashReply(in threadID: UUID) {
         replies[threadID, default: 0] += 1
     }
 
+    /// A message was sent or received in `threadID`. An older one than the last changes nothing.
     func recordMessage(
         in threadID: UUID,
         at date: Date = Date()
     ) {
         updateThread(threadID) { thread in
-            thread.lastMessageAt = date
+            thread.lastMessageAt = max(thread.lastMessageAt, date)
         }
         onStateChanged?()
     }
@@ -388,7 +401,8 @@ final class SidebarViewModel {
                     SidebarThread(
                         title        : "Glass droplet animation",
                         lastMessageAt: now.addingTimeInterval(-1_400),
-                        status       : .finished
+                        status       : .finished,
+                        hasUnreadReply: true
                     ),
                     SidebarThread(
                         title        : "Model picker layout",

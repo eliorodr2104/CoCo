@@ -15,7 +15,9 @@ struct DebugCommands: Commands {
 
             Toggle("Show Sample Chat, with Its Toolbar", isOn: $state.showsShowcase)
             Button("Open Sample Context & Usage") { state.open(.usage) }
-            Button("Open Sample Details") { state.open(.details) }
+            Button("Open Sample Details") { state.open(.details(.changes)) }
+            Button("Open Sample Commits") { state.open(.details(.commits)) }
+            Button("Open Sample Worktrees") { state.open(.details(.worktrees)) }
             Button("Open Sample Changes over the Composer") { state.open(.changes) }
             Button("Play Sample Answer", action: state.playAnswer)
                 .disabled(!state.showsShowcase)
@@ -47,6 +49,12 @@ struct DebugCommands: Commands {
                 .disabled(!state.showsSteer)
             Button("Trigger Rim Wave", action: state.sendWave)
             Button("Flash Sidebar Reply Sheen", action: state.flashSheen)
+
+            Divider()
+
+            ForEach(SidebarPrototype.allCases, id: \.self) { prototype in
+                Button("Open \(prototype.title)…") { prototype.open() }
+            }
         }
     }
 }

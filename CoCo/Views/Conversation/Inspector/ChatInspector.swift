@@ -1,20 +1,33 @@
 #if os(macOS)
 import SwiftUI
 
-/// `Details`, the column beside a chat: what changed in its project, as a tree, and the lines of the file chosen in
-/// it. The chat stays the place to read them at length, in the glass over the composer.
+/// `Details`, the column beside a chat: what changed in its project as a tree, its commits and its worktrees. The
+/// changed lines themselves always open over the chat, in the glass above the composer.
 struct ChatInspector: View {
 
-    static let width: CGFloat = 340
+    static let width       : CGFloat = 360
+    /// The comparisons have to fit beside each other.
+    static let minimumWidth: CGFloat = 320
 
     let changes : GitChangesViewModel
-    let pieces  : PieceFlight
-    /// Opens the changes over the composer, from the words that were pressed.
-    let onShow  : (_ words: @escaping () -> QuoteOrigin?) -> Void
+    /// Where a file's lines are shown.
+    let card    : DiffCardModel
     let onOpen  : (URL) -> Void
     let onReveal: (URL) -> Void
+    /// Opens a worktree as a project, with a new chat.
+    let onOpenWorktree: (URL) -> Void
+    /// Whether a chat is working in a folder.
+    let isInUse : (URL) -> Bool
     /// Links the project to its folder; nil when there is no project.
     let onChooseFolder: (() -> Void)?
+
+    /// The folders whose files are put away, in every comparison.
+    @State
+    private var folded: Set<String> = []
+
+    /// The commit a new worktree is to start from.
+    @State
+    private var origin: GitHistory.Commit?
 
     @Environment(\.cocoTheme)
     private var theme
@@ -41,36 +54,52 @@ struct ChatInspector: View {
                     message: error
                 )
             } else if changes.workspace != nil {
-                GeometryReader { column in
-                    VStack(alignment: .leading, spacing: 0) {
-                        ComparisonWords(model: changes)
-                            .padding(.horizontal, ChangeTree.margin)
-                            .padding(.top, 8)
-                            .padding(.bottom, 12)
-
-                        ChangeTree(
-                            changes      : changes,
-                            // Half of the column at most, when there are lines to read under it.
-                            maximumHeight: changes.selected == nil ? .infinity : max(180, column.size.height * 0.45),
-                            onShow       : onShow,
-                            onOpen       : onOpen,
-                            onReveal     : onReveal
-                        )
-
-                        if let file = changes.selected {
-                            ChangePreview(
-                                changes: changes,
-                                file   : file,
-                                pieces : pieces,
-                                onShow : onShow
-                            )
-                        }
-                    }
+                VStack(spacing: 0) {
+                    InspectorHead(changes: changes)
+                    SectionPager(sections: GitSection.allCases, chosen: changes.section, page: page)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                }
+                // What was folded, or half written, is of its own project.
+                .id(changes.directoryURL)
+                .onChange(of: changes.directoryURL) {
+                    folded = []
+                    origin = nil
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color(theme.groundColorName))
+    }
+
+    @ViewBuilder
+    private func page(_ section: GitSection) -> some View {
+        switch section {
+        case .changes:
+            SectionPager(sections: changes.comparisons, chosen: changes.comparison) { comparison in
+                ChangeTree(
+                    changes   : changes,
+                    comparison: comparison,
+                    card      : card,
+                    onOpen    : onOpen,
+                    onReveal  : onReveal,
+                    folded    : $folded
+                )
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        case .commits:
+            CommitTree(changes: changes) { commit in
+                origin = commit
+                changes.select(.worktrees)
+            }
+        case .worktrees:
+            WorktreeList(
+                changes : changes,
+                origin  : $origin,
+                onOpen  : onOpenWorktree,
+                onReveal: onReveal,
+                isInUse : isInUse
+            )
+        }
     }
 }
 #endif

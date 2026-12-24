@@ -53,6 +53,12 @@ struct OnboardingMCPView: View {
                 addRow
                     .id(AnyHashable(Self.addRowID))
             }
+
+            if let error = viewModel.mcpSaveError {
+                Text(error)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
         }
         .animation(animation, value: openRow)
         .animation(animation, value: draft.endpoint.isEmpty)
@@ -60,6 +66,7 @@ struct OnboardingMCPView: View {
         .animation(animation, value: draft.effectiveRemote)
         .animation(animation, value: draft.savedValues.count)
         .animation(animation, value: draft.keepsSavedValues)
+        .animation(animation, value: draft.savedValuesNotice)
         .animation(animation, value: viewModel.mcpProblem)
         .animation(animation, value: viewModel.configuredMCPServers)
         .task {

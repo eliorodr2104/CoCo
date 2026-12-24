@@ -3,7 +3,9 @@ import Foundation
 /// Versioned, JSON-serializable snapshot of CoCo's sidebar hierarchy, conversation timeline,
 /// per-thread drafts, and provider-scoped remote session bindings (`COCO-011`, `COCO-012`).
 ///
-/// Explicitly excludes credentials, API keys, tokens, raw ACP transport frames, and attachment bytes.
+/// It has no field for credentials, raw ACP transport frames or attachment bytes. What people and agents write, and
+/// what commands print, is kept as it is: a token that shows up in there is saved in the clear, so the file is one
+/// only this account can open.
 nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
 
     static let currentSchemaVersion = 1
@@ -34,19 +36,33 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
         var title    : String
         var status   : SidebarThreadStatus
         var updatedAt: Date
+        // Optional, as whatever is added here has to be: a required field would make every file written before it
+        // look corrupt.
+        var hasUnreadReply: Bool?
+        var isPinned      : Bool?
+        var isArchived    : Bool?
+        var archivedAt    : Date?
 
         init(
-            id       : UUID,
-            projectID: UUID,
-            title    : String,
-            status   : SidebarThreadStatus = .idle,
-            updatedAt: Date
+            id            : UUID,
+            projectID     : UUID,
+            title         : String,
+            status        : SidebarThreadStatus = .idle,
+            updatedAt     : Date,
+            hasUnreadReply: Bool? = nil,
+            isPinned      : Bool? = nil,
+            isArchived    : Bool? = nil,
+            archivedAt    : Date? = nil
         ) {
-            self.id        = id
-            self.projectID = projectID
-            self.title     = title
-            self.status    = status
-            self.updatedAt = updatedAt
+            self.id             = id
+            self.projectID      = projectID
+            self.title          = title
+            self.status         = status
+            self.updatedAt      = updatedAt
+            self.hasUnreadReply = hasUnreadReply
+            self.isPinned       = isPinned
+            self.isArchived     = isArchived
+            self.archivedAt     = archivedAt
         }
     }
 
@@ -381,14 +397,22 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
     /// Rebuilds sidebar projects, thread ordering, and expanded project IDs from this snapshot.
     /// Does not fall back to `~` when a project's `folderPath` is missing or invalid.
     func restoreSidebarProjects() -> (projects: [SidebarProject], expandedProjectIDs: Set<UUID>) {
+        // Files of earlier versions say when a chat was made, and its messages when it was last used.
+        let lastMessages = messages.reduce(into: [UUID: Date]()) { dates, message in
+            dates[message.conversationID] = max(dates[message.conversationID] ?? message.createdAt, message.createdAt)
+        }
         var threadsByProject: [UUID: [SidebarThread]] = [:]
         for record in threads {
             threadsByProject[record.projectID, default: []].append(
                 SidebarThread(
-                    id           : record.id,
-                    title        : record.title,
-                    lastMessageAt: record.updatedAt,
-                    status       : record.status
+                    id            : record.id,
+                    title         : record.title,
+                    lastMessageAt : max(record.updatedAt, lastMessages[record.id] ?? record.updatedAt),
+                    status        : record.status,
+                    hasUnreadReply: record.hasUnreadReply ?? false,
+                    isPinned      : record.isPinned ?? false,
+                    isArchived    : record.isArchived ?? false,
+                    archivedAt    : record.archivedAt
                 )
             )
         }
@@ -419,7 +443,7 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
     }
 
     /// Explicitly marks work that was still in flight during a previous app session as interrupted
-    /// without automatically reissuing any prompts.
+    /// without automatically reissuing any prompts. An answer that came before and was not read stays unread.
     mutating func markInterruptedWork() {
         for index in threads.indices where [.working, .waiting].contains(threads[index].status) {
             threads[index].status = .error
@@ -481,11 +505,16 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
             for thread in project.threads {
                 threadRecords.append(
                     ThreadRecord(
-                        id       : thread.id,
-                        projectID: project.id,
-                        title    : thread.title,
-                        status   : thread.status,
-                        updatedAt: thread.lastMessageAt
+                        id            : thread.id,
+                        projectID     : project.id,
+                        title         : thread.title,
+                        status        : thread.status,
+                        updatedAt     : thread.lastMessageAt,
+                        // Said only when true, so a file without news stays as it was.
+                        hasUnreadReply: thread.hasUnreadReply ? true : nil,
+                        isPinned      : thread.isPinned ? true : nil,
+                        isArchived    : thread.isArchived ? true : nil,
+                        archivedAt    : thread.archivedAt
                     )
                 )
             }

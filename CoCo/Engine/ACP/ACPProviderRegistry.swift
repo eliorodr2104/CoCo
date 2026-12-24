@@ -14,9 +14,15 @@ actor ACPProviderRegistry {
     private var clients          : [ModelProvider: any ACPClientProtocol] = [:]
     /// Connections being opened, shared by the turns that ask for the same provider meanwhile.
     private var connecting       : [ModelProvider: Task<Result<any ACPClientProtocol, ACPError>, Never>] = [:]
+    /// The turns under way, by who answers them. A connection is not closed under them.
+    private var turns            : [UUID: ModelProvider] = [:]
+    /// What the connections that stay open for their turns were started with, once their profile was changed.
+    private var outgoing         : [ModelProvider: ACPAgentProfile] = [:]
     private var writes           = SerialTasks()
     private let clientFactory    : @Sendable (ACPAgentProfile, (any ACPPermissionHandling)?, ProviderDiagnosticsStore) -> any ACPClientProtocol
     private let permissionHandler: (any ACPPermissionHandling)?
+    /// Reads the secret a Keychain reference stands for.
+    private let secret           : @Sendable (String) throws -> String
 
     init(
         profiles         : [ModelProvider: ACPAgentProfile] = ACPAgentProfile.defaultProfiles,
@@ -25,7 +31,8 @@ actor ACPProviderRegistry {
         diagnostics      : ProviderDiagnosticsStore = ProviderDiagnosticsStore(),
         profileStore     : ProviderProfileStore? = nil,
         mcpStore         : MCPServerStore? = nil,
-        clientFactory    : (@Sendable (ACPAgentProfile, (any ACPPermissionHandling)?, ProviderDiagnosticsStore) -> any ACPClientProtocol)? = nil
+        clientFactory    : (@Sendable (ACPAgentProfile, (any ACPPermissionHandling)?, ProviderDiagnosticsStore) -> any ACPClientProtocol)? = nil,
+        secret           : (@Sendable (String) throws -> String)? = nil
     ) {
         self.profiles          = profiles
         self.mcpServers        = mcpServers
@@ -34,6 +41,7 @@ actor ACPProviderRegistry {
         self.profileStore      = profileStore
         self.mcpStore          = mcpStore
         #if os(macOS)
+        self.secret        = secret ?? { try KeychainSecretStore.secret(forRef: $0) }
         self.clientFactory = clientFactory ?? { profile, handler, diagnostics in
             switch profile.bridge {
             case .acp:
@@ -55,6 +63,7 @@ actor ACPProviderRegistry {
             }
         }
         #else
+        self.secret        = secret ?? { $0 }
         self.clientFactory = clientFactory ?? { profile, handler, diagnostics in
             ACPClient(
                 provider         : profile.provider,
@@ -93,6 +102,12 @@ actor ACPProviderRegistry {
         profiles[provider]
     }
 
+    /// What the agent that answers now was started with: the profile in use, unless it changed under a turn.
+    func connectedProfile(for provider: ModelProvider) -> ACPAgentProfile? {
+        outgoing[provider] ?? profiles[provider]
+    }
+
+    /// Applies to the next connection. Turns under way finish on the one they have.
     func setProfile(_ profile: ACPAgentProfile) async throws(ACPError) {
         let trimmed = profile.executable.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
@@ -100,17 +115,36 @@ actor ACPProviderRegistry {
         }
         var sanitized = profile
         sanitized.executable = trimmed
+        let isKept = keepForTurns(profile.provider)
         profiles[profile.provider] = sanitized
         overrides[profile.provider] = sanitized
         if let profileStore {
             try? await profileStore.saveOverrides(overrides)
         }
-        if let existing = clients.removeValue(forKey: profile.provider) {
-            await existing.disconnect()
+        if !isKept {
+            await disconnect(provider: profile.provider)
         }
     }
 
+    /// Before the profile of `provider` changes: whether its connection has turns to finish, and stays for them.
+    private func keepForTurns(_ provider: ModelProvider) -> Bool {
+        guard clients[provider] != nil, turns.values.contains(provider) else { return false }
+
+        outgoing[provider] = connectedProfile(for: provider)
+        return true
+    }
+
+    /// The turn has nothing more to ask of its connection.
+    func endTurn(_ id: UUID) async {
+        guard let provider = turns.removeValue(forKey: id),
+              outgoing[provider] != nil,
+              !turns.values.contains(provider) else { return }
+
+        await disconnect(provider: provider)
+    }
+
     func resetProfile(for provider: ModelProvider) async {
+        let isKept = keepForTurns(provider)
         if let preset = ACPAgentProfile.defaultProfiles[provider] {
             profiles[provider] = preset
         } else {
@@ -120,8 +154,8 @@ actor ACPProviderRegistry {
         if let profileStore {
             try? await profileStore.saveOverrides(overrides)
         }
-        if let existing = clients.removeValue(forKey: provider) {
-            await existing.disconnect()
+        if !isKept {
+            await disconnect(provider: provider)
         }
     }
 
@@ -133,47 +167,66 @@ actor ACPProviderRegistry {
         projectMCP
     }
 
-    func setMCPServers(_ servers: [MCPServerConfig]) {
+    /// Throws when they could not be saved: they are in use all the same, until the app quits.
+    func setMCPServers(_ servers: [MCPServerConfig]) async throws(PreservedJSONFileError) {
         mcpServers = servers
-        saveMCPServers()
+        try await saveMCPServers()
     }
 
-    /// The servers the agent can use, given what it said it supports. Only theirs are the secrets that are read.
+    /// Changes the servers as they are now, whoever changed them last, so nothing that was added is lost.
+    func updateMCPServers(
+        _ change: @Sendable (inout [MCPServerConfig]) -> Void
+    ) async throws(PreservedJSONFileError) {
+        change(&mcpServers)
+        try await saveMCPServers()
+    }
+
+    /// The servers the agent can use, given what it said it supports. Only theirs are the secrets that are read,
+    /// and one that cannot be read is told by the name of its server.
     func effectiveMCPServers(
         for provider: ModelProvider,
         projectID   : UUID?,
         capabilities: ACPAgentCapabilities
-    ) -> [MCPServerConfig] {
-        let bridge = profiles[provider]?.bridge ?? .acp
-        return MCPServerResolver.resolve(
+    ) throws(ACPError) -> [MCPServerConfig] {
+        let bridge  = connectedProfile(for: provider)?.bridge ?? .acp
+        let servers = MCPServerResolver.resolve(
             global      : mcpServers,
             project     : projectID.flatMap { projectMCP[$0] } ?? [],
             bridge      : bridge,
             capabilities: capabilities
         )
-        .compactMap { entry in
-            guard entry.isActive else { return nil }
-            return Self.resolvingKeychainSecrets(in: entry.config)
+        var resolved: [MCPServerConfig] = []
+        for server in servers where server.isActive {
+            resolved.append(try resolvingSecrets(in: server.config))
         }
+        return resolved
     }
 
     func setProjectMCPServers(
         _ servers: [MCPServerConfig],
         for projectID: UUID
-    ) {
+    ) async throws(PreservedJSONFileError) {
         projectMCP[projectID] = servers
-        saveMCPServers()
+        try await saveMCPServers()
     }
 
-    private func saveMCPServers() {
+    private func saveMCPServers() async throws(PreservedJSONFileError) {
         guard let mcpStore else { return }
 
-        writes.add { [mcpServers, projectMCP] in
-            try? await mcpStore.save(
-                global : mcpServers,
-                project: projectMCP
-            )
+        let saved: Result<Void, PreservedJSONFileError> = await withCheckedContinuation { continuation in
+            writes.add { [mcpServers, projectMCP] in
+                do throws(PreservedJSONFileError) {
+                    try await mcpStore.save(
+                        global : mcpServers,
+                        project: projectMCP
+                    )
+                    continuation.resume(returning: .success(()))
+                } catch {
+                    continuation.resume(returning: .failure(error))
+                }
+            }
         }
+        try saved.get()
     }
 
     /// Waits for the saves under way.
@@ -181,35 +234,38 @@ actor ACPProviderRegistry {
         await writes.finish()
     }
 
-    private static func resolvingKeychainSecrets(in config: MCPServerConfig) -> MCPServerConfig {
-        #if os(macOS)
+    private func resolvingSecrets(in config: MCPServerConfig) throws(ACPError) -> MCPServerConfig {
         var resolved = config
-        switch config.transport {
+        resolved.transport = switch config.transport {
         case .stdio(let command, let args, let env):
-            let expandedEnv = env.mapValues { value in
-                KeychainSecretStore.isReference(value)
-                    ? (KeychainSecretStore.secret(forRef: value) ?? "")
-                    : value
-            }
-            resolved.transport = .stdio(command: command, args: args, env: expandedEnv)
+            .stdio(command: command, args: args, env: try values(env, of: config.name))
         case .http(let url, let headers):
-            let expandedHeaders = headers.mapValues { value in
-                KeychainSecretStore.isReference(value)
-                    ? (KeychainSecretStore.secret(forRef: value) ?? "")
-                    : value
-            }
-            resolved.transport = .http(url: url, headers: expandedHeaders)
+            .http(url: url, headers: try values(headers, of: config.name))
         case .sse(let url, let headers):
-            let expandedHeaders = headers.mapValues { value in
-                KeychainSecretStore.isReference(value)
-                    ? (KeychainSecretStore.secret(forRef: value) ?? "")
-                    : value
-            }
-            resolved.transport = .sse(url: url, headers: expandedHeaders)
+            .sse(url: url, headers: try values(headers, of: config.name))
         }
         return resolved
+    }
+
+    private func values(
+        _ stored : [String: String],
+        of server: String
+    ) throws(ACPError) -> [String: String] {
+        #if os(macOS)
+        var values = stored
+        for (field, value) in stored where KeychainSecretStore.isReference(value) {
+            do {
+                values[field] = try secret(value)
+            } catch {
+                throw .notReady(
+                    "The secret “\(field)” of the MCP server “\(server)” could not be read. \(error.localizedDescription) "
+                        + "Add the server again with its secret in Settings → Tools & MCP, or turn it off."
+                )
+            }
+        }
+        return values
         #else
-        return config
+        return stored
         #endif
     }
 
@@ -221,11 +277,21 @@ actor ACPProviderRegistry {
             throw .unsupportedProvider(provider)
         }
         let created = clientFactory(profile, permissionHandler, diagnostics)
-        clients[provider] = created
+        clients[provider]  = created
+        outgoing[provider] = nil
         return created
     }
 
-    func connect(provider: ModelProvider) async throws(ACPError) -> any ACPClientProtocol {
+    /// The connection to `provider`, opened if need be. The turn that asks for it keeps it until `endTurn(_:)`.
+    func connect(
+        provider  : ModelProvider,
+        for turnID: UUID? = nil
+    ) async throws(ACPError) -> any ACPClientProtocol {
+        if let turnID {
+            turns[turnID] = provider
+        } else if outgoing[provider] != nil {
+            throw .notReady("\(provider.title) is still answering with its earlier settings. Try again once it is done.")
+        }
         if let opening = connecting[provider] {
             return try await opening.value.get()
         }
@@ -266,6 +332,7 @@ actor ACPProviderRegistry {
     }
 
     func disconnect(provider: ModelProvider) async {
+        outgoing[provider] = nil
         guard let existing = clients.removeValue(forKey: provider) else { return }
         await existing.disconnect()
     }
@@ -273,6 +340,7 @@ actor ACPProviderRegistry {
     func disconnectAll() async {
         let active = clients.values
         clients.removeAll()
+        outgoing.removeAll()
         // Side by side: the app may be quitting, and a slow one must not keep the others running.
         await withTaskGroup { group in
             for client in active {

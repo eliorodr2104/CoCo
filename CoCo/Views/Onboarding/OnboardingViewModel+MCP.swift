@@ -55,12 +55,14 @@ extension OnboardingViewModel {
 
         if let ref = result.secretRef {
             let secret = draft.secretValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard KeychainSecretStore.setSecret(secret, forRef: ref) else {
-                mcpProblem = .secretNotSaved
+            do {
+                try KeychainSecretStore.setSecret(secret, forRef: ref)
+            } catch {
+                mcpProblem = .secretNotSaved(error)
                 return false
             }
         }
-        await updateMCPServers { servers in
+        let isSaved = await updateMCPServers { servers in
             if let index = servers.firstIndex(where: { $0.id == id }) {
                 // Its switch stays usable while it is edited.
                 let isEnabled = servers[index].isEnabled
@@ -72,6 +74,9 @@ extension OnboardingViewModel {
             // Together with the list, so the row closes on the server it now shows.
             closeMCPEditor()
         }
+        // The file still names the earlier ones until it is written.
+        guard isSaved else { return true }
+
         // Secrets the edited server no longer uses would otherwise stay in the Keychain forever.
         for ref in (draft.original?.secretRefs ?? []).subtracting(result.server.secretRefs) {
             KeychainSecretStore.deleteSecret(forRef: ref)
@@ -80,23 +85,34 @@ extension OnboardingViewModel {
     }
 
     func removeMCPServer(_ server: MCPServerConfig) async {
-        await updateMCPServers { servers in
+        let isSaved = await updateMCPServers { servers in
             servers.removeAll { $0.id == server.id }
         }
-        for ref in server.secretRefs {
-            KeychainSecretStore.deleteSecret(forRef: ref)
+        if isSaved {
+            for ref in server.secretRefs {
+                KeychainSecretStore.deleteSecret(forRef: ref)
+            }
         }
         if mcpDraft.original?.id == server.id {
             closeMCPEditor()
         }
     }
 
-    /// Always starts from what is stored, as Settings may have changed it since.
-    private func updateMCPServers(_ change: (inout [MCPServerConfig]) -> Void) async {
+    /// Always starts from what is stored, as Settings may have changed it since. False when it could not be saved,
+    /// which the list then says.
+    @discardableResult
+    private func updateMCPServers(_ change: (inout [MCPServerConfig]) -> Void) async -> Bool {
         var servers = await storedMCPServers()
         change(&servers)
         configuredMCPServers = servers
-        await services.acpRegistry.setMCPServers(servers)
+        do {
+            try await services.acpRegistry.setMCPServers(servers)
+            mcpSaveError = nil
+            return true
+        } catch {
+            mcpSaveError = "Your servers work until you quit CoCo, but could not be saved. \(error.localizedDescription)"
+            return false
+        }
     }
 
     private func storedMCPServers() async -> [MCPServerConfig] {

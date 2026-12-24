@@ -22,7 +22,7 @@ struct ContextButton: View {
         let provider  = selection.provider
         // Another agent begins with nothing, before its first message too.
         let usage     = conversation.sessionUsage[conversation.conversationID].flatMap { $0.provider == provider ? $0 : nil }
-        let context   = usage?.context ?? .waiting
+        let context   = usage?.context(for: selection.model) ?? .waiting
         let warns     = limits?.windows.contains { $0.used > Self.planWarning } == true
 
         Button {
@@ -38,6 +38,7 @@ struct ContextButton: View {
                 provider  : provider,
                 model     : conversation.composer.title(of: selection),
                 usage     : usage,
+                context   : context,
                 limits    : limits,
                 loadWeek  : loadWeek,
                 onSettings: {

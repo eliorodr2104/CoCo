@@ -36,7 +36,7 @@ Default to asking on controllable routes. Display provider-managed behavior on n
 
 ## Files
 
-- Inspect [ACPPermissionHandling.swift](../../CoCo/Core/ACP/ACPPermissionHandling.swift), [ACPPermissionBridge.swift](../../CoCo/Engine/ACP/ACPPermissionBridge.swift), [ACPPermissionOption.swift](../../CoCo/Models/ACP/ACPPermissionOption.swift), [ACPPermissionRequest.swift](../../CoCo/Models/ACP/ACPPermissionRequest.swift), [ACPPermissionBanner.swift](../../CoCo/Views/Conversation/Composer/Controls/ACPPermissionBanner.swift), [ACPClient.swift](../../CoCo/Engine/ACP/ACPClient.swift), [ClaudeCLIClient.swift](../../CoCo/Engine/ACP/ClaudeCLIClient.swift), [CodexCLIClient.swift](../../CoCo/Engine/ACP/CodexCLIClient.swift), [ConversationViewModel.swift](../../CoCo/Views/Conversation/ConversationViewModel.swift).
+- Inspect [ACPPermissionHandling.swift](../../CoCo/Core/ACP/ACPPermissionHandling.swift), [ACPPermissionBridge.swift](../../CoCo/Engine/ACP/ACPPermissionBridge.swift), [ACPPermissionOption.swift](../../CoCo/Models/ACP/ACPPermissionOption.swift), [ACPPermissionRequest.swift](../../CoCo/Models/ACP/ACPPermissionRequest.swift), [AgentInteractionBubbleView.swift](../../CoCo/Views/Conversation/Transcript/Rows/AgentInteractionBubbleView.swift), [ACPClient.swift](../../CoCo/Engine/ACP/ACPClient.swift), [ClaudeCLIClient.swift](../../CoCo/Engine/ACP/ClaudeCLIClient.swift), [CodexCLIClient.swift](../../CoCo/Engine/ACP/CodexCLIClient.swift), [ConversationViewModel.swift](../../CoCo/Views/Conversation/ConversationViewModel.swift).
 - Proposed additions include `CoCo/Engine/ACP/ACPPermissionPolicy.swift`.
 
 ## Verification

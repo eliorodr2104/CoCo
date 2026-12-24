@@ -81,4 +81,19 @@ struct TranscriptWindowTests {
         window = try await window.refreshingTail(from: source)
         #expect(RunningTurn(ConversationProjection.project(window)) == nil)
     }
+
+    @Test("Another agent is announced over the message it was sent, also once that message is on screen")
+    func announcesAnotherAgent() async throws {
+        for number in 1 ... 6 { await source.appendEvent(in: chat, type: .toolCompleted, summary: "Read \(number)", timestamp: date(number)) }
+        await source.appendMessage(in: chat, authorID: agent, text: "Before", createdAt: date(7))
+        let sent   = await source.appendMessage(in: chat, text: "Go on", createdAt: date(8))
+        var window = try await TranscriptWindow.opening(chat, around: nil, from: source)
+        window     = try await window.refreshingTail(from: source)
+
+        await source.appendHandoff(ProviderHandoff(from: .claudeCode, to: .codex, model: "m"), in: chat, at: sent.createdAt)
+        window = try await window.refreshingTail(from: source)
+        let items = ConversationProjection.project(window)
+        let index = try #require(items.firstIndex { if case .providerChanged = $0.kind { true } else { false } })
+        #expect(items[index - 1].copyText == "Before" && items[index + 1].copyText == "Go on")
+    }
 }

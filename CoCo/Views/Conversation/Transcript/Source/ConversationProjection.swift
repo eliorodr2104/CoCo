@@ -27,6 +27,8 @@ nonisolated enum ConversationProjection {
 
             var tieBreaker: Int {
                 switch self {
+                // It is dated as the message it stands over.
+                case .event(let e) where e.type == .providerChanged: 0
                 case .event(let e): e.localOrder
                 case .message(let m): m.sequence
                 }

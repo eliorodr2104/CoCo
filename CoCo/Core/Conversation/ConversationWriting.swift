@@ -43,10 +43,18 @@ nonisolated protocol ConversationWriting: Sendable {
         authorID       : UUID?
     ) async -> ConversationEvent
 
-    /// Notes that another agent goes on with `conversation`.
+    /// Notes that another agent goes on with `conversation` from `date`.
     func appendHandoff(
         _ handoff      : ProviderHandoff,
-        in conversation: UUID
+        in conversation: UUID,
+        at date        : Date
+    ) async
+
+    /// Says more in an event that is there already.
+    func updateEvent(
+        _ id           : UUID,
+        in conversation: UUID,
+        summary        : String
     ) async
 
     func updateInteraction(

@@ -108,7 +108,7 @@ extension DiffTextView {
 
     private func placeToggles() {
         var shown = Set<Int>()
-        if let document, document.hunks.count > 1,
+        if let document, hasToggles,
            let first = line(at: visibleRect.origin), let last = line(at: CGPoint(x: 0, y: visibleRect.maxY)) {
             for (index, hunk) in document.hunks.enumerated() where hunk.lowerBound > first && hunk.lowerBound - 1 <= last {
                 guard let frame = frame(ofLine: hunk.lowerBound - 1) else { continue }
@@ -142,9 +142,15 @@ extension DiffTextView {
         return toggle
     }
 
+    private var hasToggles: Bool {
+        guard let document, document.hunks.count > 1 else { return false }
+
+        return changes?.selected.map { changes?.canReview($0) == true } ?? true
+    }
+
     /// The room the button at the end of a hunk's line takes from its words.
     var toggleRoom: CGFloat {
-        guard let document, document.hunks.count > 1 else { return 0 }
+        guard hasToggles else { return 0 }
 
         return (bounds.width >= Self.roomForWords ? 76 : 22) + HunkToggle.gap
     }

@@ -34,18 +34,21 @@ extension TranscriptRowView {
         if isOutlined, !isBubbleSelected { strokeFocus(NSBezierPath(cgPath: path)) }
     }
 
-    /// Draws borderless assistant replies without bubble chrome or box selection, keeping flash, focus and quotes.
+    /// Draws borderless assistant replies without bubble chrome, keeping selection, flash, focus and quotes.
     func drawDocument(
         _ row   : PreparedRow,
         geometry: RowGeometry
     ) {
         let surface = geometry.surface
         let path    = NSBezierPath(cgPath: BubblePath.outline(around: surface))
-        if flashAmount > 0 {
+        if isBubbleSelected {
+            NSColor.labelColor.withAlphaComponent(0.10).setFill()
+            path.fill()
+        } else if flashAmount > 0 {
             TranscriptColors.accent(style.theme).withAlphaComponent(0.18 * flashAmount).setFill()
             path.fill()
         }
-        if isOutlined {
+        if isOutlined, !isBubbleSelected {
             strokeFocus(path)
         }
         drawQuotes(of: row, in: nil)

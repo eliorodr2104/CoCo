@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import SwiftUI
 
 /// Transcript surfaces of the chosen theme and the syntax palette, all backed by `Assets.xcassets`
 /// so they adapt to Light and Dark by themselves.
@@ -39,6 +40,22 @@ nonisolated enum TranscriptColors {
         case .type:    "SyntaxType"
         }
         return NSColor(named: assetName) ?? .labelColor
+    }
+
+    /// A branch among the lanes of a history.
+    static func lane(_ lane: Int, theme: CoCoTheme) -> NSColor {
+        let others: [CodeToken.Kind] = [.string, .keyword, .number, .type]
+        return lane == 0 ? accent(theme) : syntax(others[(lane - 1) % others.count])
+    }
+
+    /// From a branch's colour to another's in even steps, for the line that goes from the one to the other. They are
+    /// mixed as the eye sees them, so that no step is grey.
+    static func lanes(from start: Int, to end: Int, theme: CoCoTheme) -> [Color] {
+        let first = Color(nsColor: lane(start, theme: theme))
+        guard start != end else { return [first] }
+
+        let last = Color(nsColor: lane(end, theme: theme))
+        return (0 ... 6).map { first.mix(with: last, by: Double($0) / 6, in: .perceptual) }
     }
 
     /// Made on each use: a colour given an alpha keeps the appearance it was made in.

@@ -38,8 +38,10 @@ actor CodexContextReader {
     }
 
     private struct Place {
-        let file  : URL
-        var offset: UInt64
+        let file        : URL
+        var offset      : UInt64
+        /// It compacted since the last count that was given.
+        var wasCompacted = false
     }
 
     /// The most of one turn that is read; what matters is at its end.
@@ -47,6 +49,8 @@ actor CodexContextReader {
 
     private let root: URL
     private var places: [String: Place] = [:]
+    /// Threads that were looked for in every folder and are in none, which is only done once.
+    private var missing: Set<String> = []
 
     init(root: URL) {
         self.root = root
@@ -73,16 +77,20 @@ actor CodexContextReader {
         // A last line still being written is read whole next time.
         let whole = data.lastIndex(of: 0x0A).map { data[...$0] } ?? data[data.startIndex..<data.startIndex]
         place.offset     = start + UInt64(whole.count)
+        let usage        = Self.usage(in: whole, wasCompacted: &place.wasCompacted)
         places[threadID] = place
-        return Self.usage(in: whole)
+        return usage
     }
 
-    private static func usage(in data: Data) -> TurnUsage? {
+    /// `wasCompacted` is what no count has told yet, before and after `data`.
+    private static func usage(
+        in data     : Data,
+        wasCompacted: inout Bool
+    ) -> TurnUsage? {
         let counts    = Data(#""type":"token_count""#.utf8)
         let compacted = Data(#""type":"compacted""#.utf8)
         let decoder   = JSONDecoder()
         var usage: TurnUsage?
-        var wasCompacted = false
 
         for line in data.split(separator: 0x0A) {
             // The kind of a line comes before what it holds.
@@ -92,15 +100,17 @@ actor CodexContextReader {
             } else if head.range(of: counts) != nil,
                       let info = (try? decoder.decode(Line.self, from: line))?.payload?.info,
                       let total = info.last?.total, total >= 0 {
+                let before = usage?.wasCompacted ?? false
                 usage = TurnUsage(contextTokens: total, contextWindow: info.window.flatMap { $0 > 0 ? $0 : nil })
+                usage?.wasCompacted = before || wasCompacted
+                wasCompacted = false
             }
         }
-        usage?.wasCompacted = wasCompacted
         return usage
     }
 
     /// Codex files a session under the day it began: a thread CoCo has just started is under today or, around
-    /// midnight, a day beside it.
+    /// midnight, a day beside it. One that goes on from an earlier day is looked for back from the last folder.
     private func find(_ threadID: String, now: Date) -> URL? {
         guard UUID(uuidString: threadID) != nil else { return nil }
 
@@ -113,12 +123,34 @@ actor CodexContextReader {
             let folder = [(parts.year ?? 0, 4), (parts.month ?? 0, 2), (parts.day ?? 0, 2)].reduce(root) { folder, part in
                 folder.appending(path: part.0.formatted(.number.grouping(.never).precision(.integerLength(part.1...))))
             }
-            let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-            if let file = files?.first(where: { $0.lastPathComponent.hasSuffix("\(threadID).jsonl") }) {
-                return file
+            if let file = Self.file(of: threadID, in: folder) { return file }
+        }
+        guard !missing.contains(threadID) else { return nil }
+
+        for year in Self.folders(in: root) {
+            for month in Self.folders(in: year) {
+                for day in Self.folders(in: month) {
+                    if let file = Self.file(of: threadID, in: day) { return file }
+                }
             }
         }
+        missing.insert(threadID)
         return nil
+    }
+
+    private static func file(of threadID: String, in folder: URL) -> URL? {
+        contents(of: folder).first { $0.lastPathComponent.hasSuffix("\(threadID).jsonl") }
+    }
+
+    /// The years, months or days in `folder`, the last first.
+    private static func folders(in folder: URL) -> [URL] {
+        contents(of: folder)
+            .filter { Int($0.lastPathComponent) != nil }
+            .sorted { $0.lastPathComponent > $1.lastPathComponent }
+    }
+
+    private static func contents(of folder: URL) -> [URL] {
+        (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
     }
 }
 #endif

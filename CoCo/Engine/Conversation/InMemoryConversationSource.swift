@@ -8,15 +8,19 @@ actor InMemoryConversationSource: ConversationWindowSource, ConversationWriting 
     /// Deleted conversations: a turn that was stopped with one may still write its last event.
     private var removed: Set<UUID> = []
     private var onMutation: (@Sendable () -> Void)?
+    /// Told of every message as it is written, whoever wrote it.
+    private let onMessage: (@Sendable (_ conversation: UUID, _ date: Date) -> Void)?
 
     init(
         messages: [UUID: [MessageSnapshot]] = [:],
         events: [UUID: [ConversationEvent]] = [:],
-        onMutation: (@Sendable () -> Void)? = nil
+        onMutation: (@Sendable () -> Void)? = nil,
+        onMessage: (@Sendable (_ conversation: UUID, _ date: Date) -> Void)? = nil
     ) {
         self.messagesByConversation = messages
         self.eventsByConversation = events
         self.onMutation = onMutation
+        self.onMessage = onMessage
     }
 
     func setOnMutation(_ handler: (@Sendable () -> Void)?) {
@@ -119,6 +123,7 @@ actor InMemoryConversationSource: ConversationWindowSource, ConversationWriting 
         list.append(message)
         messagesByConversation[conversation] = list
         onMutation?()
+        onMessage?(conversation, createdAt)
         return message
     }
 
@@ -201,18 +206,44 @@ actor InMemoryConversationSource: ConversationWindowSource, ConversationWriting 
 
     func appendHandoff(
         _ handoff: ProviderHandoff,
-        in conversation: UUID
+        in conversation: UUID,
+        at date: Date
     ) {
         var list = eventsByConversation[conversation] ?? []
         list.append(
             ConversationEvent(
                 conversationID: conversation,
+                timestamp: date,
                 localOrder: (list.map(\.localOrder).max() ?? 0) + 1,
                 type: .providerChanged,
                 handoff: handoff
             )
         )
         eventsByConversation[conversation] = list
+        onMutation?()
+    }
+
+    func updateEvent(
+        _ id: UUID,
+        in conversation: UUID,
+        summary: String
+    ) {
+        guard let index = eventsByConversation[conversation]?.lastIndex(where: { $0.id == id }),
+              let existing = eventsByConversation[conversation]?[index] else { return }
+
+        eventsByConversation[conversation]?[index] = ConversationEvent(
+            id: existing.id,
+            conversationID: existing.conversationID,
+            authorID: existing.authorID,
+            timestamp: existing.timestamp,
+            localOrder: existing.localOrder,
+            type: existing.type,
+            summary: summary,
+            detail: existing.detail,
+            interaction: existing.interaction,
+            suggestions: existing.suggestions,
+            handoff: existing.handoff
+        )
         onMutation?()
     }
 

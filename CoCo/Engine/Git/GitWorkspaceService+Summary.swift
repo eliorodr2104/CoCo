@@ -8,14 +8,7 @@ nonisolated extension GitWorkspaceService {
     func summary(at directoryURL: URL) async throws(GitError) -> GitSummary {
         try validateDirectory(directoryURL)
 
-        // File by file, as the changes list them; by folder where there are too many to name.
-        var list: Data
-        do {
-            list = try await output(of: Self.status(untracked: "all"), in: directoryURL)
-        } catch .outputLimitExceeded {
-            list = try await output(of: Self.status(untracked: "normal"), in: directoryURL)
-        }
-        let status = GitOutputParser.parseStatus(data: list)
+        let status = try await status(in: directoryURL).snapshot
         let lines = status.isUnborn || status.entries.allSatisfy(\.isUntracked)
             ? []
             : GitOutputParser.parseNumstat(
@@ -43,10 +36,6 @@ nonisolated extension GitWorkspaceService {
         )
         let refs = Set(String(decoding: known ?? Data(), as: UTF8.self).split(separator: "\n").map(String.init))
         return (names + names.map { "origin/\($0)" }).first(where: refs.contains)
-    }
-
-    private static func status(untracked: String) -> [String] {
-        ["status", "--porcelain=v2", "-z", "--branch", "--untracked-files=\(untracked)"]
     }
 
     private func output(of arguments: [String], in directoryURL: URL) async throws(GitError) -> Data {

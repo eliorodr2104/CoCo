@@ -27,6 +27,7 @@ struct ConversationTurnIsolationTests {
         private var cancelHandler  : @Sendable (String) async -> Void
         private var newSessionCount: Int = 0
         private(set) var givenServers: [MCPServerConfig] = []
+        private var sessionError   : ACPError?
         private var cancelledIDs   : [String] = []
         private var promptCalls    : [(sessionID: String, text: String)] = []
 
@@ -68,9 +69,14 @@ struct ConversationTurnIsolationTests {
             cwd       : String,
             mcpServers: [MCPServerConfig]
         ) async throws(ACPError) -> String {
+            if let sessionError { throw sessionError }
             newSessionCount += 1
             givenServers = mcpServers
             return newSessionCount == 1 ? nextSessionID : "\(nextSessionID)-\(newSessionCount)"
+        }
+
+        func failNewSessions(with error: ACPError?) {
+            sessionError = error
         }
 
         func remoteSessionID(for sessionID: String) async -> String? {

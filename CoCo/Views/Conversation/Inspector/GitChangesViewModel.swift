@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// What changed in the project's checkout, as `Details` and the diff over the composer both show it: they share
-/// the comparison and the file. It only reads (`COCO-014`), and what is read last wins.
+/// the comparison and the file. `Details` have its commits and its worktrees too (`COCO-014`). What is read last wins.
 @Observable
 @MainActor
 final class GitChangesViewModel {
@@ -23,8 +23,11 @@ final class GitChangesViewModel {
         let files  : [GitFileChange]
         /// The changed lines of each file, by its path.
         let patches: [String: GitFilePatch]
-        /// What tells one state of each hunk of those lines from another.
+        /// What tells one state of each hunk of those lines from another. Only of files whose lines are all shown: the
+        /// others cannot be reviewed here.
         let prints : [String: [Int]]
+        /// The file the patch was cut in the middle of.
+        let cutPath: String?
         let longest: Int
         /// Why a new file has no lines, by its path.
         let notes  : [String: String]
@@ -48,6 +51,7 @@ final class GitChangesViewModel {
     private var loadTask: Task<Void, Never>?
     private var loadGeneration: UInt64 = 0
     private var documentTask: Task<Void, Never>?
+    private var sectionTask: Task<Void, Never>?
 
     private(set) var directoryURL: URL?
     private(set) var workspace: GitWorkspace?
@@ -57,6 +61,16 @@ final class GitChangesViewModel {
     private(set) var errorMessage: String?
 
     private(set) var comparison: GitComparison = .uncommitted
+    /// The part of `Details` that is looked at.
+    private(set) var section: GitSection = .changes
+    /// The latest commits; nil until they are read.
+    private(set) var graph: GitGraph?
+    private(set) var graphError: String?
+    /// How each worktree was found, by its id. One not looked at yet is not there.
+    private(set) var worktreeStates: [GitWorktree.ID: GitWorktreeState] = [:]
+    /// A worktree is being made or removed.
+    private(set) var isChangingWorktrees = false
+    private(set) var worktreeError: String?
     /// The branch others are compared with; nil offers no such comparison.
     private var mainBranch: String?
     private var loaded: [GitComparison: Loaded] = [:]
@@ -65,6 +79,8 @@ final class GitChangesViewModel {
     private(set) var selectedPath: String?
     /// Its lines, once they are ready; nil for one with none to show.
     private(set) var document: DiffDocument?
+    /// What the lines in `document` are compared with.
+    private var documentComparison: GitComparison?
     // In memory only, for as long as the app runs, and each project's own.
     private var reviews: [URL: Set<Review>] = [:]
     private var written: [URL: [DiffNote]] = [:]
@@ -81,14 +97,32 @@ final class GitChangesViewModel {
 
     var changeSet: GitChangeSet? { loaded[comparison]?.set }
 
-    var groups: [GitChangeGroup] { loaded[comparison]?.groups ?? [] }
-
     /// Every file, in the order they are listed.
-    var files: [GitFileChange] { loaded[comparison]?.files ?? [] }
+    var files: [GitFileChange] { files(of: comparison) }
+
+    // Of any of them, as one still goes out of sight after another is chosen.
+
+    func groups(of comparison: GitComparison) -> [GitChangeGroup] { loaded[comparison]?.groups ?? [] }
+
+    func files(of comparison: GitComparison) -> [GitFileChange] { loaded[comparison]?.files ?? [] }
 
     /// How many files `comparison` has, once it is known.
     func count(of comparison: GitComparison) -> Int? {
         loaded[comparison]?.set.changes.count
+    }
+
+    /// The folders with files in them, the repository's own first.
+    var checkouts: [GitWorktree] { worktrees.filter { !$0.isBare } }
+
+    func isHere(_ worktree: GitWorktree) -> Bool {
+        worktree.path.standardizedFileURL.path == workspace?.rootURL.standardizedFileURL.path
+    }
+
+    /// Where a new worktree can start from.
+    var bases: [String] {
+        guard let workspace, !workspace.isUnborn else { return [] }
+
+        return [workspace.branchName ?? "HEAD"] + (mainBranch.map { [$0] } ?? [])
     }
 
     var headerBranchTitle: String {
@@ -147,10 +181,10 @@ final class GitChangesViewModel {
     }
 
     /// What there is to say in place of the files when there are none.
-    var emptyNote: String? {
+    func emptyNote(of comparison: GitComparison) -> String? {
         if isNotRepository { return "This folder is not a Git repository." }
         if let errorMessage { return errorMessage }
-        guard let changeSet, changeSet.changes.isEmpty else { return nil }
+        guard let set = loaded[comparison]?.set, set.changes.isEmpty else { return nil }
 
         return switch comparison {
         case .uncommitted:      "Nothing to commit on \(headerBranchTitle)."
@@ -159,13 +193,33 @@ final class GitChangesViewModel {
         }
     }
 
+    /// Which new files are not among the listed ones, when some may be missing.
+    var omissionNote: String? {
+        guard let changeSet else { return nil }
+
+        return switch changeSet.untracked {
+        case .listed:   nil
+        case .byFolder: "Too many new files to name: some are listed by folder."
+        case .omitted:
+            if case .branch = comparison { "New files not in Git yet are left out." } else { "Too many new files to list them." }
+        }
+    }
+
+    /// Whether the patch ended before the file shown did.
+    var isCut: Bool {
+        selectedPath.map { $0 == loaded[comparison]?.cutPath } ?? false
+    }
+
     private func patch(of change: GitFileChange) -> GitFilePatch? {
         loaded[comparison]?.patches[change.path]
     }
 
-    /// Keeps the lines as they are when nothing in them changed, and so the reader's place in them.
+    /// Keeps the lines as they are when nothing in them changed, and so the reader's place in them. Those of another
+    /// file, or of another comparison, go at once: they never stand under a name that is not theirs.
     private func prepareDocument() {
         documentTask?.cancel()
+        if document?.path != selected?.path || documentComparison != comparison { document = nil }
+        documentComparison = comparison
         guard let selected, let patch = patch(of: selected) else {
             document = nil
             return
@@ -186,14 +240,20 @@ final class GitChangesViewModel {
         set { if let directoryURL { reviews[directoryURL] = newValue } }
     }
 
-    /// One for each of the file's hunks, or for the file itself when it has no lines to show.
+    /// One for each of the file's hunks; none for a file that cannot be reviewed.
     private func reviews(of change: GitFileChange) -> [Review] {
-        (loaded[comparison]?.prints[change.path] ?? [0]).map { Review(comparison: comparison, change: change.id, hunk: $0) }
+        (loaded[comparison]?.prints[change.path] ?? []).map { Review(comparison: comparison, change: change.id, hunk: $0) }
+    }
+
+    /// Whether all that changed in it is shown here. With no lines, or only some, nobody could have looked at it, nor
+    /// could it be told when it changes again.
+    func canReview(_ change: GitFileChange) -> Bool {
+        loaded[comparison]?.prints[change.path]?.isEmpty == false
     }
 
     /// Once all of its hunks are.
     func isReviewed(_ change: GitFileChange) -> Bool {
-        marks.isSuperset(of: reviews(of: change))
+        canReview(change) && marks.isSuperset(of: reviews(of: change))
     }
 
     var reviewedCount: Int { files.count(where: isReviewed) }
@@ -285,6 +345,10 @@ final class GitChangesViewModel {
             errorMessage    = nil
             comparison      = .uncommitted
             loaded          = [:]
+            graph           = nil
+            graphError      = nil
+            worktreeStates  = [:]
+            worktreeError   = nil
             settleSelection()
         }
         startLoad()
@@ -299,6 +363,14 @@ final class GitChangesViewModel {
         if loaded[newComparison] == nil { startLoad() }
     }
 
+    /// Shows a part of `Details`.
+    func select(_ section: GitSection) {
+        guard section != self.section else { return }
+
+        self.section = section
+        loadSection()
+    }
+
     func refresh() {
         startLoad()
     }
@@ -308,6 +380,7 @@ final class GitChangesViewModel {
         loadTask?.cancel()
         loadTask = nil
         isLoading = false
+        sectionTask?.cancel()
     }
 
     private func startLoad() {
@@ -361,6 +434,7 @@ final class GitChangesViewModel {
                     }
                 }
                 model.isLoading = false
+                model.loadSection()
             } catch {
                 guard let model = current() else { return }
 
@@ -379,6 +453,84 @@ final class GitChangesViewModel {
         }
     }
 
+    /// The commits, or how each worktree is, only while they are looked at.
+    private func loadSection() {
+        sectionTask?.cancel()
+        guard section != .changes, let workspace else { return }
+
+        let section   = section
+        let checkouts = checkouts
+        sectionTask = Task { [weak self, service] in
+            if section == .commits {
+                let read: Result<GitGraph, GitError>
+                do throws(GitError) {
+                    read = .success(await Self.graph(of: try await service.history(at: workspace.rootURL)))
+                } catch {
+                    read = .failure(error)
+                }
+                guard let self, !Task.isCancelled else { return }
+
+                switch read {
+                case .success(let graph):
+                    self.graph = graph
+                    graphError = nil
+                case .failure(let error):
+                    graphError = workspace.isUnborn ? nil : error.errorDescription
+                }
+            } else {
+                for worktree in checkouts {
+                    let state: GitWorktreeState
+                    do throws(GitError) {
+                        state = .found(try await service.summary(at: worktree.path))
+                    } catch {
+                        if case .invalidInput = error { state = .missing } else { state = .unreadable }
+                    }
+                    guard let self, !Task.isCancelled else { return }
+
+                    worktreeStates[worktree.id] = state
+                }
+            }
+        }
+    }
+
+    // MARK: Worktrees
+
+    /// Makes a worktree, and says whether it is there.
+    func add(_ worktree: GitNewWorktree) async -> Bool {
+        await changeWorktrees { service, workspace throws(GitError) in try await service.add(worktree, to: workspace) }
+    }
+
+    /// Takes a worktree away with its folder. Git does not, when something in it is not committed.
+    func remove(_ worktree: GitWorktree) async {
+        if await changeWorktrees({ service, workspace throws(GitError) in try await service.remove(worktree, from: workspace) }) {
+            worktreeStates[worktree.id] = nil
+        }
+    }
+
+    func dismissWorktreeError() {
+        worktreeError = nil
+    }
+
+    private func changeWorktrees(
+        _ change: (any GitWorkspaceServing, GitWorkspace) async throws(GitError) -> Void
+    ) async -> Bool {
+        guard let workspace, !isChangingWorktrees else { return false }
+
+        let project = directoryURL
+        isChangingWorktrees = true
+        worktreeError       = nil
+        defer { isChangingWorktrees = false }
+        do throws(GitError) {
+            try await change(service, workspace)
+        } catch {
+            if project == directoryURL { worktreeError = error.errorDescription }
+            return false
+        }
+        // Another project is on screen by now.
+        if project == directoryURL { startLoad() }
+        return true
+    }
+
     /// The first file when the one shown is not among them any more.
     private func settleSelection() {
         if loaded[comparison] != nil || loaded.isEmpty, selected == nil {
@@ -388,6 +540,11 @@ final class GitChangesViewModel {
     }
 
     // MARK: Off the main thread
+
+    @concurrent
+    private nonisolated static func graph(of history: GitHistory) async -> GitGraph {
+        GitGraph(history.commits)
+    }
 
     @concurrent
     private nonisolated static func document(of patch: GitFilePatch, path: String) async -> DiffDocument {
@@ -404,6 +561,10 @@ final class GitChangesViewModel {
         for (index, change) in set.changes.filter({ $0.status == .untracked }).enumerated() {
             // Nobody waits for it any more.
             guard !Task.isCancelled else { break }
+            guard !change.path.hasSuffix("/") else {
+                notes[change.path] = "A folder with new files, which are not listed one by one."
+                continue
+            }
             guard index < 200, bytes >= newFileLimit, lines >= DiffDocument.maximumLines else {
                 notes[change.path] = "There are too many new files to show this one here."
                 continue
@@ -418,13 +579,17 @@ final class GitChangesViewModel {
                 notes[change.path] = reason
             }
         }
-        let groups = GitChangeGroup.groups(of: set.changes)
+        let groups  = GitChangeGroup.groups(of: set.changes)
+        let cutPath = set.isTruncated ? GitFilePatch.lastPath(in: set.patch) : nil
         return Loaded(
             set    : set,
             groups : groups,
             files  : groups.flatMap(\.files),
             patches: patches,
-            prints : patches.mapValues(\.fingerprints),
+            prints : patches
+                .filter { $0.key != cutPath && $0.value.lines.count + $0.value.leftOver <= DiffDocument.maximumLines }
+                .mapValues(\.fingerprints),
+            cutPath: cutPath,
             longest: patches.values.map(\.lines.count).max() ?? 0,
             notes  : notes
         )

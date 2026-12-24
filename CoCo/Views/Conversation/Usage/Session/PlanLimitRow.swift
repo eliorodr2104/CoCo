@@ -6,6 +6,9 @@ struct PlanLimitRow: View {
 
     let window: ProviderLimits.Window
 
+    @Environment(\.cocoTheme)
+    private var theme
+
     @Environment(\.colorScheme)
     private var colorScheme
 
@@ -31,7 +34,7 @@ struct PlanLimitRow: View {
                 .overlay {
                     GeometryReader { proxy in
                         Capsule()
-                            .fill(ContextRing.color(at: used, in: colorScheme))
+                            .fill(ContextRing.color(at: used, in: colorScheme, on: theme))
                             .frame(width: proxy.size.width * used)
                     }
                 }

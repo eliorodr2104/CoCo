@@ -34,6 +34,52 @@ struct ACPTurnAdapterTests {
         #expect(state.events[chat]?.first { $0.type == .toolCompleted }?.detail == "On branch main")
     }
 
+    @Test("A thought is kept whole as it comes, and each one is a step of its own")
+    func thoughts() async throws {
+        let source  = InMemoryConversationSource()
+        let chat    = UUID()
+        let adapter = ACPTurnAdapter(store: source, conversationID: chat, onRefresh: {})
+        func think(_ text: String) async { await adapter.consume(.agentThoughtChunk(sessionID: "s", text: text)) }
+
+        let long = String(repeating: "word ", count: 60) + "end"
+        await think(" ")
+        await think("First ")
+        await think(long)
+        await adapter.consume(.toolCall(sessionID: "s", update: ACPToolCallUpdate(toolCallID: "a", title: "a.swift", kind: .read, status: .completed)))
+        await think("Second.\n\n")
+        await think("Still second.\n\n")
+        await adapter.consume(.agentMessageChunk(sessionID: "s", text: "Done"))
+        await think("Third")
+
+        let events = await source.exportState().events[chat, default: []]
+        #expect(events.map(\.summary) == [
+            "Thought: First \(long)", "Read a.swift", "Thought: Second.\n\nStill second.", "Thought: Third",
+        ])
+        #expect(ToolStep(events[0]).target == "First \(long)")
+    }
+
+    @Test("What was deleted or moved does not read as edited", arguments: [
+        (ACPToolCallUpdate.Kind.delete, "Delete a.swift", "Deleted a.swift", "Delete"),
+        (.delete, "a.swift", "Deleted a.swift", "Delete"),
+        (.move, "Move a.swift to b.swift", "Moved a.swift to b.swift", "Move"),
+    ])
+    func deletions(kind: ACPToolCallUpdate.Kind, title: String, expected: String, order: String) async throws {
+        for status in [ACPToolCallUpdate.Status.completed, .failed] {
+            let source  = InMemoryConversationSource()
+            let chat    = UUID()
+            let adapter = ACPTurnAdapter(store: source, conversationID: chat, onRefresh: {})
+            for state in [.inProgress, status] {
+                await adapter.consume(.toolCall(sessionID: "s", update: ACPToolCallUpdate(toolCallID: "a", title: title, kind: kind, status: state)))
+            }
+            var steps: [ToolStep] = []
+            for event in await source.exportState().events[chat, default: []] { ToolStep.record(event, in: &steps) }
+            #expect(steps.count == 1)
+            #expect(steps.first?.label == (status == .failed ? "\(order) failed" : String(expected.prefix { $0 != " " })))
+            #expect(steps.first?.line.hasSuffix(String(expected.drop { $0 != " " })) == true)
+            #expect(steps.first?.label(isLive: true).hasPrefix(order.dropLast()) == true)
+        }
+    }
+
     @Test("An interrupted turn keeps what it said, marked as cut short, and takes in nothing more")
     func interrupts() async {
         let source  = InMemoryConversationSource()

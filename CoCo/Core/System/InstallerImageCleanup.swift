@@ -112,7 +112,7 @@ nonisolated struct InstallerImageCleanup: Sendable {
 
         Task.detached(priority: .userInitiated) {
             do {
-                try await NSWorkspace.shared.unmountAndEjectDevice(at: image.volumeURL)
+                try NSWorkspace.shared.unmountAndEjectDevice(at: image.volumeURL)
                 try FileManager.default.trashItem(at: image.imageURL, resultingItemURL: nil)
             } catch {
                 // Leave the image untouched if Finder or permissions refuse ejection/trashing.

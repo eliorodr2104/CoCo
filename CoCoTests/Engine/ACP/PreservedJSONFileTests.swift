@@ -80,6 +80,56 @@ struct PreservedJSONFileTests {
         }
     }
 
+    @Test("Preferences")
+    func preferences() async throws {
+        try await keepsGarbage(named: "preferences.json") { url in
+            let store = PreferencesStore(fileURL: url)
+            _ = await store.load()
+            #expect(await store.didRecoverFromMalformedFile())
+            try await store.saveApp(AppPreferences())
+        }
+    }
+
+    @Test("Shortcuts")
+    func shortcuts() async throws {
+        try await keepsGarbage(named: "shortcuts.json") { url in
+            let store = ShortcutBindingsStore(fileURL: url)
+            #expect(await store.load() == ShortcutBindingsStore.defaults)
+            _ = try await store.resetAll()
+        }
+    }
+
+    @Test("Agent profiles")
+    func profiles() async throws {
+        try await keepsGarbage(named: "provider-profiles.json") { url in
+            let store   = ProviderProfileStore(fileURL: url)
+            let profile = ACPAgentProfile(provider: .codex, bridge: .acp, executable: "mine")
+            #expect(await store.loadOverrides().isEmpty)
+            try await store.saveOverrides([.codex: profile])
+            #expect(await ProviderProfileStore(fileURL: url).loadOverrides() == [.codex: profile])
+        }
+    }
+
+    @Test("Only this account can read the chats, also those an earlier version left open")
+    func chatsArePrivate() async throws {
+        let files  = FileManager.default
+        let folder = files.temporaryDirectory.appendingPathComponent("coco-preserved-\(UUID().uuidString)", isDirectory: true)
+        defer { try? files.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("conversations.json")
+        func mode() throws -> Int? { try files.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int }
+
+        try await DurableConversationStore(storageURL: url).save(.empty)
+        #expect(try mode() == 0o600)
+        #expect(try files.contentsOfDirectory(atPath: folder.path) == ["conversations.json"])
+
+        try files.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
+        let store = DurableConversationStore(storageURL: url)
+        #expect(await !store.load().didRecoverFromMalformed)
+        #expect(try mode() == 0o600)
+        try await store.save(.empty)
+        #expect(try mode() == 0o600)
+    }
+
     @Test("A file that reads well is only written")
     func readableFile() throws {
         let folder = FileManager.default.temporaryDirectory

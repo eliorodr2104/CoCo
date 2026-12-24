@@ -79,32 +79,27 @@ struct OnboardingViewModelTests {
 
     // MARK: - Ready count
 
-    @Test("Ollama counts as ready only after its server answered")
-    func ollamaCountsInReadyCount() {
+    @Test("Ollama and API keys can be set up, and are never told as ready while no chat can use them")
+    func directProvidersAreNotReady() {
         let model = makeModel()
-        #expect(model.readyCount == 0)
-
-        model.handshakeByProvider[.ollama] = .checking
-        #expect(model.readyCount == 0)
-
-        model.handshakeByProvider[.ollama] = .failed(message: "Not reachable")
-        #expect(model.readyCount == 0)
-
         model.handshakeByProvider[.ollama] = .ready(agentName: "2 local models found")
-        #expect(model.readyCount == 1)
-        #expect(model.completedStageCount == 1)
+        model.savedAPIKeyProviders         = [.openAIAPI, .openRouter]
+        model.handshakeByProvider[.openAIAPI] = .ready(agentName: nil)
+        #expect(model.readyCount == 0 && model.completedStageCount == 0)
+        #expect([.ollama, .openAIAPI].allSatisfy { model.tileState(for: $0) == .setUp })
+        #expect(model.tileState(for: .openRouter) == .keySaved)
+        #expect([OnboardingTileState.available, .keySaved, .setUp].allSatisfy { $0.title.localizedStandardContains("not usable in chats yet") })
     }
 
-    @Test("Ready count adds up CLIs, saved keys and the local server")
-    func readyCountSpansEverySetupMode() {
+    @Test("Ready count adds up the CLIs that were found")
+    func readyCountCountsCLIs() {
         let model = makeModel()
         model.discoveryByProvider[.codex]  = discovery(.codex)
-        model.savedAPIKeyProviders         = [.openRouter]
-        model.handshakeByProvider[.ollama] = .ready(agentName: nil)
-        #expect(model.readyCount == 3)
+        model.discoveryByProvider[.claudeCode] = discovery(.claudeCode)
+        #expect(model.readyCount == 2 && model.completedStageCount == 1)
 
         model.handshakeByProvider[.codex] = .needsLogin(message: "Sign in")
-        #expect(model.readyCount == 2)
+        #expect(model.readyCount == 1)
     }
 
     // MARK: - Keyboard
@@ -293,7 +288,7 @@ struct OnboardingViewModelTests {
         let model = makeModel()
         model.savedAPIKeyProviders = [.openAIAPI]
         model.verifyConnection(for: .openAIAPI)
-        #expect(model.tileState(for: .openAIAPI) == .verified)
+        #expect(model.tileState(for: .openAIAPI) == .setUp)
 
         model.setEndpoint("https://proxy.example.com/v1", for: .openAIAPI)
         #expect(model.tileState(for: .openAIAPI) == .keySaved)

@@ -44,7 +44,7 @@ struct ProjectsSettingsView: View {
             } header: {
                 Text("Projects")
             } footer: {
-                Text("CoCo does not save its project list yet, so overrides last until you quit (COCO-012).")
+                Text("Projects and their overrides are saved on this Mac.")
             }
 
             if let project = selectedProject {
@@ -186,7 +186,7 @@ struct ProjectsSettingsView: View {
             }
 
             if didSearch, !isFinding, newDiscoveries.isEmpty {
-                Text("No new projects found. CoCo is sandboxed and may not be able to read those folders; use Choose Folder in the composer instead.")
+                Text("No new projects found. If one is missing, use Choose Folder in the composer. macOS may ask before CoCo can read some folders.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }

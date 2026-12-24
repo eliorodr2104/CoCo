@@ -26,7 +26,7 @@ struct NotesBar: View {
         .font(.system(size: 12))
         .lineLimit(1)
         .padding(.horizontal, DiffTextView.margin)
-        .frame(height: DiffCodeView.notesHeight)
+        .frame(height: DiffCardContent.notesHeight)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Notes")
     }

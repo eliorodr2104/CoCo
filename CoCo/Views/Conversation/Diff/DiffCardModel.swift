@@ -36,6 +36,14 @@ final class DiffCardModel {
         isOpen ? cancel() : open(from: words)
     }
 
+    /// A press on a file outside the card: it opens it, brings that file into one that is open, and closes it when
+    /// the file is the one it shows.
+    func press(_ file: GitFileChange, of changes: GitChangesViewModel, from words: @escaping () -> QuoteOrigin?) {
+        let isShown = isOpen && changes.selectedPath == file.path
+        changes.select(file)
+        if isShown { cancel() } else if !isOpen { open(from: words) }
+    }
+
     func cancel() {
         if card != nil { phase = .returning }
     }

@@ -17,6 +17,8 @@ nonisolated struct GitHistory: Sendable, Hashable {
         let parents: [String]
         let subject: String
         var refs   : [Ref] = []
+        var author : String = ""
+        var date   : Date?
         /// Where the worktree that was looked at stands.
         var isHead     = false
         /// Whether no remote has it. Never so in a repository that has none.
@@ -60,7 +62,7 @@ nonisolated struct GitHistory: Sendable, Hashable {
             let below = Set(found[(index + 1)...].map(\.hash))
             return Commit(
                 hash: commit.hash, parents: commit.parents.filter(below.contains), subject: commit.subject,
-                refs: commit.refs, isHead: commit.isHead, isUnpushed: commit.isUnpushed
+                refs: commit.refs, author: commit.author, date: commit.date, isHead: commit.isHead, isUnpushed: commit.isUnpushed
             )
         })
     }

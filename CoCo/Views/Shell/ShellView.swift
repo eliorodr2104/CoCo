@@ -212,17 +212,15 @@ struct ShellView: View {
                 .inspector(isPresented: $isInspectorPresented) {
                     ChatInspector(
                         changes : shownChanges,
-                        pieces  : shownConversation.pieces,
-                        onShow  : { words in
-                            // Open already, it shows the file that was pressed.
-                            if !diffCard.isOpen { diffCard.open(from: words) }
-                        },
+                        card    : diffCard,
                         onOpen  : { workspace.open($0) },
                         onReveal: { workspace.reveal($0) },
+                        onOpenWorktree: openWorktree,
+                        isInUse : isInUse,
                         onChooseFolder: activeProject.map { project in { chooseFolder(for: project.id) } }
                     )
                     .inspectorColumnWidth(
-                        min  : 280,
+                        min  : ChatInspector.minimumWidth,
                         ideal: ChatInspector.width,
                         max  : 520
                     )
@@ -389,9 +387,10 @@ struct ShellView: View {
             switch services.debugPreview.request?.part {
             case .usage:
                 showsUsage = true
-            case .details:
+            case .details(let section):
                 hasSampleDetails     = hasSampleDetails || !isInspectorPresented
                 isInspectorPresented = true
+                shownChanges.select(section)
             case .changes:
                 diffCard.open { nil }
             case nil:
@@ -674,6 +673,24 @@ struct ShellView: View {
         relocatingProjectID = nil
         Task { @MainActor in
             isFolderImporterVisible = true
+        }
+    }
+
+    /// A worktree is a project of its own, with a new chat in it. The sample's are not on disk.
+    private func openWorktree(at folder: URL) {
+        guard !showsSample else { return }
+
+        sidebar.draftProjectID = sidebar.addProject(from: folder).id
+        startNewThread()
+    }
+
+    /// Whether an agent works in `folder`, or waits for an answer there.
+    private func isInUse(_ folder: URL) -> Bool {
+        let path = folder.resolvingSymlinksInPath().path
+        return sidebar.projects.contains { project in
+            guard let place = project.folderURL?.resolvingSymlinksInPath().path, place == path || place.hasPrefix(path + "/") else { return false }
+
+            return project.threads.contains { $0.status == .working || $0.status == .waiting }
         }
     }
 

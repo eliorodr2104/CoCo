@@ -35,7 +35,7 @@ Use semantic colors on the reading surface. Reserve glass for controls. Give sta
 
 ## Files
 
-- Inspect [ShellView.swift](../../CoCo/Views/Shell/ShellView.swift), [MotionPreferences.swift](../../CoCo/Core/Motion/MotionPreferences.swift), [LiquidGlassSurface.swift](../../CoCo/Components/LiquidGlassSurface.swift), [ComposerDroplet.swift](../../CoCo/Views/Conversation/Composer/Popups/ComposerDroplet.swift), [ShimmerTextView.swift](../../CoCo/Components/ShimmerTextView.swift), [MetalBlurMorphView.swift](../../CoCo/Components/MetalBlurMorphView.swift), [TranscriptColors.swift](../../CoCo/Views/Conversation/Transcript/Style/TranscriptColors.swift), [TranscriptRowView+Accessibility.swift](../../CoCo/Views/Conversation/Transcript/Rows/TranscriptRowView+Accessibility.swift), [ACPPermissionBanner.swift](../../CoCo/Views/Conversation/Composer/Controls/ACPPermissionBanner.swift).
+- Inspect [ShellView.swift](../../CoCo/Views/Shell/ShellView.swift), [MotionPreferences.swift](../../CoCo/Core/Motion/MotionPreferences.swift), [LiquidGlassSurface.swift](../../CoCo/Components/LiquidGlassSurface.swift), [ComposerDroplet.swift](../../CoCo/Views/Conversation/Composer/Popups/ComposerDroplet.swift), [ShimmerTextView.swift](../../CoCo/Components/ShimmerTextView.swift), [MetalBlurMorphView.swift](../../CoCo/Components/MetalBlurMorphView.swift), [TranscriptColors.swift](../../CoCo/Views/Conversation/Transcript/Style/TranscriptColors.swift), [TranscriptRowView+Accessibility.swift](../../CoCo/Views/Conversation/Transcript/Rows/TranscriptRowView+Accessibility.swift), [AgentInteractionBubbleView.swift](../../CoCo/Views/Conversation/Transcript/Rows/AgentInteractionBubbleView.swift).
 
 ## Verification
 

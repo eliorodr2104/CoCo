@@ -161,6 +161,15 @@ struct OnboardingProviderDetailView: View {
                 .foregroundStyle(.secondary)
                 .padding(.top, 4)
                 .contentTransition(.opacity)
+
+            if !OnboardingViewModel.answersInChats(provider) {
+                Text("You can prepare it now. CoCo will chat with it once it supports direct APIs and local models.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 8)
+            }
         }
         .frame(maxWidth: .infinity)
     }
@@ -401,7 +410,7 @@ struct OnboardingProviderDetailView: View {
 
         return step(
             3,
-            title : isCompleted(3) ? "Ready" : "Confirm setup",
+            title : isCompleted(3) ? "Set up" : "Confirm setup",
             detail: info,
             hint  : "Checks that a key is saved and the endpoint is well formed. No request is sent to \(provider.title)."
         ) {

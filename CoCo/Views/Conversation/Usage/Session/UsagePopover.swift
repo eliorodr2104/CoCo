@@ -9,6 +9,8 @@ struct UsagePopover: View {
     let model     : String
     /// Nil before the agent's first turn here.
     let usage     : SessionUsage?
+    /// As it is for `model`.
+    let context   : SessionUsage.Context
     let limits    : ProviderLimits?
     let loadWeek  : () async -> UsageWeek?
     let onSettings: () -> Void
@@ -26,7 +28,7 @@ struct UsagePopover: View {
             header
 
             section("Context") {
-                context
+                fullness
             }
 
             if let limits {
@@ -90,8 +92,7 @@ struct UsagePopover: View {
     }
 
     @ViewBuilder
-    private var context: some View {
-        let context = usage?.context ?? .waiting
+    private var fullness: some View {
         let wording = UsageWording.context(context, of: provider)
 
         if context == .waiting || context == .unreported {

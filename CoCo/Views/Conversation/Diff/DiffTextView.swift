@@ -20,6 +20,9 @@ final class DiffTextView: NSTextView {
     /// Told once some of the text is to go into the message being written.
     var onTake: ((MessageQuote, _ area: CGRect) -> Void)?
 
+    /// Told what scrolls the text whenever that is something else, or nothing.
+    var onEnclosed: ((NSClipView?) -> Void)?
+
     // The review, which `DiffTextView+Review` shows.
     weak var changes : GitChangesViewModel?
     var accent       = NSColor.controlAccentColor {
@@ -147,7 +150,8 @@ final class DiffTextView: NSTextView {
         textStorage?.setAttributedString(text)
         setSelectedRange(NSRange(location: 0, length: 0))
         fit()
-        if isOther { scroll(.zero) }
+        // Not what it is only a part of.
+        if isOther, enclosingScrollView?.documentView === self { scroll(.zero) }
         needsDisplay = true
         placePill()
     }
@@ -161,6 +165,20 @@ final class DiffTextView: NSTextView {
         style.maximumLineHeight = height
         style.headIndent        = hanging
         return style
+    }
+
+    /// How high all of the lines are at that width.
+    func height(forWidth width: CGFloat) -> CGFloat {
+        if frame.width != width { setFrameSize(NSSize(width: width, height: frame.height)) }
+        guard let layoutManager, let textContainer, layoutManager.numberOfGlyphs > 0 else { return 0 }
+
+        layoutManager.ensureLayout(for: textContainer)
+        return (layoutManager.lineFragmentRect(forGlyphAt: layoutManager.numberOfGlyphs - 1, effectiveRange: nil).maxY + 2 * textContainerInset.height).rounded(.up)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        onEnclosed?(window == nil ? nil : enclosingScrollView?.contentView)
     }
 
     override var textContainerOrigin: NSPoint {

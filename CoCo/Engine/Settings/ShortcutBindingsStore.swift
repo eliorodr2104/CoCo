@@ -8,25 +8,23 @@ actor ShortcutBindingsStore {
         uniqueKeysWithValues: ShortcutAction.allCases.map { ($0, $0.defaultBinding) }
     )
 
-    private let fileURL: URL?
+    private var file     : PreservedJSONFile
     private var overrides: [ShortcutAction: ShortcutBinding] = [:]
 
     private(set) var didRecoverFromMalformedFile = false
 
     init(fileURL: URL? = CoCoAppSupport.fileURL(named: "shortcuts.json")) {
-        self.fileURL = fileURL
+        self.file = PreservedJSONFile(url: fileURL)
     }
 
     /// Effective bindings: defaults with persisted overrides. Invalid or clashing entries are skipped.
     @discardableResult
     func load() -> [ShortcutAction: ShortcutBinding] {
         overrides = [:]
-        didRecoverFromMalformedFile = false
-        guard let fileURL, let data = try? Data(contentsOf: fileURL) else { return bindings() }
-        guard let stored = try? JSONDecoder().decode([String: ShortcutBinding].self, from: data) else {
-            didRecoverFromMalformedFile = true
-            return bindings()
-        }
+        let stored = file.read([String: ShortcutBinding].self)
+        didRecoverFromMalformedFile = file.backupURL != nil || file.isBlocked
+        guard let stored else { return bindings() }
+
         for action in ShortcutAction.allCases {
             guard let binding = stored[action.rawValue],
                   (try? validate(binding, for: action)) != nil else { continue }
@@ -80,16 +78,10 @@ actor ShortcutBindingsStore {
     }
 
     private func persist(_ updated: [ShortcutAction: ShortcutBinding]) throws(ShortcutBindingError) {
-        if let fileURL {
-            do {
-                try CoCoAppSupport.ensureParentDirectory(for: fileURL)
-                let encoder = JSONEncoder()
-                encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-                let stored = Dictionary(uniqueKeysWithValues: updated.map { ($0.key.rawValue, $0.value) })
-                try encoder.encode(stored).write(to: fileURL, options: .atomic)
-            } catch {
-                throw .saveFailed
-            }
+        do {
+            try file.write(Dictionary(uniqueKeysWithValues: updated.map { ($0.key.rawValue, $0.value) }))
+        } catch {
+            throw .saveFailed
         }
         overrides = updated
     }

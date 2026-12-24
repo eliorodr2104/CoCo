@@ -87,6 +87,37 @@ struct ConversationHandoffTests {
         #expect(chat.vm.sessionUsage[chat.id]?.turns == 1)
     }
 
+    @Test("An agent that could not begin took nothing over, and one that does later is announced once")
+    func failedSwitchIsNotAnnounced() async throws {
+        let chat = try makeChat()
+        defer { try? FileManager.default.removeItem(at: chat.folder) }
+        await chat.send("one", to: .claudeCode)
+
+        await chat.clients[.codex]?.failNewSessions(with: .notReady("no"))
+        var failures = 0
+        chat.vm.onTurnFailed = { _ in failures += 1 }
+        chat.vm.composer.selectModel(ModelSelection(provider: .codex, model: "m", effort: .medium))
+        chat.vm.composer.draft = "two"
+        chat.vm.sendOrQueue()
+        #expect(await Isolation().waitUntil { failures == 1 })
+        #expect(await chat.handoffs().isEmpty)
+
+        // Nor does a project that is not there.
+        await chat.clients[.codex]?.failNewSessions(with: nil)
+        chat.vm.workingDirectoryProvider = { _ in URL(filePath: "/nowhere/at/all") }
+        chat.vm.composer.draft = "three"
+        chat.vm.sendOrQueue()
+        #expect(await Isolation().waitUntil { failures == 2 })
+        #expect(await chat.handoffs().isEmpty)
+
+        let folder = chat.folder
+        chat.vm.workingDirectoryProvider = { _ in folder }
+        await chat.send("four", to: .codex)
+        #expect(await chat.handoffs().map(\.from) == [.claudeCode])
+        await chat.send("five", to: .claudeCode)
+        #expect(await chat.handoffs().map(\.to) == [.codex, .claudeCode])
+    }
+
     @Test("After a relaunch the same agent is told the history with nothing said in the chat, and another is announced")
     func relaunchTellsTheHistory() async throws {
         let first = try makeChat()

@@ -214,6 +214,50 @@ struct ShellModelTests {
         await gate.release()
     }
 
+    @Test("What is sent and what is answered date the chat, and an answer off screen is unread until it is opened, also after a relaunch")
+    func datesAndUnread() async throws {
+        defer { tidy() }
+        let gate   = Gate()
+        let client = Client(provider: .codex, promptHandler: { _, _ in
+            await gate.enterAndWait()
+            return .success("end_turn")
+        })
+        let model   = await launch(client: client)
+        let project = model.sidebar.addProject(from: folder)
+        model.sidebar.draftProjectID = project.id
+        let id   = model.conversation.conversationID
+        let made = Date.now
+        func thread(in model: ShellModel) -> SidebarThread? {
+            model.sidebar.projects.flatMap(\.threads).first { $0.id == id }
+        }
+
+        send("Long job", in: model)
+        let filed = try #require(thread(in: model)?.lastMessageAt)
+        await gate.waitUntilEntered()
+        #expect(await waitUntil { (thread(in: model)?.lastMessageAt ?? made) > filed })
+        let sent = try #require(thread(in: model)?.lastMessageAt)
+
+        model.startNewThread()
+        await client.emit(.agentMessageChunk(sessionID: "sess-1", text: "The answer"))
+        #expect(await waitUntil { (thread(in: model)?.lastMessageAt ?? made) > sent })
+        #expect(thread(in: model)?.hasUnreadReply == false)
+        await gate.release()
+        #expect(await waitUntil { thread(in: model)?.hasUnreadReply == true })
+        #expect(thread(in: model)?.status == .finished)
+        await model.prepareToQuit()
+        #expect(await saved().threads.first?.hasUnreadReply == true)
+
+        // The next launch opens the only chat there is, as nothing else was left to go back to.
+        var snapshot = await saved()
+        snapshot.markInterruptedWork()
+        #expect(snapshot.restoreSidebarProjects().projects[0].threads[0].hasUnreadReply)
+        let next = await launch()
+        #expect(next.sidebar.selectedThreadID == id)
+        #expect(thread(in: next)?.hasUnreadReply == false)
+        await next.prepareToQuit()
+        #expect(await saved().threads.first?.hasUnreadReply == nil)
+    }
+
     @Test("A new chat left with something written is there again, in its project, also after a relaunch")
     func unsentChatIsFoundAgain() async throws {
         defer { tidy() }

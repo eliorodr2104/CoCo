@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         InstallerImageCleanup.checkAndOfferCleanup()
+        Task.detached(priority: .utility) { CLITemporaryFile.removeLeftovers() }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

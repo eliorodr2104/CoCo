@@ -35,7 +35,7 @@ nonisolated struct SessionUsage: Sendable, Hashable {
 
     let provider: ModelProvider
     /// The model that was asked for last.
-    var model   : String?
+    private(set) var model: String?
 
     private(set) var turns          = 0
     /// Turns whose tokens are known. The counts below cover these alone.
@@ -60,6 +60,20 @@ nonisolated struct SessionUsage: Sendable, Hashable {
         guard let contextWindow else { return .tokens(contextTokens) }
 
         return .share(used: contextTokens, of: contextWindow)
+    }
+
+    /// The context as it is for `model`, the one chosen for the next message. What another one said of its size is no
+    /// size of this one's.
+    func context(for model: String?) -> Context {
+        guard model != self.model, case .share(let used, _) = context else { return context }
+
+        return .tokens(used)
+    }
+
+    /// A message goes to `model`. The size that was known is another model's, until this one names its own.
+    mutating func ask(_ model: String?) {
+        if model != self.model { contextWindow = nil }
+        self.model = model
     }
 
     /// The agent said how full its context is, in the middle of a turn or at its end.

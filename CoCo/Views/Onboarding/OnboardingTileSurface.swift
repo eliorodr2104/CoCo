@@ -70,6 +70,7 @@ struct OnboardingTileSurface: View {
         case .needsLogin: ("exclamationmark.circle.fill", .orange)
         case .failed:     ("xmark.circle.fill", .red)
         case .keySaved:   ("key.circle.fill", .primary)
+        case .setUp:      ("clock.fill", .secondary)
         case .pending, .available, .notFound, .found, .checking: nil
         }
     }

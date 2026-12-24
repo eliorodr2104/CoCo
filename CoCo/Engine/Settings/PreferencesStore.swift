@@ -77,9 +77,7 @@ actor PreferencesStore {
         }
     }
 
-    private let fileURL: URL?
-    private let encoder = JSONEncoder()
-    private let decoder = JSONDecoder()
+    private var file: PreservedJSONFile
 
     private var devicePreferences = ConversationPreferences()
     private var projectOverrides: [UUID: ProjectSettingsOverride] = [:]
@@ -87,8 +85,7 @@ actor PreferencesStore {
     private var malformedLoadDetected = false
 
     init(fileURL: URL? = CoCoAppSupport.fileURL(named: "preferences.json")) {
-        self.fileURL = fileURL
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        self.file = PreservedJSONFile(url: fileURL)
     }
 
     func didRecoverFromMalformedFile() -> Bool {
@@ -102,19 +99,13 @@ actor PreferencesStore {
     }
 
     /// Loads persisted preferences from disk, falling back safely to defaults on missing or malformed JSON.
+    /// What could not be read is kept beside the file.
     @discardableResult
     func load() -> (device: ConversationPreferences, overrides: [UUID: ProjectSettingsOverride]) {
-        guard let fileURL else {
-            return (devicePreferences, projectOverrides)
-        }
+        guard let snapshot = file.read(Snapshot.self) else {
+            malformedLoadDetected = file.backupURL != nil || file.isBlocked
+            guard malformedLoadDetected else { return (devicePreferences, projectOverrides) }
 
-        guard let data = try? Data(contentsOf: fileURL) else {
-            malformedLoadDetected = false
-            return (devicePreferences, projectOverrides)
-        }
-
-        guard let snapshot = try? decoder.decode(Snapshot.self, from: data) else {
-            malformedLoadDetected = true
             devicePreferences = ConversationPreferences()
             projectOverrides = [:]
             app = AppPreferences()
@@ -200,17 +191,14 @@ actor PreferencesStore {
         )
     }
 
-    private func persist() throws {
-        guard let fileURL else { return }
-
-        try CoCoAppSupport.ensureParentDirectory(for: fileURL)
-        let snapshot = Snapshot(
-            device: devicePreferences,
-            projectOverrides: projectOverrides,
-            app: app
+    private func persist() throws(PreservedJSONFileError) {
+        try file.write(
+            Snapshot(
+                device: devicePreferences,
+                projectOverrides: projectOverrides,
+                app: app
+            )
         )
-        let data = try encoder.encode(snapshot)
-        try data.write(to: fileURL, options: .atomic)
     }
 
     private static func resolveValue<Value: Sendable & Hashable>(

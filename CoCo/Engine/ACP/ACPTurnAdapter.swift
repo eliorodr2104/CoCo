@@ -16,8 +16,9 @@ final class ACPTurnAdapter {
 
     private var assistantMessageID: UUID?
     private var accumulatedText   = ""
+    /// The reasoning under way, whose words are added to its one event.
+    private var thoughtEventID    : UUID?
     private var accumulatedThought = ""
-    private var thoughtLogged     = false
     private var hasFinished       = false
     private var isInterrupted     = false
     private var seenToolCallIDs   = Set<String>()
@@ -63,17 +64,20 @@ final class ACPTurnAdapter {
         case .agentThoughtChunk(_, let text):
             await endMessage()
             accumulatedThought += text
-            let line = accumulatedThought.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !thoughtLogged, !line.isEmpty {
-                thoughtLogged = true
-                _ = await store.appendEvent(
+            let thought = accumulatedThought.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !thought.isEmpty else { return }
+
+            if let thoughtEventID {
+                await store.updateEvent(thoughtEventID, in: conversationID, summary: "Thought: \(thought)")
+            } else {
+                thoughtEventID = await store.appendEvent(
                     in      : conversationID,
                     authorID: assistantID,
                     type    : .toolStarted,
-                    summary : "Thought: \(Self.compactLine(line))…"
-                )
-                onRefresh()
+                    summary : "Thought: \(thought)"
+                ).id
             }
+            onRefresh()
 
         case .toolCall(_, let reported), .toolCallUpdate(_, let reported):
             let call = reported.merged(into: calls[reported.toolCallID])
@@ -81,6 +85,7 @@ final class ACPTurnAdapter {
             // Only a new call: one that ends late may do so in the middle of a sentence.
             if startedTools.insert(call.toolCallID).inserted {
                 await endMessage()
+                endThought()
                 onToolStarted()
             }
             let eventType: ConversationEventType = switch call.status {
@@ -105,6 +110,7 @@ final class ACPTurnAdapter {
             onRefresh()
 
         case .agentMessageChunk(_, let text):
+            endThought()
             accumulatedText += text
             if let messageID = assistantMessageID {
                 await store.updateMessage(
@@ -218,6 +224,12 @@ final class ACPTurnAdapter {
         }
     }
 
+    /// What the agent thinks next is another thought.
+    private func endThought() {
+        thoughtEventID     = nil
+        accumulatedThought = ""
+    }
+
     /// The message under way is whole, or as whole as it will be: more words make another.
     private func endMessage(as delivery: MessageDelivery = .completed) async {
         guard let messageID = assistantMessageID else {
@@ -261,29 +273,42 @@ final class ACPTurnAdapter {
         let baseTitle = (call.title ?? call.locations.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !baseTitle.isEmpty else { return "" }
 
+        // One that failed says what it was too, as nothing before it may have.
+        let gone: String? = switch call.kind {
+        case .delete: past("Deleted", of: "Delete", in: baseTitle)
+        case .move:   past("Moved", of: "Move", in: baseTitle)
+        default:      nil
+        }
         if call.status == .failed {
-            return "Error: \(baseTitle)"
+            return "Error: \(gone ?? baseTitle)"
         }
         let suffix = call.status == .inProgress || call.status == .pending ? "…" : ""
         switch call.kind {
         case .read, .search:
             return baseTitle.lowercased().hasPrefix("read ") ? "\(baseTitle)\(suffix)" : "Read \(baseTitle)\(suffix)"
-        case .edit, .delete, .move:
+        case .delete, .move:
+            return "\(gone ?? baseTitle)\(suffix)"
+        case .edit:
             return baseTitle.lowercased().hasPrefix("edited ") ? "\(baseTitle)\(suffix)" : "Edited \(baseTitle)\(suffix)"
         case .execute:
             return baseTitle.lowercased().hasPrefix("ran ") ? "\(baseTitle)\(suffix)" : "Ran \(baseTitle)\(suffix)"
         case .think:
-            return "Thought: \(compactLine(baseTitle))\(suffix)"
+            return "Thought: \(baseTitle)"
         default:
             return "\(baseTitle)\(suffix)"
         }
     }
 
-    private static func compactLine(_ text: String) -> String {
-        let flattened = text
-            .replacingOccurrences(of: "\n", with: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return flattened.count > 120 ? String(flattened.prefix(119)) + "…" : flattened
+    /// `Deleted a.swift` for a title that is `a.swift`, `Delete a.swift` or that already.
+    private static func past(
+        _ verb  : String,
+        of order: String,
+        in title: String
+    ) -> String {
+        let words = title.split(separator: " ", maxSplits: 1)
+        guard words.count == 2, [verb, order].contains(where: { $0.lowercased() == words[0].lowercased() }) else { return "\(verb) \(title)" }
+
+        return "\(verb) \(words[1])"
     }
 }
 #endif

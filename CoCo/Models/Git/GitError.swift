@@ -1,6 +1,6 @@
 import Foundation
 
-/// Typed errors emitted by read-only Git workspace inspection (`COCO-014`).
+/// Typed errors of what CoCo asks Git for (`COCO-014`).
 nonisolated enum GitError: Error, Sendable, Equatable, LocalizedError {
     case notRepository
     case commandFailed(exitCode: Int32, detail: String)
@@ -23,7 +23,7 @@ nonisolated enum GitError: Error, Sendable, Equatable, LocalizedError {
         case .cancelled:
             "Git command was cancelled."
         case .invalidInput(let reason):
-            "Invalid Git input: \(reason)"
+            reason
         case .outputLimitExceeded:
             "Git output exceeded the safety size limit."
         case .unsupportedMutation(let operation):

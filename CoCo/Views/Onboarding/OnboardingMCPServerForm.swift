@@ -98,6 +98,9 @@ struct OnboardingMCPServerForm: View {
                     savedValueRow(key)
                         .transition(.opacity)
                 }
+            } else if let notice = draft.savedValuesNotice {
+                savedValuesNotice(notice)
+                    .transition(.opacity)
             }
 
             HStack(
@@ -117,7 +120,7 @@ struct OnboardingMCPServerForm: View {
                     title               : "Secret value",
                     placeholder         : draft.isRemote ? "Bearer …" : "Value",
                     key                 : $draft.secretValue,
-                    error               : error(.secretNotSaved),
+                    error               : secretError,
                     showsKeychainCaption: false
                 )
                 .id(draft.original?.id)
@@ -126,6 +129,23 @@ struct OnboardingMCPServerForm: View {
             Text("Stored only in the macOS Keychain, never in CoCo's files.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    private func savedValuesNotice(_ notice: String) -> some View {
+        HStack(spacing: 8) {
+            Label(notice, systemImage: "exclamationmark.triangle.fill")
+                .font(.caption)
+                .foregroundStyle(.orange)
+
+            Spacer(minLength: 8)
+
+            if draft.canKeepSavedValues {
+                Button("Send Them to This One") {
+                    draft.keepSavedValues()
+                }
+                .controlSize(.small)
+            }
         }
     }
 
@@ -158,6 +178,10 @@ struct OnboardingMCPServerForm: View {
 
     private func error(_ problems: MCPServerDraft.Problem...) -> String? {
         problem.flatMap { problems.contains($0) ? $0.message : nil }
+    }
+
+    private var secretError: String? {
+        if case .secretNotSaved = problem { problem?.message } else { nil }
     }
 
     private var nameError: String? {

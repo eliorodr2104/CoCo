@@ -1,7 +1,7 @@
 #if os(macOS)
 import SwiftUI
 
-/// Saved preferences for the Git diff and worktree features that ship with `COCO-014`.
+/// Saved preferences for the Git features that are still to come with `COCO-014`.
 struct GitSettingsView: View {
 
     let services: AppServices
@@ -9,13 +9,13 @@ struct GitSettingsView: View {
     var body: some View {
         Form {
             Section {
-                Label("CoCo does not run Git, show diffs or pull requests, or create worktrees yet. These preferences are saved for when it does.", systemImage: "info.circle")
+                Label("Changes, commits and worktrees are in a chat’s Details. CoCo does not follow these preferences yet: they are saved for when it does.", systemImage: "info.circle")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             } header: {
                 HStack {
                     Text("Source Control")
-                    StatusPill(title: "Coming with COCO-014")
+                    StatusPill(title: "Changes in Details")
                 }
             }
 

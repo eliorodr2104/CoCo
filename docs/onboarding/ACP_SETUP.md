@@ -11,7 +11,7 @@ CoCo routes every provider through a single `ACPClientProtocol` interface (`CoCo
 | Antigravity (`antigravity`) | `.acp` (`ACPClient` + `StdioACPTransport`) | `agy acp` | `agy acp --login` | `session/new` → `mcpServers` (`env` as `{name, value}[]`) |
 | Claude Code (`claudeCode`) | `.claudeCLI` (`ClaudeCLIClient`) | `claude --print --output-format=stream-json --verbose` | `claude` | Temporary `--mcp-config <file.json>` |
 | Codex (`codex`) | `.codexCLI` (`CodexCLIClient`) | `codex exec --json --skip-git-repo-check` | `codex login` | Managed by Codex `config.toml` / future `app-server` bridge |
-| Gemini (`gemini`) | `.acp` (`ACPClient` + `StdioACPTransport`) | `gemini --experimental-acp` | Provider CLI login | `session/new` → `mcpServers` |
+| Gemini (`gemini`) | `.acp` (`ACPClient` + `StdioACPTransport`) | `gemini --acp` | Provider CLI login | `session/new` → `mcpServers` |
 
 ## 2. Binary Discovery (for Onboarding Step 1)
 
@@ -46,7 +46,7 @@ Onboarding should mark each provider as one of:
 ## 4. Permission Handling
 
 - Native ACP agents (`.acp`) send bidirectional `session/request_permission` requests.
-- `ACPPermissionBridge` suspends the JSON-RPC call and surfaces `ACPPermissionBanner` directly above the composer.
+- `ACPPermissionBridge` suspends the JSON-RPC call and shows the request as a card in the transcript (`AgentInteractionBubbleView`).
 - The sidebar thread status automatically switches to `.waiting` while awaiting user approval and back to `.working` once answered.
 
 ## 5. MCP Server Configuration
@@ -54,7 +54,8 @@ Onboarding should mark each provider as one of:
 - Shared configs live in `MCPServerConfig` (`CoCo/Models/ACP/MCPServerConfig.swift`), supporting `stdio`, `http`, and `sse` transports.
 - Disabled servers (`isEnabled == false`) are filtered out before session creation.
 - **ACP format (`session/new`):** `env` and `headers` are encoded as arrays of `{"name": "...", "value": "..."}`.
-- **Claude CLI format (`--mcp-config`):** `env` and `headers` are encoded as JSON objects in a temporary file deleted immediately after the turn exits.
+- **Claude CLI format (`--mcp-config`):** `env` and `headers` are encoded as JSON objects in a temporary file only this account can read (`0600`), deleted when the turn ends. What a crash leaves behind is removed at the next launch.
+- **Prompts** reach both CLI bridges on standard input, never as an argument other processes could list.
 
 ## 6. Observed Machine Verification (2026-12-21)
 

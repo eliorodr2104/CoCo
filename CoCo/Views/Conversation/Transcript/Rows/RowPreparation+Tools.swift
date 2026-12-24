@@ -48,6 +48,11 @@ nonisolated extension RowPreparation {
             block.append(step.name, role: .toolThought)
             return block
         }
+        if step.kind == .thought {
+            // One line has room for its start only.
+            block.append(String(step.name.prefix(400)).replacing(/\s+/, with: " "), role: .toolTitle)
+            return block
+        }
         guard step.kind == .command else {
             block.append(step.name, role: step.isCode ? .toolTarget : kind == .toolSummary ? .toolTitle : .toolCaption)
             if let place = step.place { block.append("  \(place)", role: .toolPlace) }

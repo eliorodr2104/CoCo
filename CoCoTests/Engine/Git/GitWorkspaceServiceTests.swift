@@ -278,6 +278,83 @@ struct GitWorkspaceServiceTests {
         #expect(!changeSet.patch.isEmpty)
     }
 
+    @Test("Filters the repository brings never run, whatever they are called, nor those of a submodule")
+    func runsNoFilter() async throws {
+        let repo = try TempRepo.create()
+        defer { repo.cleanup() }
+        let marker = repo.containerURL.appendingPathComponent("ran").path
+        let inner  = repo.containerURL.appendingPathComponent("inner", isDirectory: true)
+        try FileManager.default.createDirectory(at: inner, withIntermediateDirectories: true)
+        try repo.git(arguments: ["init", "-b", "main"], cwd: inner)
+        try Data("aaa\n".utf8).write(to: inner.appendingPathComponent("a.txt"))
+        try Data("*.txt filter=own\n".utf8).write(to: inner.appendingPathComponent(".gitattributes"))
+        try repo.git(arguments: ["add", "."], cwd: inner)
+        try repo.git(arguments: ["commit", "-m", "inner"], cwd: inner)
+
+        try repo.git("init", "-b", "main")
+        // After `-c` a name with `=` would be cut at it.
+        for (file, filter) in [("a.txt", "plain"), ("b.txt", "a=b.c")] {
+            try repo.writeText(file, "aaa\n")
+            try repo.git("config", "filter.\(filter).clean", "touch '\(marker)'; cat")
+            try repo.git("config", "filter.\(filter).required", "true")
+        }
+        try repo.writeText(".gitattributes", "a.txt filter=plain\nb.txt filter=a=b.c\n")
+        try repo.git("-c", "protocol.file.allow=always", "submodule", "add", inner.path, "sub")
+        try repo.git("add", ".")
+        try repo.git("commit", "-m", "outer")
+        let sub = repo.rootURL.appendingPathComponent("sub", isDirectory: true)
+        try repo.git(arguments: ["config", "filter.own.clean", "touch '\(marker)'; cat"], cwd: sub)
+
+        func change(to text: String) throws {
+            // The size stays, so Git has to read them.
+            for file in ["a.txt", "b.txt", "sub/a.txt"] { try repo.writeText(file, text) }
+            try? FileManager.default.removeItem(atPath: marker)
+        }
+        try change(to: "bbb\n")
+        try repo.git("status")
+        #expect(FileManager.default.fileExists(atPath: marker))
+
+        try change(to: "ccc\n")
+        let service   = GitWorkspaceService()
+        let workspace = try await service.inspect(at: repo.rootURL)
+        let changes   = try await service.changes(in: workspace, comparison: .uncommitted)
+        #expect(changes.changes.map(\.path) == ["a.txt", "b.txt"])
+        #expect(changes.patch.contains("+ccc"))
+        _ = try await service.changes(in: workspace, comparison: .branch(base: "main"))
+        #expect(try await service.summary(at: repo.rootURL).files == 2)
+        #expect(!FileManager.default.fileExists(atPath: marker))
+    }
+
+    @Test("Too many new files are listed by folder, then not at all, and what is left out is said")
+    func fallsBackOnLongStatus() async throws {
+        let repo = try TempRepo.create()
+        defer { repo.cleanup() }
+        try repo.git("init", "-b", "main")
+        try repo.writeText("a.txt", "a\n")
+        try repo.git("add", ".")
+        try repo.git("commit", "-m", "one")
+        try repo.writeText("a.txt", "b\n")
+        for index in 0 ..< 30 { try repo.writeText("new/file-\(index).txt", "x\n") }
+
+        let whole     = GitWorkspaceService()
+        let short     = GitWorkspaceService(maxStatusBytes: 300)
+        let workspace = try await short.inspect(at: repo.rootURL)
+        #expect(workspace.branchName == "main")
+        let listed = try await whole.changes(in: workspace, comparison: .uncommitted)
+        #expect(listed.untracked == .listed && listed.changes.count == 31)
+
+        let byFolder = try await short.changes(in: workspace, comparison: .uncommitted)
+        #expect(byFolder.untracked == .byFolder && byFolder.changes.map(\.path) == ["a.txt", "new/"])
+        #expect(try await short.summary(at: repo.rootURL).files == 2)
+
+        for index in 0 ..< 60 { try repo.writeText("folder-\(index)/x", "x\n") }
+        let omitted = try await short.changes(in: workspace, comparison: .uncommitted)
+        #expect(omitted.untracked == .omitted && omitted.changes.map(\.path) == ["a.txt"])
+
+        #expect(try await whole.changes(in: workspace, comparison: .branch(base: "main")).untracked == .omitted)
+        #expect(try await whole.changes(in: workspace, comparison: .staged).untracked == .listed)
+    }
+
     @Test("Lists primary and linked worktrees read-only")
     func listsWorktrees() async throws {
         let repo = try TempRepo.create()
@@ -302,6 +379,83 @@ struct GitWorkspaceServiceTests {
         #expect(worktrees.last?.branchName == "wt-branch")
     }
 
+    @Test("Makes a worktree on a new branch, over nothing that is there, and removes it with its branch kept")
+    func addsAndRemovesWorktree() async throws {
+        let repo = try TempRepo.create()
+        defer { repo.cleanup() }
+
+        try repo.git("init", "-b", "main")
+        try repo.writeText("file.txt", "hello\n")
+        try repo.git("add", "file.txt")
+        try repo.git("commit", "-m", "initial")
+
+        let service   = GitWorkspaceService()
+        let workspace = try await service.inspect(at: repo.rootURL)
+        let folder    = GitNewWorktree.folder(for: "fix/tokens", beside: workspace.rootURL)
+        #expect(folder.lastPathComponent == "repo-fix-tokens")
+        try await service.add(GitNewWorktree(branch: "fix/tokens", base: "main", folder: folder), to: workspace)
+
+        let made = try #require(try await service.worktrees(in: workspace).last)
+        #expect(made.branchName == "fix/tokens" && !made.isPrimary)
+        #expect(FileManager.default.fileExists(atPath: folder.appending(path: "file.txt").path))
+
+        // Not over a folder, nor over a branch, nor with a name or a base that is an option.
+        let other = repo.containerURL.appending(path: "other")
+        for worktree in [
+            GitNewWorktree(branch: "again", base: "main", folder: folder),
+            GitNewWorktree(branch: "fix/tokens", base: "main", folder: other),
+            GitNewWorktree(branch: "two..dots", base: "main", folder: other),
+            GitNewWorktree(branch: "--detach", base: "main", folder: other),
+            GitNewWorktree(branch: "fine", base: "--force", folder: other),
+            GitNewWorktree(branch: "fine", base: "nowhere", folder: other),
+        ] {
+            await #expect(throws: GitError.self) { try await service.add(worktree, to: workspace) }
+        }
+        #expect(!FileManager.default.fileExists(atPath: other.path))
+        #expect(try await service.worktrees(in: workspace).count == 2)
+
+        try Data("mine\n".utf8).write(to: folder.appending(path: "new.txt"))
+        await #expect(throws: GitError.self) { try await service.remove(made, from: workspace) }
+        #expect(FileManager.default.fileExists(atPath: folder.appending(path: "new.txt").path))
+
+        try FileManager.default.removeItem(at: folder.appending(path: "new.txt"))
+        try repo.git("worktree", "lock", folder.path(percentEncoded: false))
+        await #expect(throws: GitError.self) { try await service.remove(made, from: workspace) }
+        try repo.git("worktree", "unlock", folder.path(percentEncoded: false))
+
+        try await service.remove(made, from: workspace)
+        #expect(!FileManager.default.fileExists(atPath: folder.path))
+        let left = try await service.worktrees(in: workspace)
+        #expect(left.count == 1)
+        #expect(try repo.git("branch", "--list", "fix/tokens").contains("fix/tokens"))
+
+        let primary = try #require(left.first)
+        await #expect(throws: GitError.self) { try await service.remove(primary, from: workspace) }
+        #expect(FileManager.default.fileExists(atPath: repo.rootURL.path))
+    }
+
+    @Test("Forgets a worktree whose folder is gone, and never the one it is asked from")
+    func removesMissingWorktree() async throws {
+        let repo = try TempRepo.create()
+        defer { repo.cleanup() }
+
+        try repo.git("init", "-b", "main")
+        try repo.git("commit", "--allow-empty", "-m", "initial")
+        let linked = repo.containerURL.appending(path: "linked")
+        try repo.git("worktree", "add", "-b", "side", linked.path)
+
+        let service = GitWorkspaceService()
+        let inside  = try await service.inspect(at: linked)
+        let side    = try #require(try await service.worktrees(in: inside).first { $0.branchName == "side" })
+        await #expect(throws: GitError.self) { try await service.remove(side, from: inside) }
+        #expect(FileManager.default.fileExists(atPath: linked.path))
+
+        try FileManager.default.removeItem(at: linked)
+        let workspace = try await service.inspect(at: repo.rootURL)
+        try await service.remove(side, from: workspace)
+        #expect(try await service.worktrees(in: workspace).count == 1)
+    }
+
     @Test("The history says where branches, remotes and worktrees stand, and what is not pushed")
     func readsHistory() async throws {
         let repo = try TempRepo.create()
@@ -324,6 +478,7 @@ struct GitWorkspaceServiceTests {
         let commits = try await GitWorkspaceService().history(at: repo.rootURL).commits
         #expect(commits.first?.subject == "merge" && commits.first?.parents.count == 2 && commits.first?.isHead == true)
         #expect(commits.first?.refs == [.init(kind: .branch, name: "main"), .init(kind: .tag, name: "v1")])
+        #expect(commits.allSatisfy { $0.author == "CoCo Test" && ($0.date.map { abs($0.timeIntervalSinceNow) < 600 } ?? false) })
         #expect(commits.last?.refs == [.init(kind: .remote, name: "origin/main")])
         #expect(commits.first { $0.subject == "on side" }?.refs == [.init(kind: .branch, name: "side", worktree: "linked")])
         #expect(commits.filter { !$0.isUnpushed }.map(\.subject) == ["one"])
@@ -383,6 +538,14 @@ struct GitWorkspaceServiceTests {
             func mainBranch(in workspace: GitWorkspace) async -> String? {
                 "main"
             }
+
+            func history(at directoryURL: URL) async throws(GitError) -> GitHistory { GitHistory([]) }
+
+            func summary(at directoryURL: URL) async throws(GitError) -> GitSummary { throw .notRepository }
+
+            func add(_ worktree: GitNewWorktree, to workspace: GitWorkspace) async throws(GitError) {}
+
+            func remove(_ worktree: GitWorktree, from workspace: GitWorkspace) async throws(GitError) {}
 
             func changes(in workspace: GitWorkspace, comparison: GitComparison) async throws(GitError) -> GitChangeSet {
                 let result = await withCheckedContinuation { (continuation: CheckedContinuation<Result<GitChangeSet, GitError>, Never>) in

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Read-only description of a Git worktree attached to a repository (`COCO-014`).
+/// A Git worktree attached to a repository, as Git lists it (`COCO-014`).
 nonisolated struct GitWorktree: Sendable, Equatable, Identifiable {
     let path: URL
     let branchName: String?

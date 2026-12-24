@@ -185,6 +185,8 @@ final class OnboardingViewModel {
         }
     }
     var mcpProblem              : MCPServerDraft.Problem?
+    /// Why the list of servers is not on disk.
+    var mcpSaveError            : String?
     /// The row `mcpDraft` belongs to is open: the edited server's, or the one that adds a server.
     var isMCPEditorOpen         : Bool = false
     var appearanceChoice        : AppearanceChoice = .system
@@ -231,12 +233,14 @@ final class OnboardingViewModel {
                 }
             }
         }
-        for provider in ModelProvider.allCases where Self.setupMode(for: provider) == .api {
-            let ref = Self.apiKeyRef(for: provider)
-            if KeychainSecretStore.secret(forRef: ref) != nil {
-                savedAPIKeyProviders.insert(provider)
-            }
-        }
+    }
+
+    /// Asks the Keychain which API keys are there. It can take its time to answer, so never on the main thread.
+    private func findSavedAPIKeys() async {
+        let found = await Task.detached(priority: .userInitiated) {
+            ModelProvider.allCases.filter { KeychainSecretStore.hasSecret(forRef: Self.apiKeyRef(for: $0)) }
+        }.value
+        savedAPIKeyProviders.formUnion(found)
     }
 
     isolated deinit {
@@ -252,6 +256,12 @@ final class OnboardingViewModel {
         case .ollama:
             .localServer
         }
+    }
+
+    /// Whether CoCo can chat with it. API keys and Ollama can be set up, but nothing serves them until direct API
+    /// support arrives (M5).
+    static func answersInChats(_ provider: ModelProvider) -> Bool {
+        setupMode(for: provider) == .cli
     }
 
     static func defaultEndpoint(for provider: ModelProvider) -> String {
@@ -283,8 +293,8 @@ final class OnboardingViewModel {
         "coco-provider-key:\(provider.rawValue)"
     }
 
-    /// Providers that satisfy the Agents stage: an executable found on this Mac, a saved API key,
-    /// or a local server that answered. Being counted here does not mean verified.
+    /// Providers that satisfy the Agents stage: CoCo can chat with them and their executable was found on this
+    /// Mac. Being counted here does not mean verified.
     var readyCount: Int {
         Self.allProviders.filter(isUsable).count
     }
@@ -314,7 +324,7 @@ final class OnboardingViewModel {
     func tileState(for provider: ModelProvider) -> OnboardingTileState {
         switch handshakeByProvider[provider] ?? .idle {
         case .checking:   return .checking
-        case .ready:      return .verified
+        case .ready:      return Self.answersInChats(provider) ? .verified : .setUp
         case .needsLogin: return .needsLogin
         case .failed:     return .failed
         case .idle:       break
@@ -355,19 +365,11 @@ final class OnboardingViewModel {
     }
 
     private func isUsable(_ provider: ModelProvider) -> Bool {
-        let handshake = handshakeByProvider[provider] ?? .idle
-        switch handshake {
-        case .needsLogin, .failed:      return false
-        case .idle, .checking, .ready: break
-        }
-        switch Self.setupMode(for: provider) {
-        case .cli:
-            return discoveryByProvider[provider]?.status == .ready
-        case .api:
-            return savedAPIKeyProviders.contains(provider)
-        case .localServer:
-            if case .ready = handshake { return true }
-            return false
+        guard Self.answersInChats(provider) else { return false }
+
+        return switch handshakeByProvider[provider] ?? .idle {
+        case .needsLogin, .failed:     false
+        case .idle, .checking, .ready: discoveryByProvider[provider]?.status == .ready
         }
     }
 
@@ -450,8 +452,12 @@ final class OnboardingViewModel {
             return
         }
         let ref = Self.apiKeyRef(for: provider)
-        guard KeychainSecretStore.setSecret(trimmed, forRef: ref) else {
-            handshakeByProvider[provider] = .failed(message: "Could not save API key to macOS Keychain.")
+        do {
+            try KeychainSecretStore.setSecret(trimmed, forRef: ref)
+        } catch {
+            handshakeByProvider[provider] = .failed(
+                message: "Could not save the API key to the macOS Keychain. \(error.localizedDescription)"
+            )
             return
         }
         savedAPIKeyProviders.insert(provider)
@@ -475,6 +481,8 @@ final class OnboardingViewModel {
         }
         if !(apiKeyDrafts[provider] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             saveAPIKey(for: provider)
+            // The Keychain said no: that is what there is to say.
+            guard handshakeByProvider[provider] == .idle else { return }
         }
         guard Self.endpointURL(endpoint(for: provider)) != nil else {
             handshakeByProvider[provider] = .failed(message: "Endpoint must be a valid http:// or https:// URL.")
@@ -487,6 +495,7 @@ final class OnboardingViewModel {
         isScanning = true
         defer { isScanning = false }
 
+        await findSavedAPIKeys()
         let current = await services.acpRegistry.allProfiles()
         profiles = current
         let persistedMCP = await services.acpRegistry.currentMCPServers()

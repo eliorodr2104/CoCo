@@ -267,7 +267,7 @@ struct ProviderSettingsView: View {
                 } header: {
                     Text("Launch Profile")
                 } footer: {
-                    Text("Overrides are saved locally in Application Support and take effect on the next connection.")
+                    Text("Overrides are saved locally in Application Support and take effect on the next connection. Answers under way finish with the earlier settings.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

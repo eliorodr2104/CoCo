@@ -11,7 +11,7 @@ final class DebugWorkspace {
     /// What the Debug menu can open of it.
     enum Part {
         case usage
-        case details
+        case details(GitSection)
         case changes
     }
 

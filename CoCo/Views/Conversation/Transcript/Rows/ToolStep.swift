@@ -91,7 +91,7 @@ nonisolated struct ToolStep: Sendable, Hashable {
         steps[index].exitCode = step.exitCode
         if step.state != .running {
             steps[index].duration = step.startedAt.timeIntervalSince(steps[index].startedAt)
-            steps[index].verb     = step.verb
+            steps[index].verb     = step.verb ?? steps[index].verb
         }
     }
 
@@ -111,7 +111,7 @@ nonisolated struct ToolStep: Sendable, Hashable {
         if state == .failed {
             return switch kind {
             case .thought:    "Thought"
-            case .edit:       "Edit failed"
+            case .edit:       verb == "Deleted" ? "Delete failed" : verb == "Moved" ? "Move failed" : "Edit failed"
             case .read:       "Read failed"
             case .search:     "Search failed"
             case .command:    "Command failed"
@@ -121,7 +121,7 @@ nonisolated struct ToolStep: Sendable, Hashable {
         if isLive {
             return switch kind {
             case .thought:    "Thinking"
-            case .edit:       "Editing"
+            case .edit:       verb == "Deleted" ? "Deleting" : verb == "Moved" ? "Moving" : "Editing"
             case .read:       "Reading"
             case .search:     "Searching"
             case .command:    "Running"
@@ -252,6 +252,7 @@ nonisolated struct ToolStep: Sendable, Hashable {
         ("thinking:", .thought, false), ("reasoning:", .thought, false),
         ("edited ", .edit, true), ("changed ", .edit, true), ("created ", .edit, true),
         ("wrote ", .edit, true), ("updated ", .edit, true), ("deleted ", .edit, true),
+        ("moved ", .edit, true),
         ("editing ", .edit, false), ("changing ", .edit, false),
         ("read ", .read, true), ("viewed ", .read, true), ("opened ", .read, true),
         ("listed ", .read, true), ("inspected ", .read, true),

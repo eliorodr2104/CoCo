@@ -66,5 +66,43 @@ struct DiffTextViewScrollTests {
         #expect(toggle.image !== image)
         #expect(toggle.accessibilityValue() as? Int == 1)
     }
+
+    @Test("In a list it is as high as its lines, wrapped or not, for as many as a file shows")
+    func isAsHighAsItsLines() throws {
+        let lines = DiffDocument.maximumLines
+        let text  = DiffTextView.make()
+        text.isVerticallyResizable = false
+        let short = DiffDocument(path: "A.swift", patch: GitFilePatch(newFile: String(repeating: "let value = 0\n", count: lines)))
+        text.show(short, family: .menlo, pointSize: 12)
+
+        let clock  = ContinuousClock()
+        var height = CGFloat.zero
+        let took   = clock.measure { height = text.height(forWidth: 700) }
+        #expect(height >= CGFloat(lines) * DiffTextView.lineHeight)
+        #expect(took < .seconds(1), "Laying \(lines) lines out took \(took)")
+        // SwiftUI asks more than once.
+        var again  = CGFloat.zero
+        let asked  = clock.measure { again = text.height(forWidth: 700) }
+        #expect(again == height && asked < .milliseconds(50))
+
+        let long = DiffDocument(path: "B.swift", patch: GitFilePatch(newFile: String(repeating: "word ", count: 80)))
+        text.show(long, family: .menlo, pointSize: 12)
+        let wide = text.height(forWidth: 700)
+        #expect(text.height(forWidth: 400) > wide)
+    }
+
+    @Test("A press on the chat closes the card, but not one on the words that open it")
+    func closesOverChat() {
+        let chat  = TranscriptCollectionView()
+        let row   = NSView()
+        let link  = ChangesLink(frame: .zero)
+        let label = NSView()
+        chat.addSubview(row)
+        row.addSubview(link)
+        link.addSubview(label)
+        #expect(DiffCardSurface.closes(row) && DiffCardSurface.closes(chat))
+        #expect(!DiffCardSurface.closes(link) && !DiffCardSurface.closes(label))
+        #expect(!DiffCardSurface.closes(NSView()) && !DiffCardSurface.closes(nil))
+    }
 }
 #endif

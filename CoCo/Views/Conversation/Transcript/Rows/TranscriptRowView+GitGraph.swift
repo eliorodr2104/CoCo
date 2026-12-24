@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import SwiftUI
 
 extension TranscriptRowView {
 
@@ -17,17 +18,16 @@ extension TranscriptRowView {
         for (row, middle) in zip(graph.rows.indices, middles) {
             let isLast = row == graph.rows.count - 1
             for edge in graph.rows[row].edges {
-                let path = NSBezierPath()
                 let isLit = branch.map { $0.lane == edge.lane && $0.rows.contains(row) } ?? false
-                path.lineWidth = isLit ? 2.25 : 1.5
-                path.move(to: CGPoint(x: x(edge.from), y: middle))
-                let end  = CGPoint(x: x(edge.to), y: isLast ? middle + GitGraphMetrics.tail : middles[row + 1])
-                let half = (middle + end.y) / 2
-                path.curve(to: end, controlPoint1: CGPoint(x: x(edge.from), y: half), controlPoint2: CGPoint(x: end.x, y: half))
-                // It goes on in commits that are not shown.
-                if isLast { path.setLineDash([2, 3], count: 2, phase: 0) }
-                color(of: edge.lane).withAlphaComponent(isLit ? 1 : (isLast ? 0.45 : 0.7) * (branch == nil ? 1 : 0.5)).setStroke()
-                path.stroke()
+                drawLine(
+                    of      : edge,
+                    from    : CGPoint(x: x(edge.from), y: middle),
+                    to      : CGPoint(x: x(edge.to), y: isLast ? middle + GitGraphMetrics.tail : middles[row + 1]),
+                    width   : isLit ? 2.25 : 1.5,
+                    alpha   : isLit ? 1 : (isLast ? 0.45 : 0.7) * (branch == nil ? 1 : 0.5),
+                    // It goes on in commits that are not shown.
+                    isDashed: isLast
+                )
             }
         }
         for (row, middle) in zip(graph.rows, middles) {
@@ -37,6 +37,27 @@ extension TranscriptRowView {
         if graph.hasUnpushed, middles.count > graph.rows.count {
             drawDot(at: CGPoint(x: x(0), y: middles[graph.rows.count]), color: TranscriptColors.quoteText, isRing: true, hasHalo: false)
         }
+    }
+
+    /// From the one branch's colour to the other's, along the whole of it.
+    private func drawLine(of edge: GitGraph.Edge, from start: CGPoint, to end: CGPoint, width: CGFloat, alpha: CGFloat, isDashed: Bool) {
+        let colors = TranscriptColors.lanes(from: edge.from, to: edge.to, theme: style.theme).map { NSColor($0).cgColor }
+        guard let context = NSGraphicsContext.current?.cgContext, let first = colors.first else { return }
+
+        context.saveGState()
+        context.setAlpha(alpha)
+        context.setLineWidth(width)
+        if isDashed { context.setLineDash(phase: 0, lengths: [2, 3]) }
+        context.addPath(GitGraphMetrics.line(from: start, to: end))
+        if colors.count > 1, let gradient = CGGradient(colorsSpace: nil, colors: colors as CFArray, locations: nil) {
+            context.replacePathWithStrokedPath()
+            context.clip()
+            context.drawLinearGradient(gradient, start: start, end: end, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+        } else {
+            context.setStrokeColor(first)
+            context.strokePath()
+        }
+        context.restoreGState()
     }
 
     // MARK: Pointer
@@ -159,8 +180,7 @@ extension TranscriptRowView {
     }
 
     private func color(of lane: Int) -> NSColor {
-        let others: [CodeToken.Kind] = [.string, .keyword, .number, .type]
-        return lane == 0 ? TranscriptColors.accent(style.theme) : TranscriptColors.syntax(others[(lane - 1) % others.count])
+        TranscriptColors.lane(lane, theme: style.theme)
     }
 }
 #endif

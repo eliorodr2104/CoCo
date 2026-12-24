@@ -481,6 +481,68 @@ struct DurableConversationStoreTests {
         #expect(binding.modelSelection == nil)
     }
 
+    @Test("A file from before unread, pinned and archived chats is read, not taken for a corrupt one")
+    func readsThreadsWithoutTheNewFields() async throws {
+        let tempDir = makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let fileURL = tempDir.appendingPathComponent("conversations.json")
+        let store   = DurableConversationStore(storageURL: fileURL)
+        let project = UUID()
+        let used    = UUID()
+        let asking  = UUID()
+        let made    = Date(timeIntervalSince1970: 1_750_000_000)
+        try await store.save(PersistedConversationSnapshot(
+            projects: [.init(id: project, name: "P")],
+            threads : [
+                .init(id: used, projectID: project, title: "Used", status: .finished, updatedAt: made),
+                .init(id: asking, projectID: project, title: "Asks", status: .waiting, updatedAt: made),
+            ],
+            messages: [
+                .init(id: UUID(), conversationID: used, text: "Later", createdAt: made + 3_600, sequence: 1),
+            ]
+        ))
+
+        // Nothing to say of a chat is nothing written, which is the file as the version before made it.
+        let object  = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: fileURL)) as? [String: Any])
+        let records = try #require(object["threads"] as? [[String: Any]])
+        #expect(records.allSatisfy { Set($0.keys) == ["id", "projectID", "title", "status", "updatedAt"] })
+
+        let loaded = await store.load()
+        #expect(!loaded.didRecoverFromMalformed)
+        #expect(await store.hasUnreadableCopy() == false)
+        var snapshot = loaded.snapshot
+        snapshot.markInterruptedWork()
+
+        let threads = snapshot.restoreSidebarProjects().projects.flatMap(\.threads)
+        #expect(threads.map(\.id) == [used, asking])
+        #expect(threads.map(\.status) == [.finished, .error])
+        #expect(threads.allSatisfy { !$0.hasUnreadReply && !$0.isPinned && !$0.isArchived && $0.archivedAt == nil })
+        // It was used after it was made, which only its messages say.
+        #expect(threads[0].lastMessageAt == made + 3_600)
+        #expect(threads[1].lastMessageAt == made)
+    }
+
+    @Test("Unread, pinned and archived chats are saved and found again")
+    func roundTripsThreadState() async throws {
+        let tempDir = makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store    = DurableConversationStore(storageURL: tempDir.appendingPathComponent("conversations.json"))
+        let made     = Date(timeIntervalSince1970: 1_750_000_000)
+        let projects = [SidebarProject(name: "P", threads: [
+            SidebarThread(title: "New", lastMessageAt: made + 2, status: .finished, hasUnreadReply: true, isPinned: true),
+            SidebarThread(title: "Old", lastMessageAt: made + 1, isArchived: true, archivedAt: made + 9),
+            SidebarThread(title: "Plain", lastMessageAt: made),
+        ])]
+        let records = PersistedConversationSnapshot.fromSidebarProjects(projects, expandedProjectIDs: [])
+        try await store.save(PersistedConversationSnapshot(projects: records.projects, threads: records.threads))
+
+        var snapshot = await store.load().snapshot
+        snapshot.markInterruptedWork()
+        #expect(snapshot.restoreSidebarProjects().projects == projects)
+    }
+
     @Test("Round-trips queued and waitingSteered arrays, stores empty arrays as nil, and preserves hasContent vs isEmpty")
     func roundTripsQueuedAndSteeredDrafts() async throws {
         let tempDir = makeTempDirectory()

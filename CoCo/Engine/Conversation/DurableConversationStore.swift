@@ -3,7 +3,7 @@ import Foundation
 /// Actor-owned atomic JSON persistence store for projects, threads, messages, events, drafts, and
 /// provider-scoped session bindings (`COCO-011`).
 ///
-/// Unreadable or unsupported files are preserved verbatim beside `storageURL` before recovery.
+/// The file is open to this account alone (`0600`). Unreadable or unsupported files are preserved verbatim beside `storageURL` before recovery.
 actor DurableConversationStore {
 
     nonisolated let storageURL: URL?

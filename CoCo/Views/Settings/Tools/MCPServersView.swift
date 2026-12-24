@@ -5,39 +5,13 @@ import SwiftUI
 /// secret references and live bridge compatibility badges (`COCO-005`).
 struct MCPServersView: View {
 
-    private enum TransportKind: String, CaseIterable, Identifiable {
-        case stdio = "Stdio"
-        case http  = "HTTP"
-        case sse   = "SSE"
-
-        var id: String { rawValue }
-    }
-
     let services: AppServices
 
     @State
     private var servers: [MCPServerConfig] = []
 
     @State
-    private var transportKind: TransportKind = .stdio
-
-    @State
-    private var nameDraft = ""
-
-    @State
-    private var commandDraft = ""
-
-    @State
-    private var argsDraft = ""
-
-    @State
-    private var urlDraft = ""
-
-    @State
-    private var secretHeaderName = "Authorization"
-
-    @State
-    private var secretHeaderValue = ""
+    private var form = MCPServerForm()
 
     @State
     private var validationError: String?
@@ -56,23 +30,30 @@ struct MCPServersView: View {
             }
 
             Section {
-                Picker("Transport", selection: $transportKind) {
-                    ForEach(TransportKind.allCases) { kind in
+                Picker("Transport", selection: $form.kind) {
+                    ForEach(MCPServerForm.Kind.allCases) { kind in
                         Text(kind.rawValue).tag(kind)
                     }
                 }
                 .pickerStyle(.segmented)
 
-                TextField("Name", text: $nameDraft)
+                TextField("Name", text: $form.name)
 
-                switch transportKind {
+                switch form.kind {
                 case .stdio:
-                    monospacedField("Command", text: $commandDraft)
-                    monospacedField("Arguments (one per line or space-separated)", text: $argsDraft)
+                    monospacedField("Command", text: $form.command)
+                    monospacedField("Arguments (quote the ones with spaces)", text: $form.arguments)
+                    ForEach($form.variables) { variable in
+                        variableRow(variable)
+                    }
+                    Button("Add Environment Variable") {
+                        form.variables.append(MCPServerForm.Variable())
+                    }
+                    .controlSize(.small)
                 case .http, .sse:
-                    monospacedField("Endpoint URL (https://…)", text: $urlDraft)
-                    TextField("Secret Header Name", text: $secretHeaderName)
-                    SecureField("Secret Value (stored in Keychain)", text: $secretHeaderValue)
+                    monospacedField("Endpoint URL (https://…)", text: $form.url)
+                    TextField("Secret Header Name", text: $form.headerName)
+                    SecureField("Secret Value (stored in Keychain)", text: $form.headerValue)
                 }
 
                 if let validationError {
@@ -89,7 +70,10 @@ struct MCPServersView: View {
             } header: {
                 Text("Add MCP Server")
             } footer: {
-                Text("Servers apply to new sessions. Badges show which bridges can use each one.")
+                Text(
+                    "Servers apply to new sessions. Badges show which bridges can use each one. Give tokens as environment "
+                        + "variables or headers, which are stored in the Keychain: arguments are saved as they are."
+                )
             }
         }
         .formStyle(.grouped)
@@ -108,6 +92,24 @@ struct MCPServersView: View {
                 .labelsHidden()
                 .font(.system(.body, design: .monospaced))
         }
+    }
+
+    private func variableRow(_ variable: Binding<MCPServerForm.Variable>) -> some View {
+        HStack {
+            TextField("Variable", text: variable.name, prompt: Text("API_KEY"))
+                .font(.system(.body, design: .monospaced))
+            SecureField("Value", text: variable.value, prompt: Text("Stored in Keychain"))
+            Button {
+                form.variables.removeAll { $0.id == variable.wrappedValue.id }
+            } label: {
+                Image(systemName: "minus.circle")
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help("Remove this variable")
+            .accessibilityLabel("Remove variable \(variable.wrappedValue.name)")
+        }
+        .labelsHidden()
     }
 
     private func serverRow(_ server: MCPServerConfig) -> some View {
@@ -154,7 +156,7 @@ struct MCPServersView: View {
                 compatibilityBadge(for: server, bridge: .acp, label: "ACP")
                 compatibilityBadge(for: server, bridge: .claudeCLI, label: "Claude")
                 compatibilityBadge(for: server, bridge: .codexCLI, label: "Codex")
-                if hasKeychainSecret(server) {
+                if !server.secretRefs.isEmpty {
                     Label("Keychain", systemImage: "key.fill")
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
@@ -189,15 +191,6 @@ struct MCPServersView: View {
         return StatusPill(title: text, color: color)
     }
 
-    private func hasKeychainSecret(_ server: MCPServerConfig) -> Bool {
-        switch server.transport {
-        case .stdio(_, _, let env):
-            env.values.contains(where: KeychainSecretStore.isReference)
-        case .http(_, let headers), .sse(_, let headers):
-            headers.values.contains(where: KeychainSecretStore.isReference)
-        }
-    }
-
     private func transportSummary(_ transport: MCPServerConfig.Transport) -> String {
         switch transport {
         case .stdio(let command, let args, _):
@@ -210,98 +203,59 @@ struct MCPServersView: View {
     }
 
     private func addServer() async {
-        let trimmedName = nameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedName.isEmpty else {
-            validationError = "Server name is required."
-            return
-        }
-        if servers.contains(where: { $0.name.caseInsensitiveCompare(trimmedName) == .orderedSame }) {
-            validationError = "A server named “\(trimmedName)” already exists."
-            return
-        }
-
-        let serverID = UUID()
-        let transport: MCPServerConfig.Transport
-        switch transportKind {
-        case .stdio:
-            let command = commandDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !command.isEmpty else {
-                validationError = "Stdio command cannot be empty."
-                return
-            }
-            let args = argsDraft
-                .split(whereSeparator: { $0.isNewline || $0 == " " })
-                .map(String.init)
-            transport = .stdio(
-                command: command,
-                args   : args,
-                env    : [:]
+        do {
+            let (server, secrets) = try form.result(
+                id    : UUID(),
+                others: await services.acpRegistry.currentMCPServers()
             )
-
-        case .http, .sse:
-            let rawURL = urlDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let url = URL(string: rawURL),
-                  let scheme = url.scheme?.lowercased(),
-                  ["http", "https"].contains(scheme),
-                  url.host != nil else {
-                validationError = "Enter a valid http:// or https:// endpoint URL."
-                return
-            }
-            var headers: [String: String] = [:]
-            let trimmedHeader = secretHeaderName.trimmingCharacters(in: .whitespacesAndNewlines)
-            let trimmedSecret = secretHeaderValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmedHeader.isEmpty, !trimmedSecret.isEmpty {
-                let ref = KeychainSecretStore.referenceKey(for: serverID, field: trimmedHeader)
-                guard KeychainSecretStore.setSecret(trimmedSecret, forRef: ref) else {
-                    validationError = "Could not store secret in macOS Keychain."
-                    return
+            do {
+                for (ref, secret) in secrets {
+                    try KeychainSecretStore.setSecret(secret, forRef: ref)
                 }
-                headers[trimmedHeader] = ref
+            } catch {
+                secrets.keys.forEach { KeychainSecretStore.deleteSecret(forRef: $0) }
+                throw MCPServerDraft.Problem.secretNotSaved(error)
             }
-            transport = transportKind == .http
-                ? .http(url: url, headers: headers)
-                : .sse(url: url, headers: headers)
+            form = MCPServerForm()
+            await update { $0.append(server) }
+        } catch let problem as MCPServerDraft.Problem {
+            validationError = problem.message
+        } catch {
+            validationError = error.localizedDescription
         }
-
-        let config = MCPServerConfig(
-            id       : serverID,
-            name     : trimmedName,
-            transport: transport,
-            isEnabled: true
-        )
-        servers.append(config)
-        await services.acpRegistry.setMCPServers(servers)
-
-        nameDraft         = ""
-        commandDraft      = ""
-        argsDraft         = ""
-        urlDraft          = ""
-        secretHeaderValue = ""
-        validationError   = nil
     }
 
     private func setEnabled(
         _ enabled: Bool,
         for id   : UUID
     ) async {
-        guard let index = servers.firstIndex(where: { $0.id == id }) else { return }
-        servers[index].isEnabled = enabled
-        await services.acpRegistry.setMCPServers(servers)
+        await update { servers in
+            guard let index = servers.firstIndex(where: { $0.id == id }) else { return }
+            servers[index].isEnabled = enabled
+        }
     }
 
     private func remove(server: MCPServerConfig) async {
-        switch server.transport {
-        case .stdio(_, _, let env):
-            for value in env.values where KeychainSecretStore.isReference(value) {
-                KeychainSecretStore.deleteSecret(forRef: value)
-            }
-        case .http(_, let headers), .sse(_, let headers):
-            for value in headers.values where KeychainSecretStore.isReference(value) {
-                KeychainSecretStore.deleteSecret(forRef: value)
-            }
+        // Until the file is written it still names them.
+        guard await update({ $0.removeAll { $0.id == server.id } }) else { return }
+
+        for ref in server.secretRefs {
+            KeychainSecretStore.deleteSecret(forRef: ref)
         }
-        servers.removeAll { $0.id == server.id }
-        await services.acpRegistry.setMCPServers(servers)
+    }
+
+    /// Changes the servers everyone uses, as they are now: the onboarding may have added some since this opened.
+    /// False when they could not be saved.
+    @discardableResult
+    private func update(_ change: @escaping @Sendable (inout [MCPServerConfig]) -> Void) async -> Bool {
+        validationError = nil
+        do {
+            try await services.acpRegistry.updateMCPServers(change)
+        } catch {
+            validationError = "Your servers work until you quit CoCo, but could not be saved. \(error.localizedDescription)"
+        }
+        servers = await services.acpRegistry.currentMCPServers()
+        return validationError == nil
     }
 }
 

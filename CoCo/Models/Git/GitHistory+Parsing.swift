@@ -3,7 +3,7 @@ import Foundation
 nonisolated extension GitHistory {
 
     /// What `git log` is asked for each commit, a line of fields that no subject can break.
-    static let logFormat = "%H%x1f%P%x1f%D%x1f%s"
+    static let logFormat = "%H%x1f%P%x1f%D%x1f%an%x1f%at%x1f%s"
 
     /// Reads a log written as `logFormat` with full names and NUL between commits.
     init(
@@ -12,12 +12,13 @@ nonisolated extension GitHistory {
         worktrees: [GitWorktree]
     ) {
         self.init(String(decoding: log, as: UTF8.self).split(separator: "\0").compactMap { line in
-            let fields = line.split(separator: "\u{1F}", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
-            guard fields.count == 4 else { return nil }
+            let fields = line.split(separator: "\u{1F}", maxSplits: 5, omittingEmptySubsequences: false).map(String.init)
+            guard fields.count == 6 else { return nil }
 
             let hash   = fields[0]
             let here   = worktrees.filter { $0.headCommit == hash }
-            var commit = Commit(hash: hash, parents: fields[1].split(separator: " ").map(String.init), subject: fields[3])
+            var commit = Commit(hash: hash, parents: fields[1].split(separator: " ").map(String.init), subject: fields[5], author: fields[3])
+            commit.date       = TimeInterval(fields[4]).map(Date.init(timeIntervalSince1970:))
             commit.isUnpushed = unpushed.contains(hash)
             for name in fields[2].components(separatedBy: ", ") where !name.isEmpty {
                 if name == "HEAD" || name.hasPrefix("HEAD -> ") { commit.isHead = true }

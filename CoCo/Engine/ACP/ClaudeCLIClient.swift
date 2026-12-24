@@ -166,7 +166,8 @@ actor ClaudeCLIClient: ACPClientProtocol {
         guard !blocks.isEmpty else {
             throw .notReady("Write a message or attach a file first.")
         }
-        // Words alone go as an argument; files need the structured input.
+        // All of it goes on standard input, as anyone on this Mac can read the arguments of a process. Words alone go
+        // as they are; files need the structured input.
         let words = blocks.compactMap { block in
             if case .text(let text) = block { text } else { nil }
         }
@@ -203,11 +204,8 @@ actor ClaudeCLIClient: ACPClientProtocol {
         }
         if hasFiles {
             args.append("--input-format=stream-json")
-        } else {
-            // `--mcp-config` takes any number of values and would take the prompt for one more.
-            args += ["--", words.joined(separator: "\n")]
         }
-        let input = hasFiles ? try Self.message(with: blocks) : nil
+        let input = hasFiles ? try Self.message(with: blocks) : Data(words.joined(separator: "\n").utf8)
 
         // A stopped turn of this session may still be ending.
         await runs.current(for: sessionID)?.stop()
@@ -338,7 +336,8 @@ actor ClaudeCLIClient: ACPClientProtocol {
                 switch kind {
                 case "thinking":
                     if let thought = item["thinking"]?.stringValue, !thought.isEmpty {
-                        updatesYield.yield(.agentThoughtChunk(sessionID: sessionID, text: thought))
+                        // It comes whole; the next one is a paragraph of its own.
+                        updatesYield.yield(.agentThoughtChunk(sessionID: sessionID, text: thought + "\n\n"))
                     }
                 case "text":
                     if let text = item["text"]?.stringValue, !text.isEmpty {
@@ -460,12 +459,8 @@ actor ClaudeCLIClient: ACPClientProtocol {
             }
         }
         let payload: JSONValue = .object(["mcpServers": .object(dict)])
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("coco-mcp-\(UUID().uuidString).json")
         do {
-            let data = try JSONEncoder().encode(payload)
-            try data.write(to: url, options: .atomic)
-            return url
+            return try CLITemporaryFile.write(try JSONEncoder().encode(payload), for: .mcp, extension: "json")
         } catch {
             throw .encodingFailed(error.localizedDescription)
         }

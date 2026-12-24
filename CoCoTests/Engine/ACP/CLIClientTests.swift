@@ -71,7 +71,6 @@ nonisolated struct CLIClientTests {
         _ = try await client.prompt(sessionID: session, blocks: [.text("hello")])
 
         let arguments = try #require(launches.commands.withLock { $0.first }).arguments
-        #expect(arguments.last == "hello")
         if let flag = expected.first {
             let index = try #require(arguments.firstIndex(of: flag))
             #expect(Array(arguments[index...].prefix(2)) == expected)
@@ -80,7 +79,7 @@ nonisolated struct CLIClientTests {
         }
     }
 
-    @Test("A quoted message reaches the tool whole, as one argument", arguments: bridges)
+    @Test("A quoted message reaches the tool whole", arguments: bridges)
     func passesQuotes(provider: ModelProvider) async throws {
         let launches = Launches()
         let (client, session) = try await Self.connected(provider, launches, isInstant: true)
@@ -91,9 +90,8 @@ nonisolated struct CLIClientTests {
         let text = QuoteDelivery.text(of: "- do it", quoting: quotes)
         _ = try await client.prompt(sessionID: session, blocks: [.text(text)])
 
-        let arguments = try #require(launches.commands.withLock { $0.first }).arguments
-        #expect(arguments.last == text)
-        #expect(!text.hasPrefix("-"))
+        let command = try #require(launches.commands.withLock { $0.first })
+        #expect(command.input == Data(text.utf8))
     }
 
     @Test("Codex takes a message that looks like an option as a message, in a new thread and a resumed one")
@@ -108,10 +106,11 @@ nonisolated struct CLIClientTests {
             _ = try await sent.value
         }
 
-        let commands = launches.commands.withLock { $0 }.map(\.arguments)
-        #expect(commands.first?.suffix(2) == ["--", "--help"])
-        #expect(commands.last?.contains("resume") == true)
-        #expect(commands.last?.suffix(3) == ["--", "t1", "- resume"])
+        let commands = launches.commands.withLock { $0 }
+        #expect(commands.first?.arguments.suffix(2) == ["--", "-"])
+        #expect(commands.last?.arguments.contains("resume") == true)
+        #expect(commands.last?.arguments.suffix(3) == ["--", "t1", "-"])
+        #expect(commands.map(\.input) == [Data("--help".utf8), Data("- resume".utf8)])
     }
 
     @Test("Claude says how full its context is as it works, and when it compacts it")
@@ -145,6 +144,8 @@ nonisolated struct CLIClientTests {
             launch : { command throws(ACPError) in
                 // The file is gone after the turn.
                 if let flag = command.arguments.firstIndex(of: "--mcp-config"),
+                   let mode = try? FileManager.default.attributesOfItem(atPath: command.arguments[flag + 1])[.posixPermissions] as? Int,
+                   mode == 0o600,
                    let data = FileManager.default.contents(atPath: command.arguments[flag + 1]),
                    let json = try? JSONDecoder().decode(JSONValue.self, from: data) {
                     written.withLock { $0.append(json) }
@@ -276,11 +277,38 @@ nonisolated struct CLIClientTests {
         #expect(input.contains("Look") && input.contains("let a = 1") && input.contains("/p/my [old] backup.zip"))
     }
 
-    @Test("Words alone still go as an argument", arguments: bridges)
-    func keepsPlainPrompts(provider: ModelProvider) async throws {
-        let command = try await Self.command(for: provider, [.text("hello")])
-        #expect(command.arguments.last == "hello")
-        #expect(command.input == nil)
+    @Test("Words alone go on standard input too, where no other process can list them", arguments: bridges)
+    func hidesPlainPrompts(provider: ModelProvider) async throws {
+        let command = try await Self.command(for: provider, [.text("hello there")])
+        #expect(!command.arguments.contains { $0.contains("hello") })
+        #expect(command.input == Data("hello there".utf8))
+    }
+
+    @Test("Codex reasoning is told once it is whole, and a file that is gone is not one that was edited")
+    func readsCodexItems() async throws {
+        let launches = Launches()
+        let (client, session) = try await Self.connected(.codex, launches, isInstant: false)
+        let sent = Task { try await client.prompt(sessionID: session, blocks: [.text("hi")]) }
+        let tool = try await Self.waitForLaunches(1, launches)
+        tool.emit(#"{"type":"item.started","item":{"id":"r","type":"reasoning","text":"Look"}}"#)
+        tool.emit(#"{"type":"item.completed","item":{"id":"r","type":"reasoning","text":"Look first"}}"#)
+        tool.emit(#"{"type":"item.completed","item":{"id":"f","type":"file_change","changes":[{"path":"a","kind":"delete"}]}}"#)
+        tool.emit(#"{"type":"item.completed","item":{"id":"g","type":"file_change","changes":[{"path":"a","kind":"delete"},{"path":"b","kind":"add"}]}}"#)
+        await tool.exit()
+        _ = try await sent.value
+        await client.disconnect()
+
+        var thoughts: [String] = []
+        var kinds   : [ACPToolCallUpdate.Kind?] = []
+        for await update in client.updates {
+            switch update {
+            case .agentThoughtChunk(_, let text): thoughts.append(text)
+            case .toolCallUpdate(_, let call):    kinds.append(call.kind)
+            default:                              break
+            }
+        }
+        #expect(thoughts == ["Look first\n\n"])
+        #expect(kinds == [.delete, .edit])
     }
 
     @Test("A real tool reads more than a pipe holds, and one that never reads does no harm")

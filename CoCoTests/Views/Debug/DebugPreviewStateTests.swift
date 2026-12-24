@@ -60,7 +60,7 @@ struct DebugPreviewStateTests {
         let sample  = try #require(state.workspace)
         let chat    = try #require(state.showcase)
         let changes = sample.changes
-        state.open(.details)
+        state.open(.details(.changes))
         #expect(state.workspace === sample && state.request?.id == 2)
 
         for _ in 0 ..< 200 where changes.reviewedHunks.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
@@ -72,6 +72,14 @@ struct DebugPreviewStateTests {
         let usage = try #require(chat.sessionUsage[chat.conversationID])
         #expect(usage.points.count { $0.wasCompacted } == 1 && usage.points.count == 11)
         #expect(sample.limits != nil && sample.week != nil)
+
+        // Its commits and its worktrees, some of which can not be opened or removed.
+        changes.select(.commits)
+        for _ in 0 ..< 200 where changes.graph == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect((changes.graph?.rows.count ?? 0) > 6)
+        changes.select(.worktrees)
+        for _ in 0 ..< 200 where changes.worktreeStates.count < changes.checkouts.count { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(changes.checkouts.contains(where: \.isLocked) && changes.worktreeStates.values.contains(.missing))
 
         state.showsShowcase = false
         #expect(state.workspace == nil && state.request == nil)

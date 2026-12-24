@@ -36,7 +36,7 @@ struct AboutSettingsView: View {
 
             Section {
                 privacyRow("No telemetry", detail: "CoCo collects no analytics. Agents you run talk to their own providers.", symbol: "eye.slash")
-                privacyRow("Secrets stay in Keychain", detail: "API keys and MCP secrets are never written to JSON.", symbol: "key")
+                privacyRow("Secrets stay in Keychain", detail: "API keys and MCP secrets are never in CoCo’s saved files. Claude reads those of its MCP servers from a private temporary file, gone when the turn ends.", symbol: "key")
                 privacyRow("Local settings", detail: "Saved atomically as JSON in Application Support.", symbol: "internaldrive")
             } header: {
                 Text("Local-First Privacy")

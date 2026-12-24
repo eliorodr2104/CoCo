@@ -1,7 +1,7 @@
 import Foundation
 
 /// A JSON file whose contents are never lost to a save: what cannot be read is first moved beside it, as
-/// `<name>.corrupt-<time>.json`, and until that works nothing is written in its place.
+/// `<name>.corrupt-<time>.json`, and until that works nothing is written in its place. Only this account can open it.
 nonisolated struct PreservedJSONFile: Sendable {
 
     let url: URL?
@@ -25,6 +25,8 @@ nonisolated struct PreservedJSONFile: Sendable {
         isBlocked = false
         guard let url, FileManager.default.fileExists(atPath: url.path) else { return nil }
 
+        // Earlier versions left it open to the other accounts of this Mac.
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
         if let data = try? Data(contentsOf: url),
            let value = try? JSONDecoder().decode(type, from: data),
            isKnown(value) {
@@ -52,7 +54,7 @@ nonisolated struct PreservedJSONFile: Sendable {
             try CoCoAppSupport.ensureParentDirectory(for: url)
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try encoder.encode(value).write(to: url, options: .atomic)
+            try CoCoAppSupport.writePrivately(encoder.encode(value), to: url)
         } catch {
             throw .failed(error)
         }

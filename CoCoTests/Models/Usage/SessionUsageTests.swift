@@ -18,6 +18,22 @@ struct SessionUsageTests {
         #expect(usage.points == [.init(turn: 1, tokens: 48_200, wasCompacted: false)])
     }
 
+    @Test("The size of a context is only that of the model that named it")
+    func changesModel() {
+        var usage = SessionUsage(provider: .claudeCode)
+        usage.ask("big")
+        usage.finishTurn(TurnUsage(contextTokens: 50_000, contextWindow: 1_000_000))
+        #expect(usage.context(for: "big") == .share(used: 50_000, of: 1_000_000))
+        // Chosen for the next message, and nothing asked of it yet.
+        #expect(usage.context(for: "small") == .tokens(50_000))
+
+        usage.ask("small")
+        #expect(usage.context(for: "small") == .tokens(50_000))
+        usage.finishTurn(TurnUsage(contextTokens: 60_000, contextWindow: 200_000))
+        usage.ask("small")
+        #expect(usage.context == .share(used: 60_000, of: 200_000))
+    }
+
     @Test("An agent that says nothing is told apart from one that has not answered, and a turn without tokens is not counted as one")
     func unreported() {
         var usage = SessionUsage(provider: .mistral)

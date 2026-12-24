@@ -19,7 +19,7 @@ struct GeneralSettingsView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Preferences file was unreadable")
                                 .font(.callout.weight(.medium))
-                            Text("Safe defaults were loaded. Repair to overwrite the corrupted file.")
+                            Text("Safe defaults were loaded. The unreadable file is kept, as preferences.corrupt-….json.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
