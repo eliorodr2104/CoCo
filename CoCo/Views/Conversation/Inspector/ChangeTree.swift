@@ -22,6 +22,10 @@ struct ChangeTree: View {
     @State
     private var pointed: String?
 
+    /// Visible height of the scroll area, to skip scrolling when every row already fits.
+    @State
+    private var viewportHeight: CGFloat = 0
+
     @Environment(\.cocoTheme)
     private var theme
 
@@ -58,9 +62,16 @@ struct ChangeTree: View {
                 .padding(.bottom, 14)
             }
             .scrollBounceBehavior(.basedOnSize)
-            // Also when it was chosen over the composer.
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.height
+            } action: { height in
+                viewportHeight = height
+            }
+            // Also when it was chosen over the composer, without pushing the head under the tabs when it already fits.
             .onChange(of: shown) { _, path in
-                if let path { withAnimation(reducesMotion ? nil : .smooth(duration: 0.24)) { scroll.scrollTo(path) } }
+                guard let path,
+                      Self.needsScroll(for: path, in: groups, folded: folded, viewportHeight: viewportHeight) else { return }
+                withAnimation(reducesMotion ? nil : .smooth(duration: 0.24)) { scroll.scrollTo(path, anchor: .center) }
             }
         }
         .accessibilityElement(children: .contain)
@@ -84,6 +95,25 @@ struct ChangeTree: View {
                 TreeLight(place: place, color: Color(theme.accentColorName).legible(in: colorScheme, on: theme), glows: true)
             }
         }
+    }
+
+    /// Returns whether the whole tree is taller than the scroll viewport and the chosen row may sit out of sight.
+    static func needsScroll(for path: String, in groups: [GitChangeGroup], folded: Set<String>, viewportHeight: CGFloat) -> Bool {
+        guard viewportHeight > 0 else { return false }
+        let total = totalHeight(of: groups, folded: folded)
+        guard total > viewportHeight else { return false }
+        return place(of: path, in: groups, folded: folded)?.row != nil
+    }
+
+    static func totalHeight(of groups: [GitChangeGroup], folded: Set<String>) -> CGFloat {
+        var height = headHeight + 14
+        for group in groups {
+            if group.folder != nil { height += folderHeight }
+            if !folded.contains(group.id) {
+                height += CGFloat(group.files.count) * ChangeFileRow.height
+            }
+        }
+        return height
     }
 
     /// Every kind of row has a height of its own, so this is known without laying them out.

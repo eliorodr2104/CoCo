@@ -8,28 +8,29 @@ Roadmap and active milestone tracking for CoCo. Dependencies and acceptance deta
 
 | Issue | Outcome | Status | Priority | Labels | Points |
 | --- | --- | --- | --- | --- | ---: |
-| [COCO-001](COCO-001-test-targets.md) | Deterministic ACP, projection, transcript, composer, quote, and Git graph tests (334 tests passing) | Done | P0 | testing, acp, transcript | 5 |
+| [COCO-001](COCO-001-test-targets.md) | Deterministic ACP, projection, transcript, composer, quote, and Git graph tests (518+ tests passing) | Done | P0 | testing, acp, transcript | 5 |
 | [COCO-002](COCO-002-provider-discovery.md) | Discover local agents and edit launch profiles in Settings | In Progress | P1 | providers, settings | 3 |
 | [COCO-003](COCO-003-session-readiness.md) | Verify session readiness and rebuild closed transports | In Progress | P0 | acp, providers, reliability | 5 |
 | [COCO-004](COCO-004-diagnostics.md) | Explain failures and offer a redacted connection inspector | In Progress | P1 | acp, privacy, reliability | 3 |
 | [COCO-005](COCO-005-mcp-manager.md) | Manage effective MCP servers by project and bridge | Done | P1 | mcp, settings, privacy | 5 |
-| [COCO-006](COCO-006-approval-policy.md) | Scope permission replies and remember explicit rules | In Progress | P0 | permissions, acp, privacy | 5 |
+| [COCO-006](COCO-006-approval-policy.md) | Scope permission replies and remember explicit rules (Batch 1 audit hardening done; live E2E pending) | In Progress | P0 | permissions, acp, privacy | 5 |
 | [COCO-007](COCO-007-onboarding.md) | Onboarding wizard with discovery, MCP setup, theme picker, and Metal departure | Done | P1 | onboarding, providers | 3 |
 | [COCO-009](COCO-009-live-catalogue.md) | Live model/effort forwarding on CLI & ACP sessions (real `Stop` and effort flags wired) | In Progress | P1 | providers, acp, composer | 5 |
 | [COCO-010](COCO-010-accessible-appearance.md) | Adaptive Light/Dark themes (`Graphite`, `Tokyo Night`, `Nord`, `Monokai`, `Gruvbox`, `Solarized`), contrast fixes, Reduce Motion/Transparency | In Progress | P1 | accessibility, design, transcript | 3 |
 | [COCO-011](COCO-011-durable-history.md) | Durable JSON persistence for projects, threads, messages, events, drafts, and usage ledger | Done | P0 | storage, workspaces | 5 |
 | [COCO-012](COCO-012-workspace-identity.md) | Restore workspace folders, isolate drafts, and run turns in background per thread | Done | P1 | workspaces, storage, permissions | 3 |
 | [COCO-013](COCO-013-session-continuity.md) | Resume, fork, and switch provider with an inline provider-handoff divider (old logo morphing to new logo) | In Progress | P1 | providers, acp, storage, transcript | 5 |
-| [COCO-015](COCO-015-image-prompts.md) | Structured attachment previews, persistent draft thumbnails, and real delivery to Claude/Codex/ACP (preserve pasted images on failed send in progress) | In Progress | P1 | attachments, acp, privacy | 5 |
-| — | Chat toolbar rework (clean title, curated controls, live provider usage indicator/popover) | Planned | P1 | toolbar, design, usage | 3 |
-| — | CLIProxy endpoint configuration inside Settings for unified provider routing | Planned | P1 | providers, settings | 3 |
-| — | Empty-chat dashboard review (hierarchy, real limits/usage, toolbar harmony) | Planned | P1 | usage, design | 3 |
+| [COCO-015](COCO-015-image-prompts.md) | Structured attachment previews, persistent draft thumbnails, and real delivery to Claude/Codex/ACP (pasted images retained on failure) | Done | P1 | attachments, acp, privacy | 5 |
+| — | Chat toolbar rework (clean title, curated controls, live provider usage indicator/popover, scroll blur) | Done | P1 | toolbar, design, usage | 3 |
+| — | CLIProxyAPI endpoint configuration, Keychain binding, and `/v1/models` discovery (minimal Settings wiring) | In Progress | P1 | providers, settings | 3 |
+| — | Empty-chat dashboard review (hierarchy, real limits/usage, toolbar harmony) | Done | P1 | usage, design | 3 |
+| — | App icon (`CoCo/AppIcon.icon`, frameless editor R), `com.reix.coco` bundle ID, unsigned DMG CI, auto-eject | Done | P1 | release, design | 3 |
 
-## M2 · Sidebar UI/UX Rework
+## M2 · Sidebar UI/UX Rework *(in progress)*
 
 | Issue | Outcome | Status | Priority | Labels | Points |
 | --- | --- | --- | --- | --- | ---: |
-| — | Redesign sidebar visual hierarchy, filters, live thread states, quick actions, archive, and drag-to-organize | Backlog | P1 | sidebar, design | 5 |
+| — | Promote M2 living glass tree, node-aligned selection capsule, pill search bar, and compact filter boxes into real `SidebarView` | In Progress | P1 | sidebar, design | 5 |
 
 ## M3 · File Inspector & In-App Terminal
 
@@ -38,11 +39,11 @@ Roadmap and active milestone tracking for CoCo. Dependencies and acceptance deta
 | [COCO-016](COCO-016-file-inspector.md) | Native file reader and editor drawer with syntax highlighting and jump-to-line | Backlog | P1 | editor, transcript, permissions | 5 |
 | — | Native in-app PTY terminal enabling the Run action in error command boxes | Backlog | P1 | terminal, transcript | 5 |
 
-## M4 · Settings UI/UX Rework
+## M4 · Settings UI/UX Rework *(next step)*
 
 | Issue | Outcome | Status | Priority | Labels | Points |
 | --- | --- | --- | --- | --- | ---: |
-| [COCO-008](COCO-008-settings-scope.md) | Full Settings UI/UX rework aligned with onboarding & composer, global vs. project inheritance, CLIProxy, MCP, permissions, diagnostics, and shortcuts | Backlog | P1 | settings, workspaces, design | 5 |
+| [COCO-008](COCO-008-settings-scope.md) | Full Settings UI/UX rework aligned with onboarding & composer, global vs. project inheritance, CLIProxyAPI, MCP, permissions, diagnostics, and shortcuts | Next | P1 | settings, workspaces, design | 5 |
 
 ## M5 · Real Provider Chat, Direct APIs & Proxy
 

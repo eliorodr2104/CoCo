@@ -28,6 +28,7 @@ struct SectionPager<Section: Hashable, Page: View>: View {
                 .id(shown)
                 .transition(SectionTransition(course: course, reducesMotion: reducesMotion))
         }
+        .clipped()
         // Known from the start, or the first change would be over before its motion begins.
         .onAppear { self.shown = chosen }
         .onChange(of: chosen) { old, new in
