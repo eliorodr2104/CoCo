@@ -1,0 +1,165 @@
+# Builds CoCo.app in Release, signs it ad hoc and publishes it as a .dmg.
+#
+# Signing: no Developer ID and no notarization. xcodebuild signs nothing, then the whole
+# bundle gets an ad-hoc signature, which Apple Silicon needs to run it at all. Gatekeeper
+# still blocks a downloaded copy until the quarantine attribute is removed.
+#
+# Runner: CoCo.xcodeproj uses the JSON project.xcproj format, which only Xcode 27+ opens.
+# The macos-26 and macos-latest images stop at Xcode 26, so this needs the `xcode-27`
+# image (arm64, macOS 27). The deployment target stays at the project's macOS 26.6.
+# If GitHub renames or retires that label, move to another runner that has Xcode 27+
+# (a newer macos-* image or a self-hosted Mac); do not fall back to macos-latest.
+
+name: Release DMG
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version, e.g. 0.1.0 or 0.2.0-beta.1. Empty: the ref tag, else the project version'
+        required: false
+        type: string
+      publish_release:
+        description: 'Create or update the GitHub Release v<version>'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-dmg-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  dmg:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      BUILD_ARCH: arm64
+      PUBLISH: ${{ github.event_name == 'push' || inputs.publish_release }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: |
+          xcode=/Applications/Xcode_27.3.app
+          if [ ! -d "$xcode" ]; then
+            xcode=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -vi beta | sort -V | tail -1 || true)
+          fi
+          if [ -z "$xcode" ]; then
+            echo "::error::No Xcode 27 on this runner; project.xcproj needs it."
+            exit 1
+          fi
+          export DEVELOPER_DIR="$xcode/Contents/Developer"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >>"$GITHUB_ENV"
+          sw_vers
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-version
+
+      # Inputs and ref names reach the shell through env only, and are validated here.
+      - name: Resolve version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${INPUT_VERSION#v}"
+          if [ -z "$version" ] && [ "$GITHUB_REF_TYPE" = tag ]; then
+            version="${GITHUB_REF_NAME#v}"
+          fi
+          if [ -n "$version" ] && ! [[ "$version" =~ ^[0-9]+(\.[0-9]+){1,2}(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid version '$version' (expected e.g. 0.1.0 or 0.2.0-beta.1)."
+            exit 1
+          fi
+          if [ "$PUBLISH" = true ]; then
+            if [ -z "$version" ]; then
+              echo "::error::publish_release needs a version input or a v* tag ref."
+              exit 1
+            fi
+            # An existing tag must point at the commit being built.
+            existing=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$version" \
+              --jq ".[] | select(.ref == \"refs/tags/v$version\") | .ref")
+            if [ -n "$existing" ]; then
+              tagged=$(gh api "repos/$GITHUB_REPOSITORY/commits/v$version" --jq .sha)
+              if [ "$tagged" != "$GITHUB_SHA" ]; then
+                echo "::error::Tag v$version points at $tagged, not at $GITHUB_SHA."
+                exit 1
+              fi
+            fi
+          fi
+          echo "VERSION=$version" >>"$GITHUB_ENV"
+
+      - name: Build Release
+        run: |
+          xcodebuild build \
+            -project CoCo.xcodeproj \
+            -scheme CoCo \
+            -configuration Release \
+            -destination 'generic/platform=macOS' \
+            -derivedDataPath "$RUNNER_TEMP/CoCoDerivedData" \
+            ARCHS="$BUILD_ARCH" ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            ${VERSION:+"MARKETING_VERSION=$VERSION"}
+
+      - name: Sign ad hoc
+        run: |
+          app="$RUNNER_TEMP/CoCoDerivedData/Build/Products/Release/CoCo.app"
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          lipo -archs "$app/Contents/MacOS/CoCo"
+          if [ -z "$VERSION" ]; then
+            VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
+            echo "VERSION=$VERSION" >>"$GITHUB_ENV"
+          fi
+          echo "APP=$app" >>"$GITHUB_ENV"
+
+      - name: Package DMG
+        run: scripts/build-dmg.sh "$APP" "$RUNNER_TEMP/dist/CoCo-$VERSION-$BUILD_ARCH.dmg"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: CoCo-${{ env.VERSION }}-${{ env.BUILD_ARCH }}
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd "$RUNNER_TEMP/dist"
+          tag="v$VERSION"
+          dmg="CoCo-$VERSION-$BUILD_ARCH.dmg"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$dmg" "$dmg.sha256" --clobber
+            exit 0
+          fi
+          prerelease=false
+          case "$VERSION" in *-*) prerelease=true ;; esac
+          notes=$(cat <<'NOTES'
+          > **Unsigned build:** no Developer ID signature and no notarization, so macOS blocks it on first launch.
+
+          Requires macOS 26.6 or later on Apple Silicon. Drag CoCo to Applications, then run:
+
+          ```sh
+          xattr -dr com.apple.quarantine /Applications/CoCo.app
+          ```
+
+          Check the download with `shasum -a 256 -c CoCo-*.dmg.sha256`.
+          NOTES
+          )
+          gh release create "$tag" "$dmg" "$dmg.sha256" \
+            --target "$GITHUB_SHA" \
+            --title "CoCo $VERSION" \
+            --notes "$notes" \
+            --generate-notes \
+            --prerelease="$prerelease"
