@@ -92,6 +92,18 @@ struct GitChangesViewModelTests {
         func changes(in workspace: GitWorkspace, comparison: GitComparison) async throws(GitError) -> GitChangeSet {
             if case .branch = comparison { branch } else { set }
         }
+
+        func history(at directoryURL: URL) async throws(GitError) -> GitHistory {
+            GitHistory([])
+        }
+
+        func summary(at directoryURL: URL) async throws(GitError) -> GitSummary {
+            GitSummary(branch: "fix", files: 0, additions: 0, deletions: 0)
+        }
+
+        func add(_ worktree: GitNewWorktree, to workspace: GitWorkspace) async throws(GitError) {}
+
+        func remove(_ worktree: GitWorktree, from workspace: GitWorkspace) async throws(GitError) {}
     }
 
     private static func set(
