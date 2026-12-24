@@ -149,7 +149,7 @@ final class DebugPreviewState {
     /// Crosses the first row in sight, of a chat that is not open when there is one. With no row in sight a
     /// made-up one stands in for a few seconds, outside the projects the app saves.
     func flashReply(in sidebar: SidebarViewModel) {
-        let threads = SidebarSection.sections(of: sidebar).filter(\.isExpanded).flatMap(\.project.threads)
+        let threads = sidebar.rows.compactMap(\.thread)
         if let thread = threads.first(where: { $0.id != sidebar.selectedThreadID }) ?? threads.first {
             sidebar.flashReply(in: thread.id)
             return

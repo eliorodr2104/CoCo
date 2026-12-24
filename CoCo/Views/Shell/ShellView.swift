@@ -45,6 +45,10 @@ struct ShellView: View {
     @State
     private var isLeavingOnboarding: Bool = false
 
+    /// Whether the sidebar is there.
+    @State
+    private var columns: NavigationSplitViewVisibility = .automatic
+
     /// The usage under the toolbar's ring.
     @State
     private var showsUsage: Bool = false
@@ -63,6 +67,9 @@ struct ShellView: View {
     #else
     @State
     private var sidebar = SidebarViewModel()
+
+    @State
+    private var columns: NavigationSplitViewVisibility = .automatic
     #endif
 
     var body: some View {
@@ -151,7 +158,7 @@ struct ShellView: View {
     }
 
     private var mainSplitView: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             #if os(macOS)
             SidebarView(
                 viewModel     : sidebar,
@@ -160,8 +167,8 @@ struct ShellView: View {
             )
             .toolbar(removing: .sidebarToggle)
             .navigationSplitViewColumnWidth(
-                min  : 200,
-                ideal: 240,
+                min  : 220,
+                ideal: 272,
                 max  : 360
             )
             #else
@@ -258,6 +265,16 @@ struct ShellView: View {
         }
         .navigationTitle(sidebar.windowTitle)
         #if os(macOS)
+        .overlay {
+            // It would stay over the chat when the sidebar is put away.
+            Group {
+                if columns != .detailOnly {
+                    SidebarToolbarLayer(model: sidebar, onNewChat: startNewThread)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeOut(duration: 0.14), value: columns == .detailOnly)
+        }
         // Over the chat, its details and the composer, which a piece goes between.
         .overlay {
             PieceFlightView(flight: shownConversation.pieces)

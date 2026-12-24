@@ -104,10 +104,11 @@ final class ShellModel {
                 of: origin
             )
         }
-        conversation.onTurnStarted = { [weak sidebar] id in
+        conversation.onTurnStarted = { [weak sidebar] id, provider in
             sidebar?.updateStatus(
                 .working,
-                for: id
+                for     : id,
+                provider: provider
             )
         }
         conversation.onTurnFinished = { [weak sidebar] id in

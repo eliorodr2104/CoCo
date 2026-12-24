@@ -59,7 +59,7 @@ extension ConversationTurnIsolationTests {
         let project = sidebar.addProject(name: "App")
         let threadB = sidebar.createThread(in: project.id, title: "B").id
         sidebar.createThread(id: threadA, in: project.id, title: "A")
-        vm.onTurnStarted  = { sidebar.updateStatus(.working, for: $0) }
+        vm.onTurnStarted  = { sidebar.updateStatus(.working, for: $0, provider: $1) }
         vm.onTurnFinished = { sidebar.updateStatus(.finished, for: $0) }
         vm.onAnswered     = { sidebar.noteReply(in: $0) }
         vm.onTurnFailed   = { sidebar.updateStatus(.error, for: $0) }

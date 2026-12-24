@@ -1,16 +1,30 @@
 import SwiftUI
 
-/// A thread under its project: the state in the rail below the project's folder, the title on the
-/// whole width, and under it what the thread is doing and when it last moved.
+/// A chat under its project: its title on the whole width, and under it what the chat is doing and when it last moved.
+/// Its node and branch are the tree's. The fill of an open row starts right after the node, and all of the line is a
+/// button.
 struct SidebarThreadRow: View {
 
     private static let shape = CoCoRadii.shape(CoCoRadii.control)
 
+    /// Between the edge of the fill and the words. As much as leaves the widest node clear of the fill.
+    nonisolated static let inset: CGFloat = 5
+
+    /// Where the fill starts: the words stay in the column of the headers'.
+    nonisolated static let fillX: CGFloat = SidebarMetrics.rowPadding + SidebarBranch.column - inset
+
     let thread    : SidebarThread
+    /// Its project, where the header over it does not say it.
+    var project   : String? = nil
     let isSelected: Bool
+    var isHovered : Bool = false
+    var isDimmed  : Bool = false
     /// Answers that arrived while another chat was on screen.
     var replies   : Int = 0
-    /// Asks to delete the thread; nil offers no such thing.
+    var onHover   : (Bool) -> Void = { _ in }
+    /// What can be done with the thread; nil offers no such thing.
+    var onPin     : (() -> Void)? = nil
+    var onArchive : (() -> Void)? = nil
     var onDelete  : (() -> Void)? = nil
     let action    : () -> Void
 
@@ -23,46 +37,31 @@ struct SidebarThreadRow: View {
     @Environment(\.appearsActive)
     private var appearsActive
 
-    @State
-    private var isHovered: Bool = false
-
     private var fillOpacity: Double {
         if isSelected {
-            return appearsActive ? 0.10 : 0.07
+            return appearsActive ? SidebarInk.selectedFill : 0.07
         }
         return isHovered ? 0.05 : 0
     }
 
     var body: some View {
         Button(action: action) {
-            HStack(
-                alignment: .top,
-                spacing  : SidebarMetrics.railGap
-            ) {
-                SidebarStatusMark(
-                    status  : thread.status,
-                    isUnread: thread.hasUnreadReply
-                )
+            VStack(alignment: .leading, spacing: 2) {
+                Text(thread.title)
+                    .font(.system(size: 13, weight: isSelected || thread.hasUnreadReply ? .semibold : .regular))
+                    .foregroundStyle(.primary)
+                    .frame(height: SidebarMetrics.rail)
 
-                VStack(
-                    alignment: .leading,
-                    spacing  : 2
-                ) {
-                    Text(thread.title)
-                        .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
-                        .foregroundStyle(.primary)
-                        .truncationMode(.tail)
-                        .frame(height: SidebarMetrics.rail)
-
-                    caption
-                        .font(.system(size: 11).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-                .lineLimit(1)
+                caption
+                    .font(.system(size: 11).monospacedDigit())
+                    .foregroundStyle(SidebarInk.quiet)
             }
-            .padding(.horizontal, SidebarMetrics.rowPadding)
-            .padding(.vertical, 7)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .lineLimit(1)
+            // Level with the node, a point under the edge of the fill.
+            .padding(.top, 7)
+            .padding(.leading, Self.inset)
+            .padding(.trailing, SidebarMetrics.rowPadding)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(Color.primary.opacity(fillOpacity), in: Self.shape)
             .overlay {
                 if isSelected {
@@ -70,34 +69,52 @@ struct SidebarThreadRow: View {
                 }
             }
             .modifier(ArrivalSheen(arrivals: replies))
-            .contentShape(Self.shape)
             .contentShape(.focusEffect, Self.shape)
+            .padding(.vertical, 1)
+            .padding(.leading, Self.fillX)
+            .frame(height: SidebarRow.chatHeight)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
+        .opacity(isDimmed ? 0.26 : 1)
+        .animation(.easeOut(duration: 0.16), value: isDimmed)
+        .onHover(perform: onHover)
         .help("\(thread.title)\n\(thread.stateTitle) · \(thread.lastMessageAt.formatted(date: .abbreviated, time: .shortened))")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(thread.title)
-        .accessibilityValue("\(thread.stateTitle), \(Self.timestamp(thread.lastMessageAt))")
+        .accessibilityValue(([thread.stateTitle, project, Self.timestamp(thread.lastMessageAt)] as [String?]).compactMap(\.self).joined(separator: ", "))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction(.default, action)
-        .accessibilityActions { deleteButton }
-        .contextMenu { deleteButton }
+        .accessibilityActions { menu }
+        .contextMenu { menu }
     }
 
     @ViewBuilder
-    private var deleteButton: some View {
+    private var menu: some View {
+        if let onPin, !thread.isArchived {
+            Button(thread.isPinned ? "Unpin" : "Pin", systemImage: thread.isPinned ? "pin.slash" : "pin", action: onPin)
+        }
+        if let onArchive {
+            Button(
+                thread.isArchived ? "Unarchive" : "Archive",
+                systemImage: thread.isArchived ? "tray.and.arrow.up" : "archivebox",
+                action     : onArchive
+            )
+            .disabled(!thread.isArchived && !thread.canBeArchived)
+        }
         if let onDelete {
+            Divider()
             Button("Delete…", systemImage: "trash", role: .destructive, action: onDelete)
         }
     }
 
     private var caption: Text {
         let time = Self.timestamp(thread.lastMessageAt)
-        guard let state = thread.status.caption else { return Text(time) }
+        let rest = project.map { "\(time) · \($0)" } ?? time
+        guard let state = thread.status.caption else { return Text(rest) }
 
-        let color = thread.status.color(in: theme).legible(in: colorScheme, on: theme)
-        return Text("\(Text(state).foregroundStyle(color)) · \(time)")
+        let color = SidebarInk.row(thread.status.color(in: theme), in: colorScheme, on: theme)
+        return Text("\(Text(state).foregroundStyle(color)) · \(rest)")
     }
 
     /// Shorter the further back: the time today, then the day, then the date.

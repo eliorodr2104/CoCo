@@ -12,6 +12,8 @@ nonisolated struct SidebarThread: Identifiable, Hashable, Sendable, Codable {
     var isPinned      : Bool
     var isArchived    : Bool
     var archivedAt    : Date?
+    /// Who answered last in it; nil before its first turn.
+    var provider      : ModelProvider?
 
     init(
         id            : UUID = UUID(),
@@ -21,7 +23,8 @@ nonisolated struct SidebarThread: Identifiable, Hashable, Sendable, Codable {
         hasUnreadReply: Bool = false,
         isPinned      : Bool = false,
         isArchived    : Bool = false,
-        archivedAt    : Date? = nil
+        archivedAt    : Date? = nil,
+        provider      : ModelProvider? = nil
     ) {
         self.id             = id
         self.title          = title
@@ -31,6 +34,12 @@ nonisolated struct SidebarThread: Identifiable, Hashable, Sendable, Codable {
         self.isPinned       = isPinned
         self.isArchived     = isArchived
         self.archivedAt     = archivedAt
+        self.provider       = provider
+    }
+
+    /// Not at work, and not waiting for the person.
+    var canBeArchived: Bool {
+        status != .working && status != .waiting
     }
 
     /// The state in words. A chat that is done has nothing to say once its answer is read.

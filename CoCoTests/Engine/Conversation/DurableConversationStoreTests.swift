@@ -523,6 +523,28 @@ struct DurableConversationStoreTests {
         #expect(threads[1].lastMessageAt == made)
     }
 
+    @Test("Who answered in a chat of an earlier file is told by its sessions, and of several by its composer")
+    func findsProvidersOfEarlierFiles() {
+        let project = UUID()
+        let ids     = (0 ..< 4).map { _ in UUID() }
+        func binding(_ id: UUID, _ provider: ModelProvider) -> PersistedConversationSnapshot.SessionBinding {
+            .init(conversationID: id, provider: provider, sessionID: "s")
+        }
+        let snapshot = PersistedConversationSnapshot(
+            projects       : [.init(id: project, name: "P")],
+            threads        : ids.enumerated().map { index, id in
+                .init(id: id, projectID: project, title: "\(index)", updatedAt: Date(timeIntervalSince1970: -Double(index)), provider: index == 3 ? .kimi : nil)
+            },
+            sessionBindings: [binding(ids[0], .claudeCode), binding(ids[0], .codex), binding(ids[1], .codex), binding(ids[3], .codex)],
+            drafts         : [
+                ids[0]: ThreadDraft(modelSelection: ModelSelection(provider: .claudeCode, model: "m")),
+                // Chosen, and never asked.
+                ids[2]: ThreadDraft(modelSelection: ModelSelection(provider: .gemini, model: "m")),
+            ]
+        )
+        #expect(snapshot.restoreSidebarProjects().projects[0].threads.map(\.provider) == [.claudeCode, .codex, nil, .kimi])
+    }
+
     @Test("Unread, pinned and archived chats are saved and found again")
     func roundTripsThreadState() async throws {
         let tempDir = makeTempDirectory()
@@ -531,7 +553,7 @@ struct DurableConversationStoreTests {
         let store    = DurableConversationStore(storageURL: tempDir.appendingPathComponent("conversations.json"))
         let made     = Date(timeIntervalSince1970: 1_750_000_000)
         let projects = [SidebarProject(name: "P", threads: [
-            SidebarThread(title: "New", lastMessageAt: made + 2, status: .finished, hasUnreadReply: true, isPinned: true),
+            SidebarThread(title: "New", lastMessageAt: made + 2, status: .finished, hasUnreadReply: true, isPinned: true, provider: .mistral),
             SidebarThread(title: "Old", lastMessageAt: made + 1, isArchived: true, archivedAt: made + 9),
             SidebarThread(title: "Plain", lastMessageAt: made),
         ])]

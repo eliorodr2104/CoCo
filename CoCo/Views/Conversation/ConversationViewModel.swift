@@ -39,7 +39,7 @@ final class ConversationViewModel {
     var onTurnFailed: ((_ conversationID: UUID) -> Void)?
 
     /// Called when a live response starts running so the sidebar can show the working status.
-    var onTurnStarted: ((_ conversationID: UUID) -> Void)?
+    var onTurnStarted: ((_ conversationID: UUID, _ provider: ModelProvider) -> Void)?
 
     /// Called once for every turn that reached its agent, however it ended.
     var onTurnMeasured: ((ConversationTurn, TurnMeasure) -> Void)?
@@ -1202,7 +1202,7 @@ final class ConversationViewModel {
         if isShown {
             composer.isAnswering = true
         }
-        onTurnStarted?(activeConversationID)
+        onTurnStarted?(activeConversationID, provider)
 
         runs[activeConversationID]?.replyTask?.cancel()
         // A turn sent right after Stop waits for the stopped one to be really over.

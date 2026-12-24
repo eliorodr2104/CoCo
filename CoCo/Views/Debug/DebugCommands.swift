@@ -49,12 +49,6 @@ struct DebugCommands: Commands {
                 .disabled(!state.showsSteer)
             Button("Trigger Rim Wave", action: state.sendWave)
             Button("Flash Sidebar Reply Sheen", action: state.flashSheen)
-
-            Divider()
-
-            ForEach(SidebarPrototype.allCases, id: \.self) { prototype in
-                Button("Open \(prototype.title)…") { prototype.open() }
-            }
         }
     }
 }

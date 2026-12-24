@@ -32,9 +32,15 @@ struct SidebarThreadRowTests {
     func sections() {
         let viewModel = SidebarViewModel(projects: SidebarViewModel.makeSampleProjects(primaryThreadID: UUID()))
         viewModel.toggleProject(viewModel.projects[1].id)
-        #expect(SidebarSection.sections(of: viewModel).map(\.isExpanded) == [true, false])
+        func open() -> [Bool] {
+            viewModel.rows.compactMap { row in
+                if case .group(let group) = row.content { group.isExpanded } else { nil }
+            }
+        }
+        #expect(open() == [true, false])
 
-        viewModel.searchQuery = "token"
-        #expect(SidebarSection.sections(of: viewModel).map(\.isExpanded) == [true])
+        viewModel.filter.query = "token"
+        #expect(open() == [true])
+        #expect(viewModel.rows.compactMap(\.thread?.title) == ["Token refresh retry"])
     }
 }

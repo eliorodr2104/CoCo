@@ -1,0 +1,74 @@
+#if os(macOS)
+import SwiftUI
+import Testing
+@testable import CoCo
+
+@MainActor
+@Suite("Sidebar filter boxes")
+struct SidebarFilterMotionTests {
+
+    @Test("Boxes that are on are joined from the first to the last, wherever they are in the row")
+    func boxRoot() throws {
+        let row = (0 ..< 4).map { CGRect(x: 4 + CGFloat($0) * 82, y: 0, width: 74, height: 54) }
+        #expect(SidebarBoxRoot.path(joining: []) == nil)
+        #expect(SidebarBoxRoot.path(joining: [row[1]]) == nil)
+
+        let apart = try #require(SidebarBoxRoot.path(joining: [row[3], row[0]])).boundingBoxOfPath
+        #expect(apart.minX == SidebarBoxRoot.stem(row[0]) && apart.maxX == SidebarBoxRoot.stem(row[3]))
+        #expect(apart.maxY == 54 + SidebarBoxRoot.drop)
+        #expect(apart.maxY + SidebarBranch.lineWidth / 2 <= SidebarFilterBoxes.height)
+    }
+
+    @Test("A box moves when it is turned on, and never without motion", arguments: [false, true])
+    func boxMotion(isStill: Bool) {
+        let row = (0 ..< 2).map { CGRect(x: CGFloat($0) * 82, y: 0, width: 74, height: 54) }
+        func boxes(_ on: [Bool]) -> [SidebarBoxLightView.Box] {
+            zip([SidebarFilterValue.status(.waiting), .status(.unread)], zip(row, on)).map { id, box in
+                .init(id: id, frame: box.0, color: CGColor(gray: 1, alpha: 1), isChosen: box.1, isHighlighted: false)
+            }
+        }
+        let view = SidebarBoxLightView(frame: CGRect(x: 0, y: 0, width: 164, height: 67))
+        let look = SidebarBoxLightView.Look(ink: CGColor(gray: 1, alpha: 1), isDark: true, isStill: isStill)
+        view.show(boxes([true, false]), look: look)
+        #expect(!view.isJoined && !view.isMoving)
+        view.show(boxes([true, true]), look: look)
+        #expect(view.isJoined)
+        #expect(view.isSpringing == !isStill)
+        view.show(boxes([false, true]), look: look)
+        #expect(!view.isJoined)
+
+        // Opened again with both on, they are joined as soon as there is room for them.
+        let again = SidebarBoxLightView(frame: .zero)
+        again.show(boxes([true, true]), look: look)
+        again.setFrameSize(view.frame.size)
+        #expect(again.isJoined && !again.isSpringing)
+    }
+
+    @Test("Shut, the filters are in the pill; open, each piece is on its own")
+    func morph() {
+        let slot  = CGRect(x: 10, y: 50, width: 252, height: 32)
+        let panel = CGRect(x: 288, y: 46, width: 356, height: 288)
+        let morph = SidebarFilterMorph(slot: slot, filterWidth: 32, panel: panel)
+
+        let shut = morph.pose(at: 0)
+        #expect(shut.pill.contains(shut.filter))
+        #expect(shut.filter.contains(shut.glass))
+        #expect(shut.content == 0)
+
+        let open = morph.pose(at: 1)
+        #expect(open.glass == panel)
+        #expect(open.filter.minX - open.pill.maxX == SidebarToolbar.gap)
+        #expect(open.pill.minX - open.newChat.maxX == SidebarToolbar.gap)
+        #expect(open.content == 1)
+    }
+
+    @Test("The panel has the room its rows of boxes take")
+    func panelHeight() {
+        func height(_ providers: Int) -> CGFloat {
+            SidebarFilterPanel.height(of: SidebarFilterValue.groups(providers: Array(ModelProvider.allCases.prefix(providers))))
+        }
+        #expect(height(0) < height(1) && height(1) == height(4))
+        #expect(height(5) - height(4) >= SidebarFilterBoxes.height)
+    }
+}
+#endif

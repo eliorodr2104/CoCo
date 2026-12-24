@@ -22,15 +22,15 @@ Roadmap and active milestone tracking for CoCo. Dependencies and acceptance deta
 | [COCO-013](COCO-013-session-continuity.md) | Resume, fork, and switch provider with an inline provider-handoff divider (old logo morphing to new logo) | In Progress | P1 | providers, acp, storage, transcript | 5 |
 | [COCO-015](COCO-015-image-prompts.md) | Structured attachment previews, persistent draft thumbnails, and real delivery to Claude/Codex/ACP (pasted images retained on failure) | Done | P1 | attachments, acp, privacy | 5 |
 | — | Chat toolbar rework (clean title, curated controls, live provider usage indicator/popover, scroll blur) | Done | P1 | toolbar, design, usage | 3 |
-| — | CLIProxyAPI endpoint configuration, Keychain binding, and `/v1/models` discovery (minimal Settings wiring) | In Progress | P1 | providers, settings | 3 |
+| — | CLIProxyAPI endpoint configuration, Keychain binding, and `/v1/models` discovery (minimal Settings wiring; chat routing in M5) | Done | P1 | providers, settings | 3 |
 | — | Empty-chat dashboard review (hierarchy, real limits/usage, toolbar harmony) | Done | P1 | usage, design | 3 |
 | — | App icon (`CoCo/AppIcon.icon`, frameless editor R), `com.reix.coco` bundle ID, unsigned DMG CI, auto-eject | Done | P1 | release, design | 3 |
 
-## M2 · Sidebar UI/UX Rework *(in progress)*
+## M2 · Sidebar UI/UX Rework *(done)*
 
 | Issue | Outcome | Status | Priority | Labels | Points |
 | --- | --- | --- | --- | --- | ---: |
-| — | Promote M2 living glass tree, node-aligned selection capsule, pill search bar, and compact filter boxes into real `SidebarView` | In Progress | P1 | sidebar, design | 5 |
+| — | Promote M2 living glass tree, node-aligned selection capsule, pill search bar, compact filter boxes, and Pinned/Archived sections into real `SidebarView` | Done | P1 | sidebar, design | 5 |
 
 ## M3 · File Inspector & In-App Terminal
 

@@ -42,6 +42,7 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
         var isPinned      : Bool?
         var isArchived    : Bool?
         var archivedAt    : Date?
+        var provider      : ModelProvider?
 
         init(
             id            : UUID,
@@ -52,7 +53,8 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
             hasUnreadReply: Bool? = nil,
             isPinned      : Bool? = nil,
             isArchived    : Bool? = nil,
-            archivedAt    : Date? = nil
+            archivedAt    : Date? = nil,
+            provider      : ModelProvider? = nil
         ) {
             self.id             = id
             self.projectID      = projectID
@@ -63,6 +65,7 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
             self.isPinned       = isPinned
             self.isArchived     = isArchived
             self.archivedAt     = archivedAt
+            self.provider       = provider
         }
     }
 
@@ -412,7 +415,8 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
                     hasUnreadReply: record.hasUnreadReply ?? false,
                     isPinned      : record.isPinned ?? false,
                     isArchived    : record.isArchived ?? false,
-                    archivedAt    : record.archivedAt
+                    archivedAt    : record.archivedAt,
+                    provider      : record.provider ?? lastProvider(of: record.id)
                 )
             )
         }
@@ -440,6 +444,14 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
             )
         }
         return (restoredProjects, expandedIDs)
+    }
+
+    /// Who answered in a chat of a file that does not say: an agent it has a session with, and of several the one its
+    /// composer was left on.
+    private func lastProvider(of threadID: UUID) -> ModelProvider? {
+        let known  = sessionBindings.filter { $0.conversationID == threadID }.map(\.provider)
+        let chosen = drafts[threadID.uuidString]?.modelSelection?.provider
+        return known.first { $0 == chosen } ?? known.last
     }
 
     /// Explicitly marks work that was still in flight during a previous app session as interrupted
@@ -514,7 +526,8 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
                         hasUnreadReply: thread.hasUnreadReply ? true : nil,
                         isPinned      : thread.isPinned ? true : nil,
                         isArchived    : thread.isArchived ? true : nil,
-                        archivedAt    : thread.archivedAt
+                        archivedAt    : thread.archivedAt,
+                        provider      : thread.provider
                     )
                 )
             }

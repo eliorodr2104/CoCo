@@ -43,6 +43,7 @@ struct ShellModelTests {
                 usageLedger      : UsageLedger(fileURL: nil),
                 importedUsage    : UsageLedger(fileURL: nil),
                 attachmentStore  : AttachmentStore(folder: folder.appendingPathComponent("Attachments")),
+                cliProxy         : CLIProxyStore(file: CLIProxyConfigurationFile(fileURL: nil)),
                 stateURL         : nil
             )
         )
@@ -129,6 +130,7 @@ struct ShellModelTests {
                 conversationStore: DurableConversationStore(storageURL: file),
                 usageLedger      : UsageLedger(fileURL: nil),
                 importedUsage    : UsageLedger(fileURL: nil),
+                cliProxy         : CLIProxyStore(file: CLIProxyConfigurationFile(fileURL: nil)),
                 stateURL         : nil
             )
         )
@@ -246,6 +248,7 @@ struct ShellModelTests {
         #expect(thread(in: model)?.status == .finished)
         await model.prepareToQuit()
         #expect(await saved().threads.first?.hasUnreadReply == true)
+        #expect(await saved().threads.first?.provider == .codex)
 
         // The next launch opens the only chat there is, as nothing else was left to go back to.
         var snapshot = await saved()
