@@ -2,7 +2,7 @@
 import SwiftUI
 
 /// Manages persisted global MCP server definitions (`stdio`, `http`, `sse`) with Keychain-backed
-/// secret references and live bridge compatibility badges (`COCO-005`).
+/// secret references, and tells which agents can use each (`COCO-005`).
 struct MCPServersView: View {
 
     let services: AppServices
@@ -11,198 +11,74 @@ struct MCPServersView: View {
     private var servers: [MCPServerConfig] = []
 
     @State
-    private var form = MCPServerForm()
+    private var openServer: UUID?
 
     @State
-    private var validationError: String?
+    private var isAdding = false
+
+    @State
+    private var edited: MCPServerConfig?
+
+    /// The list could not be written to disk.
+    @State
+    private var saveError: String?
+
+    @Environment(\.settingsArrival)
+    private var arrival
+
+    @Environment(\.accessibilityReduceMotion)
+    private var reducesMotion
 
     var body: some View {
-        Form {
-            Section("Configured Servers") {
+        SettingsPane {
+            SettingsSection(
+                title : SettingsItem.mcpServers.title,
+                footer: "Changes apply to new sessions.",
+                item  : .mcpServers
+            ) {
+                Button("Add Server", systemImage: "plus") { isAdding = true }
+                    .settingsLanding(.addMCPServer, cornerRadius: CoCoRadii.control)
+            } content: {
+                if let saveError {
+                    SettingsNotice(error: saveError)
+                }
                 if servers.isEmpty {
-                    Text("No MCP servers configured. Add a stdio, HTTP, or SSE server below.")
-                        .foregroundStyle(.secondary)
+                    Text("No servers yet.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(SettingsInk.quiet)
+                        .settingsBlock()
                 } else {
                     ForEach(servers) { server in
-                        serverRow(server)
+                        MCPServerRow(server: server, servers: servers, isOpen: openServer == server.id) {
+                            openServer = openServer == server.id ? nil : server.id
+                        } onToggle: { isEnabled in
+                            Task { await setEnabled(isEnabled, for: server.id) }
+                        } onEdit: {
+                            edited = server
+                        } onDelete: {
+                            Task { await remove(server: server) }
+                        }
                     }
                 }
             }
-
-            Section {
-                Picker("Transport", selection: $form.kind) {
-                    ForEach(MCPServerForm.Kind.allCases) { kind in
-                        Text(kind.rawValue).tag(kind)
-                    }
-                }
-                .pickerStyle(.segmented)
-
-                TextField("Name", text: $form.name)
-
-                switch form.kind {
-                case .stdio:
-                    monospacedField("Command", text: $form.command)
-                    monospacedField("Arguments (quote the ones with spaces)", text: $form.arguments)
-                    ForEach($form.variables) { variable in
-                        variableRow(variable)
-                    }
-                    Button("Add Environment Variable") {
-                        form.variables.append(MCPServerForm.Variable())
-                    }
-                    .controlSize(.small)
-                case .http, .sse:
-                    monospacedField("Endpoint URL (https://…)", text: $form.url)
-                    TextField("Secret Header Name", text: $form.headerName)
-                    SecureField("Secret Value (stored in Keychain)", text: $form.headerValue)
-                }
-
-                if let validationError {
-                    Text(validationError)
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                }
-
-                Button("Add Server") {
-                    Task { await addServer() }
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-            } header: {
-                Text("Add MCP Server")
-            } footer: {
-                Text(
-                    "Servers apply to new sessions. Badges show which bridges can use each one. Give tokens as environment "
-                        + "variables or headers, which are stored in the Keychain: arguments are saved as they are."
-                )
-            }
+            .animation(reducesMotion ? nil : .smooth(duration: 0.3), value: openServer)
         }
-        .formStyle(.grouped)
         .task {
             servers = await services.acpRegistry.currentMCPServers()
         }
-    }
-
-    /// A form field whose value is monospaced while its label keeps the form's font.
-    private func monospacedField(
-        _ title: String,
-        text   : Binding<String>
-    ) -> some View {
-        LabeledContent(title) {
-            TextField(title, text: text)
-                .labelsHidden()
-                .font(.system(.body, design: .monospaced))
+        .onChange(of: arrival, initial: true) {
+            if arrival?.item == .addMCPServer { isAdding = true }
+        }
+        .sheet(isPresented: $isAdding) {
+            MCPServerAddSheet(onAdd: add)
+        }
+        .sheet(item: $edited) { server in
+            MCPServerEditSheet(server: server) { await save($0, over: server) }
         }
     }
 
-    private func variableRow(_ variable: Binding<MCPServerForm.Variable>) -> some View {
-        HStack {
-            TextField("Variable", text: variable.name, prompt: Text("API_KEY"))
-                .font(.system(.body, design: .monospaced))
-            SecureField("Value", text: variable.value, prompt: Text("Stored in Keychain"))
-            Button {
-                form.variables.removeAll { $0.id == variable.wrappedValue.id }
-            } label: {
-                Image(systemName: "minus.circle")
-                    .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
-            .help("Remove this variable")
-            .accessibilityLabel("Remove variable \(variable.wrappedValue.name)")
-        }
-        .labelsHidden()
-    }
-
-    private func serverRow(_ server: MCPServerConfig) -> some View {
-        VStack(
-            alignment: .leading,
-            spacing  : 6
-        ) {
-            HStack {
-                VStack(
-                    alignment: .leading,
-                    spacing  : 2
-                ) {
-                    Text(server.name)
-                        .font(.callout.weight(.medium))
-                    Text(transportSummary(server.transport))
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                Spacer()
-                Toggle(
-                    "Enabled",
-                    isOn: Binding(
-                        get: { server.isEnabled },
-                        set: { newValue in
-                            Task { await setEnabled(newValue, for: server.id) }
-                        }
-                    )
-                )
-                .labelsHidden()
-                Button {
-                    Task { await remove(server: server) }
-                } label: {
-                    Image(systemName: "trash")
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help("Delete MCP server")
-                .accessibilityLabel("Delete \(server.name)")
-            }
-
-            HStack(spacing: 6) {
-                compatibilityBadge(for: server, bridge: .acp, label: "ACP")
-                compatibilityBadge(for: server, bridge: .claudeCLI, label: "Claude")
-                compatibilityBadge(for: server, bridge: .codexCLI, label: "Codex")
-                if !server.secretRefs.isEmpty {
-                    Label("Keychain", systemImage: "key.fill")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-        .padding(.vertical, 2)
-    }
-
-    private func compatibilityBadge(
-        for server: MCPServerConfig,
-        bridge    : ACPAgentProfile.BridgeKind,
-        label     : String
-    ) -> some View {
-        let state = MCPServerResolver.resolve(
-            global : servers,
-            project: [],
-            bridge : bridge
-        )
-        .first { $0.id == server.id }?.state ?? .disabled
-
-        let (text, color): (String, Color) = switch state {
-        case .active where bridge == .acp && server.isRemote:
-            // Each agent says so when it connects, and is not given the server otherwise.
-            ("\(label) · If Supported", .secondary)
-        case .active:       ("\(label) · Active", .green)
-        case .disabled:     ("\(label) · Off", .secondary)
-        case .unsupported:  ("\(label) · Unsupported", .orange)
-        case .invalid:      ("\(label) · Invalid", .red)
-        }
-
-        return StatusPill(title: text, color: color)
-    }
-
-    private func transportSummary(_ transport: MCPServerConfig.Transport) -> String {
-        switch transport {
-        case .stdio(let command, let args, _):
-            ([command] + args).joined(separator: " ")
-        case .http(let url, _):
-            "HTTP · \(url.absoluteString)"
-        case .sse(let url, _):
-            "SSE · \(url.absoluteString)"
-        }
-    }
-
-    private func addServer() async {
+    /// What is wrong with it; nil once it is in the list.
+    private func add(_ form: MCPServerForm) async -> String? {
         do {
             let (server, secrets) = try form.result(
                 id    : UUID(),
@@ -216,13 +92,57 @@ struct MCPServersView: View {
                 secrets.keys.forEach { KeychainSecretStore.deleteSecret(forRef: $0) }
                 throw MCPServerDraft.Problem.secretNotSaved(error)
             }
-            form = MCPServerForm()
             await update { $0.append(server) }
+            return nil
         } catch let problem as MCPServerDraft.Problem {
-            validationError = problem.message
+            return problem.message
         } catch {
-            validationError = error.localizedDescription
+            return error.localizedDescription
         }
+    }
+
+    /// What is wrong with it; nil once it is in the list.
+    private func save(
+        _ draft      : MCPServerDraft,
+        over original: MCPServerConfig
+    ) async -> MCPServerDraft.Problem? {
+        let result: MCPServerDraft.Result
+        do {
+            result = try draft.result(
+                id    : original.id,
+                others: await services.acpRegistry.currentMCPServers()
+            )
+        } catch {
+            return error
+        }
+
+        if let ref = result.secretRef {
+            let secret = draft.secretValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            do {
+                try KeychainSecretStore.setSecret(secret, forRef: ref)
+            } catch {
+                return .secretNotSaved(error)
+            }
+        }
+
+        let isSaved = await update { servers in
+            guard let index = servers.firstIndex(where: { $0.id == original.id }) else {
+                servers.append(result.server)
+                return
+            }
+            // It may have been switched elsewhere since.
+            let isEnabled = servers[index].isEnabled
+            servers[index]           = result.server
+            servers[index].isEnabled = isEnabled
+        }
+        // The file still names the earlier ones until it is written.
+        guard isSaved else { return nil }
+
+        // Secrets the server no longer uses would otherwise stay in the Keychain forever.
+        for ref in original.secretRefs.subtracting(result.server.secretRefs) {
+            KeychainSecretStore.deleteSecret(forRef: ref)
+        }
+        return nil
     }
 
     private func setEnabled(
@@ -248,20 +168,20 @@ struct MCPServersView: View {
     /// False when they could not be saved.
     @discardableResult
     private func update(_ change: @escaping @Sendable (inout [MCPServerConfig]) -> Void) async -> Bool {
-        validationError = nil
+        saveError = nil
         do {
             try await services.acpRegistry.updateMCPServers(change)
         } catch {
-            validationError = "Your servers work until you quit CoCo, but could not be saved. \(error.localizedDescription)"
+            saveError = "Your servers work until you quit CoCo, but could not be saved. \(error.localizedDescription)"
         }
         servers = await services.acpRegistry.currentMCPServers()
-        return validationError == nil
+        return saveError == nil
     }
 }
 
 #Preview("MCP Servers · Dark") {
     MCPServersView(services: .makePreviewServices())
-        .frame(width: 580, height: 520)
+        .frame(width: 640, height: 640)
         .preferredColorScheme(.dark)
 }
 #endif

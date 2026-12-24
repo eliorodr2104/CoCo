@@ -14,87 +14,85 @@ struct ShortcutsSettingsView: View {
     }
 
     var body: some View {
-        Form {
+        SettingsPane {
             if let errorMessage {
-                Section {
-                    Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                SettingsSection(title: "Needs attention") {
+                    SettingsNotice(message: errorMessage) { EmptyView() }
                 }
             }
 
-            Section("Chat") {
+            SettingsSection(title: "Chat") {
                 row(.newChat)
-                sendRow
+                SettingsScopedRow(
+                    item      : .shortcut(.sendMessage),
+                    preference: .sendsWithCommandReturn,
+                    services  : services,
+                    name      : Self.sendKey
+                ) { sendsWithCommandReturn in
+                    SettingsSegmented(
+                        title    : ShortcutAction.sendMessage.title,
+                        values   : [false, true],
+                        label    : Self.sendKey,
+                        selection: sendsWithCommandReturn
+                    )
+                }
                 row(.stopTurn, note: "Escape also stops.")
             }
 
-            Section("Composer") {
+            SettingsSection(title: "Composer") {
                 row(.focusComposer)
                 row(.modelPicker, note: "⌘M replaces Window › Minimize while a CoCo window is focused.")
                 row(.projectPicker, note: "Available in a new, empty chat.")
             }
 
-            Section {
+            SettingsSection(title: "Navigation") {
                 row(.searchSidebar)
-                LabeledContent {
+                SettingsRow(
+                    .shortcut(.commandPalette),
+                    detail: "Not built yet. Its shortcut is reserved."
+                ) {
                     HStack(spacing: 8) {
-                        StatusPill(title: "Coming with COCO-019")
+                        StatusPill(title: "Coming soon")
                         Text(ShortcutAction.commandPalette.defaultBinding.displayText)
-                            .foregroundStyle(.tertiary)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(SettingsInk.quiet)
                     }
-                } label: {
-                    Text(ShortcutAction.commandPalette.title)
-                    Text("Not built yet. The shortcut is held for it.")
-                }
-            } header: {
-                Text("Navigation")
-            } footer: {
-                HStack {
-                    Text("Shortcuts work while a CoCo window is focused.")
-                    Spacer()
-                    Button("Reset All") {
-                        apply { try await $0.resetAll() }
-                    }
-                    .disabled(!isCustomized)
                 }
             }
+
+            HStack {
+                Text("Shortcuts work while a CoCo window is focused.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(SettingsInk.quiet)
+                Spacer()
+                Button("Reset All") {
+                    apply { try await $0.resetAll() }
+                }
+                .disabled(!isCustomized)
+            }
+            .padding(.horizontal, SettingsRowMetrics.inset)
         }
-        .formStyle(.grouped)
     }
 
-    private var sendRow: some View {
-        Picker(selection: Binding(
-            get: { services.devicePreferences.sendsWithCommandReturn },
-            set: { newValue in
-                var updated = services.devicePreferences
-                updated.sendsWithCommandReturn = newValue
-                services.saveDevicePreferences(updated)
-            }
-        )) {
-            Text("↩").tag(false)
-            Text("⌘↩").tag(true)
-        } label: {
-            Text(ShortcutAction.sendMessage.title)
-        }
-        .pickerStyle(.segmented)
+    private nonisolated static func sendKey(withCommand: Bool) -> String {
+        withCommand ? "⌘↩" : "↩"
     }
 
     private func row(
         _ action: ShortcutAction,
         note    : String? = nil
     ) -> some View {
-        LabeledContent {
+        SettingsRow(.shortcut(action), detail: note) {
             HStack(spacing: 8) {
                 if services.shortcut(for: action) != action.defaultBinding {
-                    Button {
+                    Button("Reset \(action.title) shortcut", systemImage: "arrow.uturn.backward") {
                         apply { try await $0.reset(action) }
-                    } label: {
-                        Image(systemName: "arrow.uturn.backward")
-                            .foregroundStyle(.secondary)
                     }
+                    .labelStyle(.iconOnly)
                     .buttonStyle(.plain)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(SettingsInk.quiet)
                     .help("Restore \(action.defaultBinding.displayText)")
-                    .accessibilityLabel("Reset \(action.title) shortcut")
                 }
 
                 ShortcutRecorderButton(
@@ -103,11 +101,6 @@ struct ShortcutsSettingsView: View {
                 ) { recorded in
                     apply { try await $0.set(recorded, for: action) }
                 }
-            }
-        } label: {
-            Text(action.title)
-            if let note {
-                Text(note)
             }
         }
     }
@@ -128,7 +121,7 @@ struct ShortcutsSettingsView: View {
 
 #Preview("Shortcuts Settings · Dark") {
     ShortcutsSettingsView(services: .makePreviewServices())
-        .frame(width: 580, height: 560)
+        .frame(width: 640, height: 640)
         .preferredColorScheme(.dark)
 }
 #endif

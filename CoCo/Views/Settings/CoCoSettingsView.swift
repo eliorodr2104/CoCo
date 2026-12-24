@@ -1,114 +1,46 @@
 #if os(macOS)
 import SwiftUI
 
-/// Root macOS Settings window: one `NavigationSplitView` with a grouped sidebar (`COCO-008`).
+/// The Settings window: the panes in a sidebar, and the open one beside it on the theme's ground (`COCO-008`).
 struct CoCoSettingsView: View {
-
-    enum SettingsTab: String, CaseIterable, Hashable, Identifiable {
-        case general
-        case appearance
-        case shortcuts
-        case voice
-        case projects
-        case git
-        case providers
-        case mcpTools
-        case browser
-        case permissions
-        case about
-
-        var id: String { rawValue }
-
-        var title: String {
-            switch self {
-            case .general:     "General"
-            case .appearance:  "Appearance"
-            case .shortcuts:   "Shortcuts"
-            case .voice:       "Voice & Transcript"
-            case .projects:    "Projects"
-            case .git:         "Git & Worktrees"
-            case .providers:   "Providers"
-            case .mcpTools:    "Tools & MCP"
-            case .browser:     "Browser"
-            case .permissions: "Permissions & Diagnostics"
-            case .about:       "About"
-            }
-        }
-
-        var symbolName: String {
-            switch self {
-            case .general:     "gearshape"
-            case .appearance:  "paintpalette"
-            case .shortcuts:   "keyboard"
-            case .voice:       "mic"
-            case .projects:    "folder"
-            case .git:         "arrow.triangle.branch"
-            case .providers:   "cpu"
-            case .mcpTools:    "wrench.and.screwdriver"
-            case .browser:     "globe"
-            case .permissions: "checkmark.shield"
-            case .about:       "info.circle"
-            }
-        }
-    }
-
-    private static let sections: [(title: String, tabs: [SettingsTab])] = [
-        ("App",             [.general, .appearance, .shortcuts, .voice]),
-        ("Code",            [.projects, .git]),
-        ("Agents & Safety", [.providers, .mcpTools, .browser, .permissions]),
-        ("Info",            [.about]),
-    ]
 
     let services: AppServices
 
+    /// Each window keeps the pane it had.
     @SceneStorage("coco.settings.selectedTab")
-    private var selectedTabRawValue: String = SettingsTab.general.rawValue
+    private var storedTab = SettingsTab.general.rawValue
 
-    private var selectedTab: SettingsTab {
-        SettingsTab(rawValue: selectedTabRawValue) ?? .general
-    }
+    @State
+    private var navigation: SettingsNavigation
 
-    private var selectionBinding: Binding<SettingsTab?> {
-        Binding(
-            get: { selectedTab },
-            set: { newValue in
-                if let newValue {
-                    selectedTabRawValue = newValue.rawValue
-                }
-            }
-        )
+    init(
+        services  : AppServices,
+        navigation: SettingsNavigation? = nil
+    ) {
+        self.services = services
+        _navigation   = State(initialValue: navigation ?? SettingsNavigation())
     }
 
     var body: some View {
         NavigationSplitView {
-            List(selection: selectionBinding) {
-                ForEach(Self.sections, id: \.title) { section in
-                    Section(section.title) {
-                        ForEach(section.tabs) { tab in
-                            Label(tab.title, systemImage: tab.symbolName)
-                                .tag(tab)
-                        }
+            SettingsSidebar(navigation: navigation)
+                .toolbar(removing: .sidebarToggle)
+                .navigationSplitViewColumnWidth(min: 210, ideal: 232, max: 260)
+        } detail: {
+            pane(navigation.tab)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(services.activeTheme.groundColorName).ignoresSafeArea())
+                .environment(\.settingsProject, project)
+                .environment(\.settingsArrival, navigation.arrival)
+                .navigationTitle(navigation.tab.title)
+                .navigationSubtitle(navigation.tab.subtitle)
+                .toolbar {
+                    ToolbarItem(placement: .primaryAction) {
+                        SettingsScopeMenu(services: services, navigation: navigation)
                     }
                 }
-            }
-            .listStyle(.sidebar)
-            .toolbar(removing: .sidebarToggle)
-            .frame(minWidth: 196)
-            .navigationSplitViewColumnWidth(
-                min  : 196,
-                ideal: 232,
-                max  : 250
-            )
-        } detail: {
-            detailContent
-                .frame(
-                    maxWidth : .infinity,
-                    maxHeight: .infinity
-                )
-                .scrollContentBackground(.hidden)
-                .background(Color(services.activeTheme.groundColorName))
-                .navigationTitle(selectedTab.title)
         }
+        .background { SettingsToolbarStyle() }
         .environment(\.cocoTheme, services.activeTheme)
         .environment(
             \.editorTypography,
@@ -120,22 +52,34 @@ struct CoCoSettingsView: View {
         )
         .tint(Color(services.activeTheme.accentColorName))
         .frame(
-            minWidth   : 800,
-            idealWidth : 860,
-            minHeight  : 540,
-            idealHeight: 620
+            minWidth   : 820,
+            idealWidth : 940,
+            minHeight  : 560,
+            idealHeight: 700
         )
-        .onChange(of: services.requestedSettingsTab, initial: true) {
+        .onAppear {
+            navigation.select(services.requestedSettingsTab ?? SettingsTab(stored: storedTab))
+            services.requestedSettingsTab = nil
+        }
+        .onChange(of: navigation.tab) {
+            storedTab = navigation.tab.rawValue
+        }
+        .onChange(of: services.requestedSettingsTab) {
             if let requested = services.requestedSettingsTab {
-                selectedTabRawValue = requested.rawValue
+                navigation.select(requested)
                 services.requestedSettingsTab = nil
             }
         }
     }
 
+    /// Only where a project can have a value of its own: elsewhere what is changed is this Mac's.
+    private var project: SidebarProject? {
+        navigation.tab.isScoped ? navigation.project(in: services.knownProjects) : nil
+    }
+
     @ViewBuilder
-    private var detailContent: some View {
-        switch selectedTab {
+    private func pane(_ tab: SettingsTab) -> some View {
+        switch tab {
         case .general:     GeneralSettingsView(services: services)
         case .appearance:  AppearanceSettingsView(services: services)
         case .shortcuts:   ShortcutsSettingsView(services: services)

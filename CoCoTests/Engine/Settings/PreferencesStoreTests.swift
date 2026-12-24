@@ -138,6 +138,7 @@ struct PreferencesStoreTests {
         var app = AppPreferences()
         app.showsUsageOnNewChat = true
         app.diffLayout = .sideBySide
+        app.detailsComparison = .mainBranch
         try await PreferencesStore(fileURL: fileURL).saveApp(app)
 
         let reloaded = PreferencesStore(fileURL: fileURL)

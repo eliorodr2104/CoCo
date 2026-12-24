@@ -22,7 +22,7 @@ struct UsageSettingsSection: View {
     @State
     private var exported: UsageExportDocument?
 
-    /// What came of the last thing done, told beside its button.
+    /// What came of the last thing done, told under its name.
     @State
     private var historyResult: String?
 
@@ -35,19 +35,38 @@ struct UsageSettingsSection: View {
     @State
     private var importing: Task<Void, Never>?
 
+    /// The same history an empty chat can show; nil when there is too little of it.
+    @State
+    private var digest: UsageDigest?
+
     var body: some View {
-        Section {
-            LabeledContent("Usage history") {
-                HStack(spacing: 8) {
-                    if let historyResult {
-                        Text(historyResult)
+        SettingsSection(
+            title : "Usage",
+            footer: "Daily counts only, kept on this Mac: no messages, titles, or paths."
+        ) {
+            if let digest {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 28) {
+                        UsageHeatmap(days: digest.days)
+                        UsageSummary(digest: digest, axis: .vertical)
                     }
-                    Button("Export…", action: export)
-                    Button("Clear Usage History…") {
-                        request = .clear
+                    VStack(alignment: .leading, spacing: 14) {
+                        UsageSummary(digest: digest, axis: .horizontal)
+                        UsageHeatmap(days: digest.days)
                     }
                 }
-                .controlSize(.small)
+                .settingsBlock()
+                .transition(.opacity)
+            }
+
+            SettingsRow(.usageHistory, detail: historyResult ?? "What CoCo counted itself.") {
+                HStack(spacing: 8) {
+                    Button("Export…", action: export)
+                    Button("Clear…") {
+                        request = .clear
+                    }
+                    .accessibilityLabel("Clear Usage History…")
+                }
             }
             .confirmationDialog(
                 "Clear usage history?",
@@ -58,20 +77,14 @@ struct UsageSettingsSection: View {
                 Text("Your conversations and imported turns stay. The counts can’t be recovered.")
             }
 
-            LabeledContent("Claude and Codex sessions") {
+            SettingsRow(.importedSessions, detail: importDetail) {
                 HStack(spacing: 8) {
                     if importing != nil {
-                        ProgressView()
-                            .controlSize(.small)
+                        SettingsProgress(text: "Reading…")
                         Button("Stop") {
                             importing?.cancel()
                         }
                     } else {
-                        if let importResult {
-                            Text(importResult)
-                        } else if importedTurns > 0 {
-                            Text("\(importedTurns) turns imported")
-                        }
                         if importedTurns > 0 {
                             Button("Remove Imported", action: removeImported)
                         }
@@ -80,7 +93,6 @@ struct UsageSettingsSection: View {
                         }
                     }
                 }
-                .controlSize(.small)
             }
             .confirmationDialog(
                 "Import turns from Claude and Codex?",
@@ -94,10 +106,6 @@ struct UsageSettingsSection: View {
                 from CoCo are left out.
                 """)
             }
-        } header: {
-            Text("Usage")
-        } footer: {
-            Text("Daily counts of turns and tokens, kept only on this Mac. No messages, titles, or paths.")
         }
         .fileExporter(
             isPresented    : Binding(get: { exported != nil }, set: { if !$0 { exported = nil } }),
@@ -110,9 +118,14 @@ struct UsageSettingsSection: View {
                 case .failure(let error): historyResult = error.localizedDescription
             }
         }
+        .animation(.easeOut(duration: 0.2), value: digest != nil)
         .task {
-            await countImported()
+            await count()
         }
+    }
+
+    private var importDetail: String {
+        importResult ?? (importedTurns > 0 ? "\(importedTurns.formatted()) turns imported" : "Turns you had in those tools, outside CoCo.")
     }
 
     private func isAsking(_ asked: Request) -> Binding<Bool> {
@@ -137,6 +150,7 @@ struct UsageSettingsSection: View {
             } catch {
                 historyResult = error.localizedDescription
             }
+            await count()
         }
     }
 
@@ -149,7 +163,7 @@ struct UsageSettingsSection: View {
             } catch {
                 importResult = error.localizedDescription
             }
-            await countImported()
+            await count()
             importing = nil
         }
     }
@@ -162,11 +176,12 @@ struct UsageSettingsSection: View {
             } catch {
                 importResult = error.localizedDescription
             }
-            await countImported()
+            await count()
         }
     }
 
-    private func countImported() async {
+    private func count() async {
+        digest        = await services.usageHistoryDigest()
         importedTurns = await services.importedUsage.days().reduce(0) { $0 + $1.turns }
     }
 }

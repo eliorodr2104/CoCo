@@ -48,21 +48,20 @@ struct AppearanceModePicker: View {
                 .fixedSize()
                 .accessibilityLabel(title)
                 .accessibilityValue(selection.title)
+                .transaction { $0.animation = nil }
 
             case .segmented:
-                Picker(
-                    title,
+                SettingsSegmented(
+                    title    : title,
+                    values   : OnboardingViewModel.AppearanceChoice.allCases,
+                    label    : \.title,
                     selection: Binding(
                         get: { selection },
                         set: { choose($0) }
                     )
-                ) {
-                    options
-                }
-                .pickerStyle(.segmented)
+                )
             }
         }
-        .transaction { $0.animation = nil }
         .onGeometryChange(for: CGRect.self) { proxy in
             proxy.frame(in: .global)
         } action: { newFrame in

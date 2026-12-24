@@ -1,0 +1,172 @@
+/// One thing there is to set. The rows take their titles from here, so the search only finds what a pane really shows.
+nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
+
+    case sendWithCommandReturn
+    case usageOnNewChat
+    case usageHistory
+    case importedSessions
+    case guidedSetup
+
+    case appearanceMode
+    case theme
+    case codeFont
+    case codeSize
+    case codeLineSpacing
+
+    case shortcut(ShortcutAction)
+
+    case timestamps
+    case toolSteps
+    case bodyTextSize
+    case voiceInput
+
+    case knownProjects
+    case projectOverrides
+    case findProjects
+
+    case detailsComparison
+    case worktreeBase
+    case worktreeFolder
+    case diffLayout
+    case worktrees
+
+    case agent(ModelProvider)
+    case proxyServer
+    case proxyKey
+    case proxyConnection
+
+    case mcpServers
+    case addMCPServer
+
+    case openLinks
+    case isolatedPreview
+    case agentBrowser
+
+    case safeReads
+    case savedRules
+    case diagnostics
+
+    case version
+    case privacy
+    case support
+
+    static let all: [SettingsItem] = [
+        .sendWithCommandReturn, .usageOnNewChat, .usageHistory, .importedSessions, .guidedSetup,
+        .appearanceMode, .theme, .codeFont, .codeSize, .codeLineSpacing,
+    ] + ShortcutAction.allCases.map(SettingsItem.shortcut) + [
+        .timestamps, .toolSteps, .bodyTextSize, .voiceInput,
+        .knownProjects, .projectOverrides, .findProjects,
+        .detailsComparison, .worktreeBase, .worktreeFolder, .diffLayout, .worktrees,
+    ] + ModelProvider.allCases.map(SettingsItem.agent) + [
+        .proxyServer, .proxyKey, .proxyConnection,
+        .mcpServers, .addMCPServer,
+        .openLinks, .isolatedPreview, .agentBrowser,
+        .safeReads, .savedRules, .diagnostics,
+        .version, .privacy, .support,
+    ]
+
+    var id: Self { self }
+
+    var tab: SettingsTab {
+        switch self {
+        case .sendWithCommandReturn, .usageOnNewChat, .usageHistory, .importedSessions, .guidedSetup: .general
+        case .appearanceMode, .theme, .codeFont, .codeSize, .codeLineSpacing:                         .appearance
+        case .shortcut:                                                                               .shortcuts
+        case .timestamps, .toolSteps, .bodyTextSize, .voiceInput:                                     .voice
+        case .knownProjects, .projectOverrides, .findProjects:                                        .projects
+        case .detailsComparison, .worktreeBase, .worktreeFolder, .diffLayout, .worktrees:             .git
+        case .agent, .proxyServer, .proxyKey, .proxyConnection:                                       .providers
+        case .mcpServers, .addMCPServer:                                                              .mcpTools
+        case .openLinks, .isolatedPreview, .agentBrowser:                                             .browser
+        case .safeReads, .savedRules, .diagnostics:                                                   .permissions
+        case .version, .privacy, .support:                                                            .about
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .sendWithCommandReturn: "Send messages with ⌘Return"
+        case .usageOnNewChat:        "Show usage dashboard on new chat"
+        case .usageHistory:          "Usage history"
+        case .importedSessions:      "Claude and Codex sessions"
+        case .guidedSetup:           "Guided setup"
+        case .appearanceMode:        "Mode"
+        case .theme:                 "Theme"
+        case .codeFont:              "Code font"
+        case .codeSize:              "Code size"
+        case .codeLineSpacing:       "Code line spacing"
+        case .shortcut(let action):  action.title
+        case .timestamps:            "Show message timestamps"
+        case .toolSteps:             "Expand tool steps automatically"
+        case .bodyTextSize:          "Body text size"
+        case .voiceInput:            "Voice input"
+        case .knownProjects:         "Known Projects"
+        case .projectOverrides:      "Project Overrides"
+        case .findProjects:          "Find my projects"
+        case .detailsComparison:     "Details opens on"
+        case .worktreeBase:          "New worktrees start from"
+        case .worktreeFolder:        "New worktrees go"
+        case .diffLayout:            "Diff layout"
+        case .worktrees:             "Parallel tasks use"
+        case .agent(let provider):   provider.title
+        case .proxyServer:           "Enable CLIProxyAPI"
+        case .proxyKey:              "CLIProxyAPI Key"
+        case .proxyConnection:       "CLIProxyAPI Connection"
+        case .mcpServers:            "Configured Servers"
+        case .addMCPServer:          "Add MCP Server"
+        case .openLinks:             "Open links in"
+        case .isolatedPreview:       "Prefer an isolated preview when it ships"
+        case .agentBrowser:          "Agent browser control"
+        case .safeReads:             "Allow safe reads automatically"
+        case .savedRules:            "Saved Project Rules"
+        case .diagnostics:           "Redacted Diagnostics"
+        case .version:               "Version"
+        case .privacy:               "Local-First Privacy"
+        case .support:               "Support"
+        }
+    }
+
+    /// Other words people look for it with.
+    var keywords: String {
+        switch self {
+        case .sendWithCommandReturn: "composer enter newline keyboard"
+        case .usageOnNewChat:        "statistics chart turns tokens"
+        case .usageHistory:          "export clear statistics turns tokens heatmap"
+        case .importedSessions:      "import usage turns remove"
+        case .guidedSetup:           "onboarding set up agents welcome"
+        case .appearanceMode:        "light dark system night appearance"
+        case .theme:                 "color colour palette accent " + CoCoTheme.allCases.map(\.title).joined(separator: " ")
+        case .codeFont:              "editor typeface family monospaced"
+        case .codeSize:              "editor font points"
+        case .codeLineSpacing:       "editor font leading height"
+        case .shortcut:              "keyboard key binding hotkey"
+        case .timestamps:            "time clock transcript"
+        case .toolSteps:             "disclosure collapse transcript"
+        case .bodyTextSize:          "font points transcript zoom"
+        case .voiceInput:            "dictation microphone speech"
+        case .knownProjects:         "folder repository remote"
+        case .projectOverrides:      "inherit scope reset preferred provider"
+        case .findProjects:          "discover folder add"
+        case .detailsComparison:     "git comparison changes uncommitted staged against main diff inspector"
+        case .worktreeBase:          "git branch base commit"
+        case .worktreeFolder:        "git folder location path"
+        case .diffLayout:            "unified side by side changes"
+        case .worktrees:             "checkout isolated branch"
+        case .agent:                 "agent executable path arguments launch profile login ACP CLI adapter"
+        case .proxyServer:           "proxy base URL address server"
+        case .proxyKey:              "API key keychain secret"
+        case .proxyConnection:       "test models status"
+        case .mcpServers:            "tools stdio HTTP SSE enable delete"
+        case .addMCPServer:          "tools stdio HTTP SSE command environment variable header secret keychain"
+        case .openLinks:             "default browser safari"
+        case .isolatedPreview:       "cookies web"
+        case .agentBrowser:          "automation web"
+        case .safeReads:             "approval ask read-only policy"
+        case .savedRules:            "allow deny revoke approval"
+        case .diagnostics:           "log events report connection"
+        case .version:               "build number"
+        case .privacy:               "telemetry analytics keychain data"
+        case .support:               "diagnostics report data folder"
+        }
+    }
+}

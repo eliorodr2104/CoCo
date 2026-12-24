@@ -7,26 +7,28 @@ struct PermissionsDiagnosticsView: View {
     let services: AppServices
 
     var body: some View {
-        Form {
-            Section {
-                Toggle("Allow safe reads automatically", isOn: Binding(
-                    get: { services.allowSafeReads },
-                    set: { newValue in
-                        services.allowSafeReads = newValue
-                        services.persistDeviceAppearanceAndEditor()
-                    }
-                ))
-            } header: {
-                Text("Default Permissions")
-            } footer: {
-                Text("Skips confirmation only for read-only workspace tool calls. Writes, commands, and deletes still ask, and a deny rule always wins.")
+        SettingsPane {
+            SettingsSection(
+                title : "Default Permissions",
+                footer: "A deny rule always wins, and a project cannot widen this."
+            ) {
+                SettingsToggle(
+                    item  : .safeReads,
+                    detail: "Only reads inside the project. Writes, commands, and deletes still ask.",
+                    isOn  : Binding(
+                        get: { services.allowSafeReads },
+                        set: { newValue in
+                            services.allowSafeReads = newValue
+                            services.persistDeviceAppearanceAndEditor()
+                        }
+                    )
+                )
             }
 
             PermissionRulesView(services: services)
 
             ProviderDiagnosticsView(services: services)
         }
-        .formStyle(.grouped)
     }
 }
 

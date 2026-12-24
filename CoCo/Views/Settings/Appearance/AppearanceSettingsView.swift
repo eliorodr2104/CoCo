@@ -4,167 +4,100 @@ import SwiftUI
 /// Appearance mode, built-in `CoCoTheme` selector, and editor font controls (`COCO-008`).
 struct AppearanceSettingsView: View {
 
-    @Bindable
-    var services: AppServices
-
-    @State
-    private var fontSizeDraft = ""
-
-    @FocusState
-    private var isFontSizeFocused: Bool
+    let services: AppServices
 
     private let installedFonts = EditorFontFamily.allCases.filter(\.isInstalled)
 
     var body: some View {
-        Form {
-            Section {
-                AppearanceModePicker(
-                    title     : "Mode",
-                    selection : services.appearanceChoice,
-                    transition: services.appearanceTransition,
-                    style     : .segmented
-                ) { choice in
-                    services.appearanceChoice = choice
-                    services.applyAppearance()
-                    services.persistDeviceAppearanceAndEditor()
-                }
-
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Theme")
-                    BalancedCardGrid(
-                        items         : CoCoTheme.allCases,
-                        minColumnWidth: 140,
-                        spacing       : 12,
-                        defaultColumns: 3
-                    ) { theme in
-                        themeCard(theme)
+        SettingsPane {
+            SettingsSection(title: "Appearance", footer: services.activeTheme.subtitle) {
+                SettingsRow(.appearanceMode) {
+                    AppearanceModePicker(
+                        title     : "Mode",
+                        selection : services.appearanceChoice,
+                        transition: services.appearanceTransition,
+                        style     : .segmented
+                    ) { choice in
+                        services.appearanceChoice = choice
+                        services.applyAppearance()
+                        services.persistDeviceAppearanceAndEditor()
                     }
                 }
-                .padding(.vertical, 4)
-            } header: {
-                Text("Appearance")
-            } footer: {
-                Text(services.activeTheme.subtitle)
+
+                BalancedCardGrid(
+                    items         : CoCoTheme.allCases,
+                    minColumnWidth: 140,
+                    spacing       : 14,
+                    defaultColumns: 3
+                ) { theme in
+                    themeCard(theme)
+                }
+                .settingsBlock()
+                .settingsLanding(.theme, cornerRadius: CoCoRadii.control)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(SettingsItem.theme.title)
             }
 
-            Section {
-                LabeledContent("Font family") {
-                    Picker("Font family", selection: Binding(
-                        get: { services.activeEditorFontFamily },
-                        set: { newValue in
-                            services.activeEditorFontFamily = newValue
-                            services.persistDeviceAppearanceAndEditor()
-                        }
-                    )) {
-                        ForEach(installedFonts) { family in
-                            Text(family.title).tag(family)
-                        }
+            SettingsSection(
+                title : "Editor Font",
+                footer: "For the code in chats and in command boxes."
+            ) {
+                SettingsRow(.codeFont) {
+                    Picker(SettingsItem.codeFont.title, selection: editor(\.activeEditorFontFamily)) {
+                        ForEach(installedFonts, id: \.self) { Text($0.title).tag($0) }
                     }
-                    .labelsHidden()
                     .pickerStyle(.menu)
                     .tint(.primary)
-                    .frame(width: 170)
+                    .fixedSize()
                 }
-
-                LabeledContent("Size") {
-                    HStack(spacing: 6) {
-                        TextField("Size", text: $fontSizeDraft)
-                            .labelsHidden()
-                            .textFieldStyle(.roundedBorder)
-                            .font(.callout.monospacedDigit())
-                            .multilineTextAlignment(.trailing)
-                            .frame(width: 48)
-                            .focused($isFontSizeFocused)
-                            .onChange(of: fontSizeDraft) { _, newValue in
-                                if let parsed = Int(newValue.trimmingCharacters(in: .whitespaces)),
-                                   OnboardingViewModel.editorFontSizeRange.contains(parsed) {
-                                    services.activeEditorFontSize = parsed
-                                    services.persistDeviceAppearanceAndEditor()
-                                }
-                            }
-                            .onSubmit(commitFontSizeDraft)
-                            .onChange(of: isFontSizeFocused) { _, focused in
-                                if !focused { commitFontSizeDraft() }
-                            }
-
-                        Text("pt")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-
-                        Stepper(
-                            "Editor font size",
-                            value: Binding(
-                                get: { services.activeEditorFontSize },
-                                set: { newValue in
-                                    services.activeEditorFontSize = newValue
-                                    services.persistDeviceAppearanceAndEditor()
-                                }
-                            ),
-                            in: OnboardingViewModel.editorFontSizeRange
-                        )
-                        .labelsHidden()
-                    }
-                }
-
-                LabeledContent("Line spacing") {
-                    Picker("Line spacing", selection: Binding(
-                        get: { services.activeEditorLineSpacing },
-                        set: { newValue in
-                            services.activeEditorLineSpacing = newValue
-                            services.persistDeviceAppearanceAndEditor()
-                        }
-                    )) {
-                        ForEach(OnboardingViewModel.LineSpacing.allCases) { spacing in
-                            Text(spacing.title).tag(spacing)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .tint(.primary)
-                    .frame(width: 150)
-                }
-            } header: {
-                Text("Editor Font")
-            } footer: {
-                Text("Applies to code blocks in the transcript and embedded command boxes.")
-            }
-
-            Section("Preview") {
-                CodeBoxView(
-                    code    : "func greet(name: String) -> String {\n    \"Hello, \\(name)!\"\n}",
-                    language: "swift",
-                    title   : "Example",
-                    onCopy  : {}
-                )
-                .environment(\.cocoTheme, services.activeTheme)
-                .environment(
-                    \.editorTypography,
-                    EditorTypography(
-                        family     : services.activeEditorFontFamily,
-                        size       : services.activeEditorFontSize,
-                        lineSpacing: services.activeEditorLineSpacingPts
+                SettingsRow(.codeSize) {
+                    SettingsStepper(
+                        title: "Editor font size",
+                        range: OnboardingViewModel.editorFontSizeRange,
+                        value: editor(\.activeEditorFontSize)
                     )
-                )
-                .padding(.vertical, 4)
+                }
+                SettingsRow(.codeLineSpacing) {
+                    SettingsSegmented(
+                        title    : SettingsItem.codeLineSpacing.title,
+                        values   : OnboardingViewModel.LineSpacing.allCases,
+                        label    : \.title,
+                        selection: editor(\.activeEditorLineSpacing)
+                    )
+                }
+            }
+
+            // It has a card of its own. The font and the theme are the window's.
+            CodeBoxView(
+                code    : "func greet(name: String) -> String {\n    \"Hello, \\(name)!\"\n}",
+                language: "swift",
+                title   : "Example",
+                onCopy  : {}
+            )
+            .overlay {
+                CoCoRadii.shape(CoCoRadii.codeBox)
+                    .strokeBorder(Color.primary.opacity(SettingsInk.hairline))
+                    .allowsHitTesting(false)
             }
         }
-        .formStyle(.grouped)
-        .onAppear {
-            fontSizeDraft = String(services.activeEditorFontSize)
-        }
-        .onChange(of: services.activeEditorFontSize) { _, newValue in
-            let text = String(newValue)
-            if fontSizeDraft != text {
-                fontSizeDraft = text
+    }
+
+    /// One of the editor's preferences, written as soon as it changes.
+    private func editor<Value>(_ keyPath: ReferenceWritableKeyPath<AppServices, Value>) -> Binding<Value> {
+        Binding(
+            get: { services[keyPath: keyPath] },
+            set: { newValue in
+                services[keyPath: keyPath] = newValue
+                services.persistDeviceAppearanceAndEditor()
             }
-        }
+        )
     }
 
     /// A miniature transcript drawn with the theme's own asset colors.
     private func themeCard(_ theme: CoCoTheme) -> some View {
         let isSelected = services.activeTheme == theme
         let accent = Color(theme.accentColorName)
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let shape = CoCoRadii.shape(CoCoRadii.codeBox)
         return Button {
             services.activeTheme = theme
             services.persistDeviceAppearanceAndEditor()
@@ -197,8 +130,8 @@ struct AppearanceSettingsView: View {
                 }
 
                 Text(theme.title)
-                    .font(.caption.weight(isSelected ? .semibold : .regular))
-                    .foregroundStyle(isSelected ? .primary : .secondary)
+                    .font(.system(size: 11.5, weight: isSelected ? .semibold : .regular))
+                    .foregroundStyle(isSelected ? Color.primary : SettingsInk.quiet)
             }
             .contentShape(Rectangle())
         }
@@ -207,29 +140,17 @@ struct AppearanceSettingsView: View {
         .accessibilityLabel("\(theme.title) theme")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
-
-    private func commitFontSizeDraft() {
-        let range = OnboardingViewModel.editorFontSizeRange
-        if let parsed = Int(fontSizeDraft.trimmingCharacters(in: .whitespaces)) {
-            let clamped = min(max(parsed, range.lowerBound), range.upperBound)
-            services.activeEditorFontSize = clamped
-            fontSizeDraft = String(clamped)
-            services.persistDeviceAppearanceAndEditor()
-        } else {
-            fontSizeDraft = String(services.activeEditorFontSize)
-        }
-    }
 }
 
 #Preview("Appearance Settings · Dark") {
     AppearanceSettingsView(services: .makePreviewServices())
-        .frame(width: 580, height: 620)
+        .frame(width: 640, height: 720)
         .preferredColorScheme(.dark)
 }
 
 #Preview("Appearance Settings · Light") {
     AppearanceSettingsView(services: .makePreviewServices())
-        .frame(width: 580, height: 620)
+        .frame(width: 640, height: 720)
         .preferredColorScheme(.light)
 }
 #endif

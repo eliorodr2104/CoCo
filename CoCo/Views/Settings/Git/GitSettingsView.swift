@@ -1,48 +1,70 @@
 #if os(macOS)
 import SwiftUI
 
-/// Saved preferences for the Git features that are still to come with `COCO-014`.
+/// What `Details` start from, how worktrees are made, and, apart, the preferences nothing follows yet (`COCO-014`).
 struct GitSettingsView: View {
 
     let services: AppServices
 
     var body: some View {
-        Form {
-            Section {
-                Label("Changes, commits and worktrees are in a chat’s Details. CoCo does not follow these preferences yet: they are saved for when it does.", systemImage: "info.circle")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            } header: {
-                HStack {
-                    Text("Source Control")
-                    StatusPill(title: "Changes in Details")
+        SettingsPane {
+            SettingsSection(
+                title : "Changes",
+                footer: "Applies when Details first show a project. On main itself, Uncommitted is shown."
+            ) {
+                SettingsRow(.detailsComparison) {
+                    SettingsSegmented(
+                        title    : SettingsItem.detailsComparison.title,
+                        values   : AppPreferences.DetailsComparison.allCases,
+                        label    : \.title,
+                        selection: binding(\.detailsComparison)
+                    )
                 }
             }
 
-            Section("Diffs") {
-                Picker("Default layout", selection: binding(\.diffLayout)) {
-                    ForEach(AppPreferences.DiffLayout.allCases) { layout in
-                        Text(layout.title).tag(layout)
-                    }
-                }
-                .pickerStyle(.segmented)
+            SettingsSection(
+                title : "Worktrees",
+                footer: "You can change both each time, as you create one in Details."
+            ) {
+                fact(.worktreeBase, "The current branch")
+                fact(.worktreeFolder, "Beside the project folder")
             }
 
-            Section {
-                Picker("Parallel tasks use", selection: binding(\.worktreeStrategy)) {
-                    ForEach(AppPreferences.WorktreeStrategy.allCases) { strategy in
-                        Text(strategy.title).tag(strategy)
-                    }
+            SettingsSection(
+                title : "Coming Soon",
+                footer: "Your choice is saved, and changes nothing until CoCo supports it."
+            ) {
+                SettingsRow(.diffLayout) {
+                    SettingsSegmented(
+                        title    : SettingsItem.diffLayout.title,
+                        values   : AppPreferences.DiffLayout.allCases,
+                        label    : \.title,
+                        selection: binding(\.diffLayout)
+                    )
                 }
-                .pickerStyle(.inline)
-                .labelsHidden()
-            } header: {
-                Text("Worktrees")
-            } footer: {
-                Text("Today every chat works directly in its project folder.")
+
+                SettingsRow(.worktrees) {
+                    Picker(SettingsItem.worktrees.title, selection: binding(\.worktreeStrategy)) {
+                        ForEach(AppPreferences.WorktreeStrategy.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.menu)
+                    .tint(.primary)
+                    .fixedSize()
+                }
             }
         }
-        .formStyle(.grouped)
+    }
+
+    /// How it is, with nothing to choose.
+    private func fact(
+        _ item : SettingsItem,
+        _ value: String
+    ) -> some View {
+        SettingsRow(item) {
+            Text(value)
+                .font(.system(size: 12.5))
+                .foregroundStyle(SettingsInk.quiet)
+        }
     }
 
     private func binding<Value>(_ keyPath: WritableKeyPath<AppPreferences, Value>) -> Binding<Value> {

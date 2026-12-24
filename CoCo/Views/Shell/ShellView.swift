@@ -25,6 +25,10 @@ struct ShellView: View {
     @State
     private var isInspectorPresented: Bool = false
 
+    /// Which comparison `Details` start from in each project.
+    @State
+    private var detailsOpening = DetailsOpening()
+
     /// Goes up whenever the project's files may have changed: a turn ended, the app is in front again.
     @State
     private var projectRevision: Int = 0
@@ -239,6 +243,13 @@ struct ShellView: View {
                         gitInspector.cancel()
                     }
                 }
+                .onChange(of: DetailsOpening.Moment(
+                    isPresented: isInspectorPresented,
+                    isLoading  : gitInspector.isLoading,
+                    comparisons: gitInspector.comparisons
+                )) {
+                    settleDetails()
+                }
                 .onChange(of: toolbar.git, initial: true) {
                     conversation.transcript.uncommitted = toolbar.git
                 }
@@ -452,7 +463,18 @@ struct ShellView: View {
     }
 
     private func refreshGitInspector() {
-        gitInspector.load(directoryURL: activeProjectFolderURL)
+        detailsOpening.load(activeProjectFolderURL, in: gitInspector)
+        settleDetails()
+    }
+
+    private func settleDetails() {
+        guard isInspectorPresented else { return }
+
+        if diffCard.isOpen {
+            detailsOpening.leaveAsIs()
+        } else {
+            detailsOpening.settle(on: services.appPreferences.detailsComparison, in: gitInspector)
+        }
     }
 
     private var conversationPane: some View {

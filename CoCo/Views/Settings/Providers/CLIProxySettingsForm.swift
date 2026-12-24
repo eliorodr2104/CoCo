@@ -1,7 +1,7 @@
 #if os(macOS)
 import SwiftUI
 
-/// Sets up the person's CLIProxyAPI server: its address, its key, and a test of both.
+/// Sets up the person's CLIProxyAPI server: its address, its key, and a test of both. Its cards go in a `SettingsPane`.
 struct CLIProxySettingsForm: View {
 
     private static let shownModels = 6
@@ -34,12 +34,11 @@ struct CLIProxySettingsForm: View {
     }
 
     var body: some View {
-        Form {
+        VStack(alignment: .leading, spacing: SettingsRowMetrics.sectionGap) {
             serverSection
             keySection
             connectionSection
         }
-        .formStyle(.grouped)
         .disabled(!store.isLoaded)
         .onChange(of: configuration.baseURLString, initial: true) {
             addressDraft = configuration.baseURLString
@@ -47,86 +46,84 @@ struct CLIProxySettingsForm: View {
     }
 
     private var serverSection: some View {
-        Section {
-            Toggle(
-                "Enable CLIProxyAPI",
-                isOn: Binding(
-                    get: { configuration.isEnabled },
-                    set: { store.setEnabled($0) }
+        SettingsSection(
+            title : "CLIProxyAPI",
+            footer: "Lists the models of a server you run. Chats do not go through it yet."
+        ) {
+            StatusPill(title: "Proxy")
+        } content: {
+            SettingsRow(.proxyServer, detail: "Plain http:// works only on this Mac. When off, CoCo asks nothing of it.") {
+                Toggle(
+                    "Enable CLIProxyAPI",
+                    isOn: Binding(
+                        get: { configuration.isEnabled },
+                        set: { store.setEnabled($0) }
+                    )
                 )
-            )
-
-            LabeledContent("Base URL") {
-                // In a stack of their own, or a long address sends the button to the next line.
-                HStack {
-                    TextField("Base URL", text: $addressDraft, prompt: Text("e.g. \(CLIProxyConfiguration.suggestedBaseURL)"))
-                        .labelsHidden()
-                        .font(.system(.body, design: .monospaced))
-                        .autocorrectionDisabled()
-                        .onSubmit(saveAddress)
-
-                    Button("Save", action: saveAddress)
-                        .controlSize(.small)
-                        .disabled(!isAddressChanged || addressProblem != nil)
-                }
             }
 
-            if let addressProblem {
-                errorText(addressProblem.localizedDescription)
+            HStack(alignment: .top, spacing: 10) {
+                CoCoTextField(
+                    title       : "Base URL",
+                    placeholder : "e.g. \(CLIProxyConfiguration.suggestedBaseURL)",
+                    text        : $addressDraft,
+                    isMonospaced: true,
+                    error       : addressProblem?.localizedDescription
+                )
+                .onSubmit(saveAddress)
+
+                Button("Save", action: saveAddress)
+                    .disabled(!isAddressChanged || addressProblem != nil)
+                    // Level with the box, under its title.
+                    .padding(.top, 22)
             }
+            .settingsBlock()
+
             if let saveError = store.saveError {
-                errorText(saveError)
+                SettingsNotice(error: saveError)
             }
-        } header: {
-            Text("CLIProxyAPI")
-        } footer: {
-            Text(
-                "Connects CoCo to a CLIProxyAPI server you run yourself. CoCo can list its models; chats do not go "
-                    + "through it yet. Plain http:// works only on this Mac."
-            )
-            .font(.caption)
-            .foregroundStyle(.secondary)
         }
     }
 
     private var keySection: some View {
-        Section("API Key") {
+        SettingsSection(title: SettingsItem.proxyKey.title, item: .proxyKey) {
             if let earlier = configuration.strandedKeyOrigin {
                 strandedKeyNotice(earlier)
             }
 
             if configuration.hasUsableKey, !isReplacingKey {
-                LabeledContent {
-                    Button("Replace…") { isReplacingKey = true }
-                    Button("Remove", role: .destructive) {
-                        Task { await store.removeKey() }
+                SettingsRow("Saved in your macOS Keychain", detail: configuration.keyOrigin.map { "Sent only to \($0)" }) {
+                    HStack(spacing: 8) {
+                        Button("Replace…") { isReplacingKey = true }
+                        Button("Remove", role: .destructive) {
+                            Task { await store.removeKey() }
+                        }
                     }
-                } label: {
-                    Label("Saved in your macOS Keychain", systemImage: "lock.fill")
                 }
-                .controlSize(.small)
             } else {
-                CoCoAPIKeyField(
-                    title               : "API key (if the server asks for one)",
-                    key                 : $keyDraft,
-                    showsKeychainCaption: true,
-                    onSave              : saveKey
-                )
-                .disabled(configuration.endpoint == nil || isAddressChanged)
+                VStack(alignment: .leading, spacing: 10) {
+                    CoCoAPIKeyField(
+                        title               : "API key (if the server asks for one)",
+                        key                 : $keyDraft,
+                        showsKeychainCaption: true,
+                        onSave              : saveKey
+                    )
+                    .disabled(configuration.endpoint == nil || isAddressChanged)
 
-                if configuration.endpoint == nil || isAddressChanged {
-                    Text("Save the base URL first: the key is kept for that server only.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    if configuration.endpoint == nil || isAddressChanged {
+                        Text("Save the base URL first: the key is kept for that server only.")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(SettingsInk.quiet)
+                    }
+                    if isReplacingKey {
+                        Button("Cancel", action: endKeyEntry)
+                    }
                 }
-                if isReplacingKey {
-                    Button("Cancel", action: endKeyEntry)
-                        .controlSize(.small)
-                }
+                .settingsBlock()
             }
 
             if let keyError = store.keyError {
-                errorText(keyError)
+                SettingsNotice(error: keyError)
             }
         }
         .disabled(store.isChangingKey)
@@ -134,20 +131,11 @@ struct CLIProxySettingsForm: View {
         .onChange(of: configuration.baseURLString, endKeyEntry)
     }
 
-    @ViewBuilder
     private func strandedKeyNotice(_ earlier: String) -> some View {
-        Label {
-            Text(
-                "The saved key was given for \(earlier). CoCo does not send it to any other server. "
-                    + "Enter it again, or confirm that this server may have it."
-            )
-        } icon: {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
-        }
-        .font(.callout)
-
-        HStack {
+        SettingsNotice(
+            message: "The saved key was given for \(earlier). CoCo does not send it to any other server. "
+                + "Enter it again, or confirm that this server may have it."
+        ) {
             if configuration.endpoint != nil {
                 Button("Use for This Server") {
                     Task { await store.moveKeyToCurrentServer() }
@@ -158,59 +146,64 @@ struct CLIProxySettingsForm: View {
                 Task { await store.removeKey() }
             }
         }
-        .controlSize(.small)
     }
 
     private var connectionSection: some View {
-        Section("Connection") {
-            LabeledContent {
+        SettingsSection(title: SettingsItem.proxyConnection.title, item: .proxyConnection) {
+            HStack(spacing: 9) {
+                status
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
                 Button("Test Connection") {
                     Task { await store.probe() }
                 }
-                .controlSize(.small)
                 .disabled(
                     !configuration.isEnabled || configuration.endpoint == nil || isAddressChanged
                         || store.isChangingKey || store.state == .checking
                 )
-            } label: {
-                status
             }
+            .settingsBlock()
 
             if case .connected(let models) = store.state, !models.isEmpty {
                 Text(Self.preview(of: models))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(SettingsInk.quiet)
                     .textSelection(.enabled)
+                    .settingsBlock()
             }
             if let lastTestedAt = configuration.lastTestedAt {
-                LabeledContent("Last tested") {
+                SettingsRow("Last tested") {
                     Text(lastTestedAt, format: .dateTime.day().month().hour().minute())
+                        .font(.system(size: 12.5).monospacedDigit())
+                        .foregroundStyle(SettingsInk.quiet)
                 }
             }
         }
     }
 
-    @ViewBuilder
     private var status: some View {
-        switch store.state {
-        case .unconfigured: Text("No server address yet").foregroundStyle(.secondary)
-        case .disabled:     Text("Off").foregroundStyle(.secondary)
-        case .notTested:    Text("Not tested").foregroundStyle(.secondary)
-        case .checking:
-            HStack(spacing: 6) {
-                ProgressView().controlSize(.small)
-                Text("Checking…")
-            }
-        case .connected(let models):
-            Label(
-                models.count == 1 ? "Connected, 1 model" : "Connected, \(models.count) models",
-                systemImage: "checkmark.circle.fill"
-            )
-            .foregroundStyle(.green)
-        case .failed(let message):
-            Label(message, systemImage: "xmark.octagon.fill")
-                .foregroundStyle(.red)
+        let (words, color): (String, Color?) = switch store.state {
+        case .unconfigured:         ("No server address yet", nil)
+        case .disabled:             ("Off", nil)
+        case .notTested:            ("Not tested", nil)
+        case .checking:             ("Checking…", nil)
+        case .connected(let models): (models.count == 1 ? "Connected, 1 model" : "Connected, \(models.count) models", .green)
+        case .failed(let message):  (message, .red)
         }
+
+        return HStack(alignment: .firstTextBaseline, spacing: 9) {
+            if store.state == .checking {
+                SettingsProgress(text: words)
+            } else {
+                SettingsStatusDot(color: color)
+                Text(words)
+                    .font(.system(size: 13))
+                    .foregroundStyle(color == nil ? SettingsInk.quiet : .primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 
     /// The first few names, and how many more there are.
@@ -218,12 +211,6 @@ struct CLIProxySettingsForm: View {
         let names = models.prefix(shownModels).map(\.info.title).joined(separator: ", ")
         let rest  = models.count - shownModels
         return rest > 0 ? "\(names) and \(rest) more" : names
-    }
-
-    private func errorText(_ message: String) -> some View {
-        Text(message)
-            .font(.caption)
-            .foregroundStyle(.red)
     }
 
     private func saveAddress() {
@@ -247,8 +234,10 @@ struct CLIProxySettingsForm: View {
 }
 
 #Preview("CLIProxyAPI · Dark") {
-    CLIProxySettingsForm(store: AppServices.makePreviewServices().cliProxy)
-        .frame(width: 480, height: 520)
+    SettingsPane {
+        CLIProxySettingsForm(store: AppServices.makePreviewServices().cliProxy)
+    }
+    .frame(width: 640, height: 640)
         .preferredColorScheme(.dark)
 }
 #endif

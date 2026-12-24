@@ -31,7 +31,25 @@ nonisolated struct AppPreferences: Sendable, Hashable, Codable {
         }
     }
 
+    /// What the changes in `Details` are first compared with.
+    enum DetailsComparison: String, CaseIterable, Sendable, Hashable, Codable, Identifiable {
+        case uncommitted
+        case staged
+        case mainBranch
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .uncommitted: "Uncommitted"
+            case .staged:      "Staged"
+            case .mainBranch:  "Against main"
+            }
+        }
+    }
+
     var showsUsageOnNewChat   = false
+    var detailsComparison     = DetailsComparison.uncommitted
     var diffLayout            = DiffLayout.unified
     var worktreeStrategy      = WorktreeStrategy.sharedCheckout
     var prefersIsolatedPreview = false
@@ -42,6 +60,7 @@ nonisolated struct AppPreferences: Sendable, Hashable, Codable {
     init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         showsUsageOnNewChat = try values.decodeIfPresent(Bool.self, forKey: .showsUsageOnNewChat) ?? false
+        detailsComparison = try values.decodeIfPresent(DetailsComparison.self, forKey: .detailsComparison) ?? .uncommitted
         diffLayout = try values.decodeIfPresent(DiffLayout.self, forKey: .diffLayout) ?? .unified
         worktreeStrategy = try values.decodeIfPresent(WorktreeStrategy.self, forKey: .worktreeStrategy) ?? .sharedCheckout
         prefersIsolatedPreview = try values.decodeIfPresent(Bool.self, forKey: .prefersIsolatedPreview) ?? false

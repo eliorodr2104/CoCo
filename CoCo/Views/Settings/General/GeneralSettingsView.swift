@@ -1,93 +1,72 @@
 #if os(macOS)
 import SwiftUI
 
-/// App-wide composing, new-chat, and setup behavior. Per-project overrides live in
-/// `ProjectsSettingsView`, transcript options in `VoiceTranscriptSettingsView`.
+/// App-wide composing, new-chat, and setup behavior. Transcript options are in `VoiceTranscriptSettingsView`.
 struct GeneralSettingsView: View {
 
-    @Bindable
-    var services: AppServices
+    let services: AppServices
 
     var body: some View {
-        Form {
+        SettingsPane {
             if services.didRecoverPreferencesFromFile {
-                Section {
-                    HStack(spacing: 12) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.yellow)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Preferences file was unreadable")
-                                .font(.callout.weight(.medium))
-                            Text("Safe defaults were loaded. The unreadable file is kept, as preferences.corrupt-….json.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-
-                        Spacer()
-
+                SettingsSection(title: "Needs attention") {
+                    SettingsNotice(
+                        title  : "Preferences file was unreadable",
+                        message: "Safe defaults were loaded. The unreadable file is kept, as preferences.corrupt-….json."
+                    ) {
                         Button("Repair & Save Defaults") {
                             services.repairMalformedPreferences()
                         }
-                        .controlSize(.small)
                     }
                 }
             }
 
-            Section {
-                Toggle("Send messages with ⌘Return", isOn: Binding(
-                    get: { services.devicePreferences.sendsWithCommandReturn },
-                    set: { newValue in
-                        var updated = services.devicePreferences
-                        updated.sendsWithCommandReturn = newValue
-                        services.saveDevicePreferences(updated)
-                    }
-                ))
-            } header: {
-                Text("Composer")
-            } footer: {
-                Text("When off, Return sends and ⇧Return adds a line. Projects can override this.")
+            SettingsSection(title: "Composer") {
+                SettingsScopedRow(
+                    .sendWithCommandReturn,
+                    detail    : "When off, Return sends and ⇧Return adds a line.",
+                    preference: .sendsWithCommandReturn,
+                    services  : services
+                )
             }
 
-            Section {
-                Toggle("Show usage dashboard on new chat", isOn: Binding(
-                    get: { services.appPreferences.showsUsageOnNewChat },
-                    set: { newValue in
-                        var updated = services.appPreferences
-                        updated.showsUsageOnNewChat = newValue
-                        services.saveAppPreferences(updated)
-                    }
-                ))
-            } header: {
-                Text("New Chat")
-            } footer: {
-                Text("Shown once an agent is ready and there are \(UsageDigest.minimumTurns) turns over \(UsageDigest.minimumDays) days to look at.")
+            SettingsSection(title: "New Chat") {
+                SettingsToggle(
+                    item  : .usageOnNewChat,
+                    detail: "Shown once an agent is ready and there are \(UsageDigest.minimumTurns) turns over \(UsageDigest.minimumDays) days to look at.",
+                    isOn  : Binding(
+                        get: { services.appPreferences.showsUsageOnNewChat },
+                        set: { newValue in
+                            var updated = services.appPreferences
+                            updated.showsUsageOnNewChat = newValue
+                            services.saveAppPreferences(updated)
+                        }
+                    )
+                )
             }
 
             UsageSettingsSection(services: services)
 
-            Section("Onboarding") {
-                LabeledContent("Guided setup") {
+            SettingsSection(title: "Onboarding") {
+                SettingsRow(.guidedSetup, detail: "Agents, project folders, tools and theme, from the start.") {
                     Button("Set Up Agents…") {
                         services.isOnboardingPresented = true
                     }
-                    .controlSize(.small)
                 }
             }
         }
-        .formStyle(.grouped)
     }
 }
 
 #Preview("General Settings · Dark") {
     GeneralSettingsView(services: .makePreviewServices())
-        .frame(width: 580, height: 480)
+        .frame(width: 640, height: 620)
         .preferredColorScheme(.dark)
 }
 
 #Preview("General Settings · Light") {
     GeneralSettingsView(services: .makePreviewServices())
-        .frame(width: 580, height: 480)
+        .frame(width: 640, height: 620)
         .preferredColorScheme(.light)
 }
 #endif

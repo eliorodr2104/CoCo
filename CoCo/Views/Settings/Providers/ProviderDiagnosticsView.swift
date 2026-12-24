@@ -2,7 +2,7 @@
 import AppKit
 import SwiftUI
 
-/// Form section showing redacted connection diagnostics: approved protocol metadata only (`COCO-004`).
+/// Section showing redacted connection diagnostics: approved protocol metadata only (`COCO-004`).
 struct ProviderDiagnosticsView: View {
 
     let services: AppServices
@@ -11,41 +11,17 @@ struct ProviderDiagnosticsView: View {
     private var events: [ACPDiagnosticEvent] = []
 
     @State
+    private var openEvent: ACPDiagnosticEvent.ID?
+
+    @State
     private var copiedNotice = false
 
-    var body: some View {
-        Section {
-            if events.isEmpty {
-                Text("No connection events recorded yet.")
-                    .foregroundStyle(.secondary)
-            } else {
-                Table(events) {
-                    TableColumn("Provider") { event in
-                        Text(event.provider.title)
-                    }
-                    TableColumn("Phase") { event in
-                        Text(event.phase.rawValue)
-                    }
-                    TableColumn("Kind") { event in
-                        Text(event.kind)
-                            .font(.system(.caption, design: .monospaced))
-                    }
-                    TableColumn("Outcome") { event in
-                        Text(event.withheldContent ? "\(event.outcome) [withheld]" : event.outcome)
-                    }
-                    TableColumn("Duration") { event in
-                        Text(event.durationMs.map { String(format: "%.0f ms", $0) } ?? "—")
-                            .monospacedDigit()
-                    }
-                }
-                .frame(height: 220)
-            }
+    @Environment(\.accessibilityReduceMotion)
+    private var reducesMotion
 
-            HStack {
-                Button(copiedNotice ? "Copied" : "Copy Sanitized Report") {
-                    Task { await copyReport() }
-                }
-                Spacer()
+    var body: some View {
+        SettingsSection(title: "\(SettingsItem.diagnostics.title) (\(events.count))", item: .diagnostics) {
+            HStack(spacing: 8) {
                 Button("Refresh") {
                     Task { await reload() }
                 }
@@ -56,12 +32,39 @@ struct ProviderDiagnosticsView: View {
                     }
                 }
                 .disabled(events.isEmpty)
+                Button(copiedNotice ? "Copied" : "Copy Sanitized Report") {
+                    Task { await copyReport() }
+                }
             }
-            .controlSize(.small)
-        } header: {
-            Text("Redacted Diagnostics (\(events.count))")
-                .task { await reload() }
+        } content: {
+            if events.isEmpty {
+                Text("No connection events recorded yet.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(SettingsInk.quiet)
+                    .settingsBlock()
+            } else {
+                DiagnosticColumns(agent: "Agent", event: "Event", result: "Result", duration: "Time")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(SettingsInk.quiet)
+                    .padding(.vertical, 8)
+                    .accessibilityHidden(true)
+
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(events) { event in
+                            DiagnosticEventRow(event: event, isOpen: openEvent == event.id) {
+                                openEvent = openEvent == event.id ? nil : event.id
+                            }
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+                .animation(reducesMotion ? nil : .smooth(duration: 0.25), value: openEvent)
+                .frame(maxHeight: 220)
+                .fixedSize(horizontal: false, vertical: events.count < 8)
+            }
         }
+        .task { await reload() }
     }
 
     private func reload() async {
@@ -79,10 +82,9 @@ struct ProviderDiagnosticsView: View {
 }
 
 #Preview("Diagnostics · Dark") {
-    Form {
+    SettingsPane {
         ProviderDiagnosticsView(services: .makePreviewServices())
     }
-    .formStyle(.grouped)
     .frame(width: 580, height: 260)
     .preferredColorScheme(.dark)
 }

@@ -9,7 +9,12 @@ extension AppServices {
             usageDigest = nil
             return
         }
-        usageDigest = await Self.digest(of: usageLedger.days() + importedUsage.days())
+        usageDigest = await usageHistoryDigest()
+    }
+
+    /// The history whether or not an empty chat shows it; nil when there is too little.
+    func usageHistoryDigest() async -> UsageDigest? {
+        await Self.digest(of: usageLedger.days() + importedUsage.days())
     }
 
     @concurrent

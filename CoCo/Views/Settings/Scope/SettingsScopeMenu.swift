@@ -1,0 +1,70 @@
+#if os(macOS)
+import SwiftUI
+
+/// Whose settings the pane shows: this Mac's, or those of one project. Where a project can have none of its own it stays
+/// on this Mac.
+struct SettingsScopeMenu: View {
+
+    let services: AppServices
+
+    @Bindable
+    var navigation: SettingsNavigation
+
+    /// One that is gone is this Mac again.
+    private var project: SidebarProject? {
+        navigation.tab.isScoped ? navigation.project(in: services.knownProjects) : nil
+    }
+
+    private var isEnabled: Bool {
+        navigation.tab.isScoped && !services.knownProjects.isEmpty
+    }
+
+    var body: some View {
+        Menu {
+            Picker(
+                "Settings for",
+                selection: Binding(
+                    get: { project?.id },
+                    set: { navigation.projectID = $0 }
+                )
+            ) {
+                Label("This Mac", systemImage: "desktopcomputer")
+                    .tag(UUID?.none)
+                Section("Projects") {
+                    ForEach(services.knownProjects) { project in
+                        Label(project.name, systemImage: services.projectOverrides[project.id] == nil ? "folder" : "folder.fill")
+                            .tag(UUID?.some(project.id))
+                    }
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: project == nil ? "desktopcomputer" : "folder")
+                    .font(.system(size: 12.5))
+                Text(project?.name ?? "This Mac")
+                    .font(.system(size: 13))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    // A short name does not make it narrow, nor a long one push the title away.
+                    .frame(minWidth: 70, maxWidth: 170, alignment: .leading)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+            }
+            .padding(.horizontal, 12)
+            .opacity(isEnabled ? 1 : 0.5)
+            .contentShape(Rectangle())
+        }
+        // Any other style has the toolbar draw the label its own way, or not at all.
+        .menuStyle(.button)
+        .buttonStyle(SteadyButtonStyle())
+        .fixedSize()
+        .menuIndicator(.hidden)
+        .disabled(!isEnabled)
+        .help(navigation.tab.isScoped ? "Whose settings are shown and changed" : "These are the same for every project")
+        .accessibilityLabel("Settings for")
+        .accessibilityValue(project?.name ?? "This Mac")
+    }
+}
+#endif

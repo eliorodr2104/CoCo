@@ -31,7 +31,7 @@ final class AppServices {
     var isOnboardingPresented: Bool = false
 
     /// Lets the main window deep-link into a Settings pane.
-    var requestedSettingsTab: CoCoSettingsView.SettingsTab?
+    var requestedSettingsTab: SettingsTab?
 
     var appPreferences: AppPreferences = AppPreferences()
     var shortcuts     : [ShortcutAction: ShortcutBinding] = ShortcutBindingsStore.defaults

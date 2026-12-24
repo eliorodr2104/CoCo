@@ -18,45 +18,47 @@ struct AboutSettingsView: View {
     }
 
     var body: some View {
-        Form {
-            Section {
-                VStack(spacing: 8) {
-                    CoCoAppMark(size: 72, color: Color(services.activeTheme.accentColorName))
-                        .padding(.bottom, 6)
-                    Text("CoCo")
-                        .font(.title2.weight(.bold))
-                    Text(versionText)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
+        SettingsPane {
+            VStack(spacing: 4) {
+                Image(nsImage: NSApplication.shared.applicationIconImage)
+                    .resizable()
+                    .frame(width: 96, height: 96)
+                    .padding(.bottom, 6)
+                    .accessibilityHidden(true)
+                Text("CoCo")
+                    .font(.system(size: 24, weight: .bold))
+                    .tracking(-0.4)
+                Text(versionText)
+                    .font(.system(size: 12).monospacedDigit())
+                    .foregroundStyle(SettingsInk.quiet)
+                    .textSelection(.enabled)
             }
+            .frame(maxWidth: .infinity)
+            .settingsLanding(.version, cornerRadius: CoCoRadii.codeBox)
 
-            Section {
+            SettingsSection(title: SettingsItem.privacy.title, item: .privacy) {
                 privacyRow("No telemetry", detail: "CoCo collects no analytics. Agents you run talk to their own providers.", symbol: "eye.slash")
                 privacyRow("Secrets stay in Keychain", detail: "API keys and MCP secrets are never in CoCo’s saved files. Claude reads those of its MCP servers from a private temporary file, gone when the turn ends.", symbol: "key")
                 privacyRow("Local settings", detail: "Saved atomically as JSON in Application Support.", symbol: "internaldrive")
-            } header: {
-                Text("Local-First Privacy")
             }
 
-            Section("Support") {
-                HStack {
-                    Button(copiedNotice ? "Copied" : "Copy Sanitized Diagnostics") {
+            SettingsSection(title: SettingsItem.support.title, item: .support) {
+                SettingsRow("Sanitized diagnostics", detail: "Connection metadata only, to paste in a report.") {
+                    Button(copiedNotice ? "Copied" : "Copy") {
                         Task { await copyReport() }
                     }
+                    .accessibilityLabel(copiedNotice ? "Copied" : "Copy Sanitized Diagnostics")
+                }
+                SettingsRow(SettingsItem.guidedSetup.title) {
                     Button("Set Up Agents…") {
                         services.isOnboardingPresented = true
                     }
-                    Spacer()
-                    Button("Reveal Data Folder", action: revealDataFolder)
                 }
-                .controlSize(.small)
+                SettingsRow("Data folder") {
+                    Button("Reveal in Finder", action: revealDataFolder)
+                }
             }
         }
-        .formStyle(.grouped)
     }
 
     private func privacyRow(
@@ -64,15 +66,23 @@ struct AboutSettingsView: View {
         detail : String,
         symbol : String
     ) -> some View {
-        Label {
-            Text(title)
-            Text(detail)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        } icon: {
+        HStack(alignment: .firstTextBaseline, spacing: 11) {
             Image(systemName: symbol)
-                .foregroundStyle(.tint)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(SettingsInk.quiet)
+                .frame(width: 18)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 13))
+                Text(detail)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(SettingsInk.quiet)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
+        .settingsBlock()
+        .accessibilityElement(children: .combine)
     }
 
     private func copyReport() async {

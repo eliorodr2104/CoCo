@@ -1,7 +1,7 @@
 #if os(macOS)
 import SwiftUI
 
-/// Form section listing and revoking the saved, project-scoped permission rules (`COCO-006`).
+/// Section listing and revoking the saved, project-scoped permission rules (`COCO-006`).
 struct PermissionRulesView: View {
 
     let services: AppServices
@@ -10,68 +10,63 @@ struct PermissionRulesView: View {
     private var rules: [ACPPermissionRule] = []
 
     var body: some View {
-        Section {
+        SettingsSection(title: "\(SettingsItem.savedRules.title) (\(rules.count))", item: .savedRules) {
+            Button("Refresh") {
+                Task { await reload() }
+            }
+        } content: {
             if rules.isEmpty {
                 Text("No saved rules. CoCo asks in chat.")
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 13))
+                    .foregroundStyle(SettingsInk.quiet)
+                    .settingsBlock()
             } else {
                 ForEach(rules) { rule in
                     ruleRow(rule)
                 }
             }
-        } header: {
-            HStack {
-                Text("Saved Project Rules (\(rules.count))")
-                Spacer()
-                Button("Refresh") {
-                    Task { await reload() }
-                }
-                .controlSize(.small)
-            }
-            // On the header: a modifier on the Section would run once per row.
-            .task { await reload() }
         }
+        .task { await reload() }
     }
 
     private func ruleRow(_ rule: ACPPermissionRule) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: rule.decision == .allow ? "checkmark.shield" : "xmark.shield")
-                .foregroundStyle(rule.decision == .allow ? .green : .red)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(rule.matchTitle)
-                    .font(.system(.callout, design: .monospaced))
-                    .lineLimit(1)
-                Text(targetText(of: rule))
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .truncationMode(.middle)
-                    .help(targetText(of: rule))
-                Text("\(rule.provider.title) · \(rule.projectPath)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Text(rule.actionTitle)
+                        .font(.system(size: 13))
+                    StatusPill(title: rule.stateTitle, color: color(of: rule))
+                }
+                HStack(spacing: 0) {
+                    Text("\(rule.projectName) · \(rule.provider.title) · ")
+                        .layoutPriority(1)
+                    Text(rule.shortTarget)
+                        .truncationMode(.middle)
+                }
+                .font(.system(size: 11.5))
+                .foregroundStyle(SettingsInk.quiet)
             }
-            Spacer()
-            StatusPill(
-                title: rule.decision == .allow ? "Allow" : "Deny",
-                color: rule.decision == .allow ? .green : .red
-            )
-            Button("Revoke") {
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .help(rule.fullText)
+            .accessibilityElement(children: .combine)
+
+            Button("Revoke", role: .destructive) {
                 Task {
                     await services.permissionPolicy.revokeRule(id: rule.id)
                     await reload()
                 }
             }
-            .controlSize(.small)
+            .accessibilityLabel("Revoke \(rule.actionTitle)")
         }
+        .settingsBlock()
     }
 
-    private func targetText(of rule: ACPPermissionRule) -> String {
-        guard rule.targets.isEmpty else { return rule.targets.joined(separator: ", ") }
+    private func color(of rule: ACPPermissionRule) -> Color {
+        guard rule.isFollowed else { return .secondary }
 
-        return rule.decision == .allow ? "Saved without a target: CoCo asks again" : "Any target"
+        return rule.decision == .allow ? .green : .red
     }
 
     private func reload() async {
@@ -80,10 +75,9 @@ struct PermissionRulesView: View {
 }
 
 #Preview("Permission Rules · Dark") {
-    Form {
+    SettingsPane {
         PermissionRulesView(services: .makePreviewServices())
     }
-    .formStyle(.grouped)
     .frame(width: 580, height: 260)
     .preferredColorScheme(.dark)
 }

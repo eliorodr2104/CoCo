@@ -7,45 +7,46 @@ struct BrowserSettingsView: View {
     let services: AppServices
 
     var body: some View {
-        Form {
-            Section("Links") {
-                LabeledContent("Open links in") {
+        SettingsPane {
+            SettingsSection(title: "Links") {
+                SettingsRow(.openLinks) {
                     HStack(spacing: 8) {
+                        SettingsStatusDot(color: .green)
                         Text("Default system browser")
-                        StatusPill(title: "Active", color: .green)
+                            .font(.system(size: 12.5))
                     }
                 }
             }
 
-            Section {
-                Toggle("Prefer an isolated preview when it ships", isOn: Binding(
-                    get: { services.appPreferences.prefersIsolatedPreview },
-                    set: { newValue in
-                        var updated = services.appPreferences
-                        updated.prefersIsolatedPreview = newValue
-                        services.saveAppPreferences(updated)
-                    }
-                ))
-            } header: {
-                HStack {
-                    Text("Project Preview")
-                    StatusPill(title: "Coming with COCO-022")
-                }
-            } footer: {
-                Text("The preview is not built yet, so links open in your default browser either way. It will not share cookies with your browser.")
+            SettingsSection(
+                title : "Project Preview",
+                footer: "Not built yet: until then, links open in your default browser."
+            ) {
+                StatusPill(title: "Coming soon")
+            } content: {
+                SettingsToggle(
+                    item  : .isolatedPreview,
+                    detail: "It won’t share cookies with your browser.",
+                    isOn  : Binding(
+                        get: { services.appPreferences.prefersIsolatedPreview },
+                        set: { newValue in
+                            var updated = services.appPreferences
+                            updated.prefersIsolatedPreview = newValue
+                            services.saveAppPreferences(updated)
+                        }
+                    )
+                )
             }
 
-            Section {
-                Toggle(isOn: .constant(false)) {
-                    Text("Agent browser control")
-                    Text("Off. When available, each session will need your explicit approval.")
-                }
+            SettingsSection(title: "Agent Access") {
+                SettingsToggle(
+                    item  : .agentBrowser,
+                    detail: "Not built yet. Each session will need your explicit approval.",
+                    isOn  : .constant(false)
+                )
                 .disabled(true)
-            } header: {
-                Text("Agent Access")
             }
         }
-        .formStyle(.grouped)
     }
 }
 

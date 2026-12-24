@@ -39,11 +39,11 @@ Roadmap and active milestone tracking for CoCo. Dependencies and acceptance deta
 | [COCO-016](COCO-016-file-inspector.md) | Native file reader and editor drawer with syntax highlighting and jump-to-line | Backlog | P1 | editor, transcript, permissions | 5 |
 | — | Native in-app PTY terminal enabling the Run action in error command boxes | Backlog | P1 | terminal, transcript | 5 |
 
-## M4 · Settings UI/UX Rework *(next step)*
+## M4 · Settings UI/UX Rework *(done)*
 
 | Issue | Outcome | Status | Priority | Labels | Points |
 | --- | --- | --- | --- | --- | ---: |
-| [COCO-008](COCO-008-settings-scope.md) | Full Settings UI/UX rework aligned with onboarding & composer, global vs. project inheritance, CLIProxyAPI, MCP, permissions, diagnostics, and shortcuts | Next | P1 | settings, workspaces, design | 5 |
+| [COCO-008](COCO-008-settings-scope.md) | Native macOS Settings shell with CoCo polish, sliding segmented picker, scope/override badges, guided Providers & MCP, plain-language Permissions & Diagnostics | Done | P1 | settings, workspaces, design | 5 |
 
 ## M5 · Real Provider Chat, Direct APIs & Proxy
 
