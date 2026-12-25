@@ -22,7 +22,7 @@ nonisolated struct AppcastScriptTests {
 
         let known = isPair ? key.publicKey : Curve25519.Signing.PrivateKey().publicKey
         let info  = [
-            "CFBundleShortVersionString": "0.0.3", "CFBundleVersion": "3", "LSMinimumSystemVersion": "26.6",
+            "CFBundleShortVersionString": "0.0.3", "CFBundleVersion": "3", "LSMinimumSystemVersion": "26.0",
             "SUPublicEDKey": known.rawRepresentation.base64EncodedString(),
         ]
         try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
@@ -69,7 +69,7 @@ nonisolated struct AppcastScriptTests {
         func text(_ name: String) -> String? { item.elements(forName: name).first?.stringValue }
         #expect(text("sparkle:version") == "3")
         #expect(text("sparkle:shortVersionString") == "0.0.3")
-        #expect(text("sparkle:minimumSystemVersion") == "26.6")
+        #expect(text("sparkle:minimumSystemVersion") == "26.0")
         #expect(text("description")?.contains("Live Plan: a <b> & more\n/ Commands") == true)
 
         let enclosure = try #require(item.elements(forName: "enclosure").first)

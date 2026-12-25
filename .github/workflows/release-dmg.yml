@@ -10,7 +10,7 @@
 #
 # Runner: CoCo.xcodeproj uses the JSON project.xcproj format, which only Xcode 27+ opens.
 # The macos-26 and macos-latest images stop at Xcode 26, so this needs the `xcode-27`
-# image (arm64, macOS 27). The deployment target stays at the project's macOS 26.6.
+# image (arm64, macOS 27). The deployment target stays at the project's macOS 26.0.
 # If GitHub renames or retires that label, move to another runner that has Xcode 27+
 # (a newer macos-* image or a self-hosted Mac); do not fall back to macos-latest.
 
@@ -161,9 +161,11 @@ jobs:
 
       # Without the secret there is no appcast.xml, and copies already out there find no update.
       # Once the app has a public key that is a broken release, so publishing one stops here.
-      - name: Sign for Sparkle
+      - name: Sign for Sparkle (with binary deltas)
         env:
           SPARKLE_EDDSA_KEY: ${{ secrets.SPARKLE_EDDSA_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           key=$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "$APP/Contents/Info.plist" 2>/dev/null || true)
           if [ -z "$key" ]; then
@@ -178,11 +180,82 @@ jobs:
             echo "::warning::SPARKLE_EDDSA_KEY is not set: no appcast.xml."
             exit 0
           fi
+
           dmg="CoCo-$VERSION-$BUILD_ARCH.dmg"
-          SIGN_UPDATE="$RUNNER_TEMP/CoCoDerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin/sign_update" \
-            scripts/build-appcast.sh "$APP" "$RUNNER_TEMP/dist/$dmg" \
-            "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/$dmg" \
-            "$RUNNER_TEMP/dist/appcast.xml" "packaging/updates/${VERSION%%-*}.txt"
+          sparkle_bin="$RUNNER_TEMP/CoCoDerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin"
+          staging="$RUNNER_TEMP/sparkle-staging"
+          rm -rf "$staging"
+          mkdir -p "$staging"
+          cp "$RUNNER_TEMP/dist/$dmg" "$staging/$dmg"
+
+          notes="packaging/updates/${VERSION%%-*}.txt"
+          if [ -f "$notes" ]; then
+            cp "$notes" "$staging/${dmg%.dmg}.txt"
+          fi
+
+          # Fetch up to 3 previous Sparkle-enabled releases so generate_appcast can emit signed .delta patches.
+          prev_tags=$(gh release list --limit 10 --json tagName,isDraft --jq '.[] | select(.isDraft | not) | .tagName' | grep -vx "v$VERSION" || true)
+          fetched=0
+          for prev in $prev_tags; do
+            if [ "$fetched" -ge 3 ]; then break; fi
+            if gh release view "$prev" --json assets --jq '.assets[].name' | grep -qx "appcast.xml"; then
+              prev_dmg="CoCo-${prev#v}-$BUILD_ARCH.dmg"
+              if gh release download "$prev" --pattern "$prev_dmg" --dir "$staging" --skip-existing 2>/dev/null; then
+                echo "Fetched previous release $prev_dmg for delta generation."
+                fetched=$((fetched + 1))
+              fi
+            fi
+          done
+
+          if [ "$fetched" -gt 0 ]; then
+            echo "Generating appcast.xml with deltas against $fetched previous release(s)..."
+            printf '%s' "$SPARKLE_EDDSA_KEY" | "$sparkle_bin/generate_appcast" \
+              --ed-key-file - \
+              --download-url-prefix "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/" \
+              --embed-release-notes \
+              --maximum-versions 1 \
+              --maximum-deltas 3 \
+              --delta-compression lzma \
+              -o "$staging/appcast.xml" \
+              "$staging"
+            xmllint --noout "$staging/appcast.xml"
+
+            # Cross-check the new DMG signature against SUPublicEDKey inside CoCo.app.
+            sig=$(xcrun swift - "$staging/appcast.xml" "$dmg" <<'SWIFT'
+          import Foundation
+          let xml = try String(contentsOfFile: CommandLine.arguments[1], encoding: .utf8)
+          let target = CommandLine.arguments[2]
+          for line in xml.split(separator: "\n") where line.contains(target) && line.contains("sparkle:edSignature=\"") {
+              if let r = line.range(of: "sparkle:edSignature=\""),
+                 let end = line[r.upperBound...].firstIndex(of: "\"") {
+                  print(line[r.upperBound..<end])
+                  break
+              }
+          }
+          SWIFT
+            )
+            xcrun swift - "$RUNNER_TEMP/dist/$dmg" "$sig" "$key" <<'SWIFT'
+          import CryptoKit
+          import Foundation
+          let args = CommandLine.arguments.suffix(3).map { $0 }
+          guard let data = try? Data(contentsOf: URL(fileURLWithPath: args[0]), options: .mappedIfSafe),
+                let sig = Data(base64Encoded: args[1]),
+                let raw = Data(base64Encoded: args[2]),
+                let pub = try? Curve25519.Signing.PublicKey(rawRepresentation: raw),
+                pub.isValidSignature(sig, for: data) else { exit(1) }
+          SWIFT
+            cp "$staging/appcast.xml" "$RUNNER_TEMP/dist/appcast.xml"
+            for delta in "$staging"/*.delta; do
+              if [ -f "$delta" ]; then cp "$delta" "$RUNNER_TEMP/dist/"; fi
+            done
+          else
+            echo "No previous Sparkle releases found — generating single-item appcast.xml."
+            SIGN_UPDATE="$sparkle_bin/sign_update" \
+              scripts/build-appcast.sh "$APP" "$RUNNER_TEMP/dist/$dmg" \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/$dmg" \
+              "$RUNNER_TEMP/dist/appcast.xml" "$notes"
+          fi
+          rm -rf "$staging"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -201,6 +274,9 @@ jobs:
           dmg="CoCo-$VERSION-$BUILD_ARCH.dmg"
           files=("$dmg" "$dmg.sha256")
           if [ -f appcast.xml ]; then files+=(appcast.xml); fi
+          for delta in *.delta; do
+            if [ -f "$delta" ]; then files+=("$delta"); fi
+          done
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "${files[@]}" --clobber
             exit 0
@@ -210,7 +286,7 @@ jobs:
           notes=$(cat <<'NOTES'
           > **Unsigned build:** no Developer ID signature and no notarization, so macOS blocks it on first launch.
 
-          Requires macOS 26.6 or later on Apple Silicon. Drag CoCo to Applications, then run:
+          Requires macOS 26.0 or later on Apple Silicon. Drag CoCo to Applications, then run:
 
           ```sh
           xattr -dr com.apple.quarantine /Applications/CoCo.app

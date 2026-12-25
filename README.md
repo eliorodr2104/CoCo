@@ -9,12 +9,12 @@
   <a href="docs/roadmap/ARCHITECTURE_AUDIT.md"><img src="https://img.shields.io/badge/Docs-Roadmap-0A84FF?style=flat-square" alt="Roadmap and architecture docs" /></a>
   <a href="docs/onboarding/ACP_SETUP.md"><img src="https://img.shields.io/badge/Protocol-ACP%20%7C%20CLI-30D158?style=flat-square" alt="ACP and CLI bridges" /></a>
   <a href="#license"><img src="https://img.shields.io/badge/License-AGPL--3.0-E5484D?style=flat-square" alt="License: AGPL-3.0" /></a>
-  <img src="https://img.shields.io/badge/Platform-macOS%2026.6%2B-1D1D1F?style=flat-square&logo=apple&logoColor=white" alt="Platform: macOS 26.6+" />
+  <img src="https://img.shields.io/badge/Platform-macOS%2026.0%2B-1D1D1F?style=flat-square&logo=apple&logoColor=white" alt="Platform: macOS 26.0+" />
 </p>
 
 ## Download
 
-**[CoCo v0.0.2](https://github.com/eliorodr2104/CoCo/releases/tag/v0.0.2)** requires **macOS 26.6 or later** on Apple Silicon.
+**[CoCo v0.0.2](https://github.com/eliorodr2104/CoCo/releases/tag/v0.0.2)** requires **macOS 26.0 or later** on Apple Silicon.
 
 - **[`CoCo-0.0.2-arm64.dmg`](https://github.com/eliorodr2104/CoCo/releases/download/v0.0.2/CoCo-0.0.2-arm64.dmg)** · [SHA-256 checksum](https://github.com/eliorodr2104/CoCo/releases/download/v0.0.2/CoCo-0.0.2-arm64.dmg.sha256)
 
@@ -200,7 +200,7 @@ See [docs/roadmap/ARCHITECTURE_AUDIT.md](docs/roadmap/ARCHITECTURE_AUDIT.md) for
 
 ### Build from source
 
-CoCo targets **macOS 26.6+**. The project uses Xcode 27's `project.xcproj` format.
+CoCo targets **macOS 26.0+**. The project uses Xcode 27's `project.xcproj` format.
 
 1. Clone the repository and open `CoCo.xcodeproj` in **Xcode 27+**.
 2. If the Metal toolchain is missing, run `xcodebuild -downloadComponent MetalToolchain`.
