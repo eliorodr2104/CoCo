@@ -27,8 +27,7 @@ struct DiffTextViewScrollTests {
     private func scroll(_ scroll: NSScrollView, _ text: DiffTextView) {
         for step in 0 ..< 50 {
             scroll.contentView.scroll(to: NSPoint(x: 0, y: step * 4))
-            text.placePill()
-            text.placeReview()
+            text.followScroll()
         }
     }
 
@@ -65,6 +64,74 @@ struct DiffTextViewScrollTests {
         text.show(reviewed: [1], notes: [])
         #expect(toggle.image !== image)
         #expect(toggle.accessibilityValue() as? Int == 1)
+    }
+
+    /// Lays all of it out, and waits for what was moved by that to be in its place.
+    private func settle(_ text: DiffTextView) async {
+        text.layoutManager.map { $0.ensureLayout(for: $0.textContainers[0]) }
+        while text.awaitsPlacing { await Task.yield() }
+    }
+
+    @Test("The review is placed again only for other lines in sight, and the pill at every step")
+    func placesReviewForOtherLines() async throws {
+        let (text, scroll, document) = try shown()
+        text.setSelectedRange(document.range(of: 0 ..< document.lines.count))
+        func go(to y: CGFloat) {
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+            text.followScroll()
+        }
+        let start  = try #require(text.frame(ofLine: 5)).minY + 1
+        go(to: start)
+        await settle(text)
+        let toggle = try #require(text.toggles[1])
+        let place  = toggle.frame.origin
+        let sight  = try #require(text.placed)
+        let pill   = try #require(text.subviews.compactMap { $0 as? ActionPill }.first { !$0.isHidden })
+        let pillY  = pill.frame.minY
+
+        // Moved by hand, it is back in its place once the review is placed again.
+        func move() { toggle.setFrameOrigin(.zero) }
+        move()
+        go(to: start + 2)
+        #expect(text.placed == sight)
+        #expect(toggle.frame.origin == .zero)
+        #expect(pill.frame.minY == pillY + 2)
+        go(to: start + 2 * DiffTextView.lineHeight)
+        #expect(text.placed != sight)
+        #expect(toggle.frame.origin == place)
+
+        // What changes under the same lines does not wait for a scroll.
+        move()
+        text.show(reviewed: [1], notes: [])
+        #expect(toggle.frame.origin == place)
+        text.setFrameSize(NSSize(width: text.frame.width - 40, height: text.frame.height))
+        #expect(text.toggles[1]?.frame.origin == CGPoint(x: place.x - 40, y: place.y))
+    }
+
+    @Test("A note begun or taken off moves what is under it with no scroll, and another file starts over")
+    func placesReviewAfterEdits() async throws {
+        let (text, _, document) = try shown()
+        await settle(text)
+        let before = try #require(text.toggles[1]).frame.minY
+
+        let note   = try #require(DiffNote(on: 2 ..< 3, of: document, in: .uncommitted))
+        text.show(reviewed: [], notes: [note])
+        await settle(text)
+        let height = try #require(text.noteHeights[2])
+        #expect(height > 0)
+        #expect(text.toggles[1]?.frame.minY == before + height)
+        #expect(text.noteViews[note.id]?.frame.minY == text.frame(ofLine: 2)?.maxY)
+
+        text.show(reviewed: [], notes: [])
+        await settle(text)
+        #expect(text.toggles[1]?.frame.minY == before)
+
+        // With as many lines in sight as before, whatever was placed is not where it goes now.
+        let other = DiffDocument(path: "B.swift", patch: GitFilePatch(newFile: String(repeating: "let value = 0\n", count: document.lines.count)))
+        text.show(other, family: .menlo, pointSize: 12)
+        text.followScroll()
+        #expect(text.placed?.hasToggles == false)
+        #expect(text.toggles.isEmpty)
     }
 
     @Test("In a list it is as high as its lines, wrapped or not, for as many as a file shows")

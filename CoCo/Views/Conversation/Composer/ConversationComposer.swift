@@ -124,7 +124,7 @@ struct ConversationComposer: View {
                     if let quoteCard {
                         QuoteCardView(
                             model: quoteCard,
-                            shelf: $shelf
+                            shelf: $ownShelf
                         )
                     }
                 }

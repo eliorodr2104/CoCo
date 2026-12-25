@@ -96,6 +96,22 @@ extension DiffTextView {
         placeReview()
     }
 
+    /// At every step of a scroll. The pill goes along with it, and the review stays under its lines: it is placed again
+    /// only for other lines. Whatever else moves it calls `placeReview` itself.
+    func followScroll() {
+        placePill()
+        // First: finding the lines may lay out some that move the others.
+        let sight = sight
+        if awaitsPlacing || sight != placed { placeReview() }
+    }
+
+    private var sight: Sight {
+        guard let first = line(at: visibleRect.origin), let last = line(at: CGPoint(x: 0, y: visibleRect.maxY)), first <= last
+        else { return Sight(lines: nil, hasToggles: hasToggles) }
+
+        return Sight(lines: first ... last, hasToggles: hasToggles)
+    }
+
     /// Puts the notes, and the buttons of the hunks in sight, where their lines are by now.
     func placeReview() {
         for (line, id) in noteLines {
@@ -108,9 +124,10 @@ extension DiffTextView {
 
     private func placeToggles() {
         var shown = Set<Int>()
-        if let document, hasToggles,
-           let first = line(at: visibleRect.origin), let last = line(at: CGPoint(x: 0, y: visibleRect.maxY)) {
-            for (index, hunk) in document.hunks.enumerated() where hunk.lowerBound > first && hunk.lowerBound - 1 <= last {
+        let sight = sight
+        placed    = sight
+        if let document, sight.hasToggles, let lines = sight.lines {
+            for (index, hunk) in document.hunks.enumerated() where lines.contains(hunk.lowerBound - 1) {
                 guard let frame = frame(ofLine: hunk.lowerBound - 1) else { continue }
 
                 let toggle = toggles[index] ?? makeToggle(for: index)

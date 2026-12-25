@@ -6,14 +6,19 @@ import SwiftUI
 struct QuoteCardView: View {
 
     let model: QuoteCardModel
-    /// The rows above the composer's field, in global space. Read only with a card open: they move with every frame
-    /// of a strip that rises.
+    /// The rows above the composer's field, from this view's corner. Read only with a card open: they move with every
+    /// frame of a strip that rises.
     @Binding
     var shelf: CGRect
 
-    /// This view's corner in global space, which everything about the card is in.
+    /// The corner everything about the card is measured from, in global space: this view's side, which moves with its
+    /// pane, at the top of the window, where a card stays as the composer grows.
     @State
-    private var corner: CGPoint = .zero
+    private var place = CardCorner()
+
+    /// How far down the window this view is. It stays while the pane gets narrower.
+    @State
+    private var depth: CGFloat = 0
 
     @State
     private var anchor = NSView()
@@ -27,12 +32,13 @@ struct QuoteCardView: View {
                 QuoteCardSurface(
                     model: model,
                     card : card,
-                    shelf: shelf,
-                    top  : anchor.toolbarHeight
+                    shelf: shelf.offsetBy(dx: 0, dy: depth),
+                    top  : anchor.toolbarHeight,
+                    space: place
                 )
                 .id(card.id)
                 .transition(.identity)
-                .offset(x: -corner.x, y: -corner.y)
+                .offset(y: -depth)
             }
         }
         .background {
@@ -46,7 +52,8 @@ struct QuoteCardView: View {
         .onGeometryChange(for: CGPoint.self) { proxy in
             proxy.frame(in: .global).origin
         } action: {
-            corner = $0
+            place.corner = CGPoint(x: $0.x, y: 0)
+            if depth != $0.y { depth = $0.y }
         }
     }
 }

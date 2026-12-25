@@ -6,7 +6,7 @@ nonisolated struct QuoteLift: Identifiable, Sendable {
 
     struct Word: Equatable, Sendable {
 
-        /// In global space, or null for one the page does not show.
+        /// In the space the card is placed in, or null for one the page does not show.
         let page: CGRect
         /// In the space of the card.
         let card: CGRect
@@ -18,7 +18,7 @@ nonisolated struct QuoteLift: Identifiable, Sendable {
 
     let id = UUID()
     let words     : [Word]
-    /// The words as the page has them, and where that picture is in global space.
+    /// The words as the page has them, and where that picture is in the same space.
     let pageGlyphs: CGImage
     let pageFrame : CGRect
     /// The words as the card has them. It starts where the card does.

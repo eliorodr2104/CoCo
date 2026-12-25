@@ -3,7 +3,8 @@ import AppKit
 
 /// Where a quote's card grows from: the lines of a selection in sight, or a quote's row above the composer.
 ///
-/// Rectangles are in SwiftUI's global space: points down from the top-left of the window's frame.
+/// Rectangles are in SwiftUI's global space: points down from the top-left of the window's frame. Those of one that is
+/// `seen(from:)` a corner are from there.
 struct QuoteOrigin {
 
     /// Words taken off the page.
@@ -34,8 +35,12 @@ struct QuoteOrigin {
         QuoteOrigin(
             lines  : lines.map { $0.offsetBy(dx: -corner.x, dy: -corner.y) },
             picture: picture,
-            words  : words,
-            extract: extract
+            words  : words.map { QuoteWord(text: $0.text, range: $0.range, frame: $0.frame.offsetBy(dx: -corner.x, dy: -corner.y)) },
+            extract: { [extract] places in
+                extract(places).map {
+                    Extract(rest: $0.rest, glyphs: $0.glyphs, frame: $0.frame.offsetBy(dx: -corner.x, dy: -corner.y))
+                }
+            }
         )
     }
 }

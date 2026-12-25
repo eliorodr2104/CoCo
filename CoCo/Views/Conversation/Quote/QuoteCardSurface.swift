@@ -18,10 +18,12 @@ struct QuoteCardSurface: View {
 
     let model: QuoteCardModel
     let card : QuoteCardModel.Card
-    /// The rows above the composer's field, in global space: as high as they are now, or as nothing.
+    /// The rows above the composer's field, from the corner in `space`: as high as they are now, or as nothing.
     let shelf: CGRect
-    /// The top of the conversation, in global space.
+    /// The top of the conversation, from the same corner.
     let top  : CGFloat
+    /// Where that corner is in the window.
+    let space: CardCorner
 
     @State
     private var outline: QuoteOutline
@@ -29,6 +31,10 @@ struct QuoteCardSurface: View {
     /// Where the card is once open.
     @State
     private var place: CGRect?
+
+    /// Where the words were as the card opened, or null for a card that comes from nowhere.
+    @State
+    private var source: CGRect
 
     /// What the glass comes from, or goes back to.
     @State
@@ -78,15 +84,19 @@ struct QuoteCardSurface: View {
         model: QuoteCardModel,
         card : QuoteCardModel.Card,
         shelf: CGRect,
-        top  : CGFloat
+        top  : CGFloat,
+        space: CardCorner
     ) {
         self.model = model
         self.card  = card
         self.shelf = shelf
         self.top   = top
-        _origin    = State(initialValue: card.origin)
-        _outline   = State(initialValue: card.origin.map { Self.outline(of: $0) } ?? .zero)
-        _isVisible = State(initialValue: card.origin.map { !MotionPreferences.reducesMotion && !($0.picture != nil && MotionPreferences.reducesTransparency) } ?? false)
+        self.space = space
+        let origin = card.origin?.seen(from: space.corner)
+        _source    = State(initialValue: origin?.bounds ?? .null)
+        _origin    = State(initialValue: origin)
+        _outline   = State(initialValue: origin.map { Self.outline(of: $0) } ?? .zero)
+        _isVisible = State(initialValue: origin.map { !MotionPreferences.reducesMotion && !($0.picture != nil && MotionPreferences.reducesTransparency) } ?? false)
     }
 
     private var area: CGRect {
@@ -111,7 +121,7 @@ struct QuoteCardSurface: View {
             width : shelf.width,
             height: max(shelf.maxY - top, 0)
         )
-        .union(card.origin?.bounds ?? .null)
+        .union(source)
         .insetBy(dx: -8, dy: -8)
         // On whole points, as the words are drawn from its corner.
         .integral
@@ -214,7 +224,7 @@ struct QuoteCardSurface: View {
     private func place(_ size: CGSize) {
         guard model.phase == .open, size.height > 0 else { return }
 
-        let next = QuoteCardPlacement.frame(of: size, over: card.origin?.bounds, keeping: place, in: area)
+        let next = QuoteCardPlacement.frame(of: size, over: source.isNull ? nil : source, keeping: place, in: area)
         guard next != place else { return }
 
         let isOpening = place == nil
@@ -332,7 +342,7 @@ struct QuoteCardSurface: View {
     }
 
     private func goBack() {
-        guard !reducesMotion, !(reducesTransparency && card.origin?.picture != nil), let origin = card.goesBack() else {
+        guard !reducesMotion, !(reducesTransparency && card.origin?.picture != nil), let origin = card.goesBack()?.seen(from: space.corner) else {
             fade()
             return
         }

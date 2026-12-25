@@ -38,6 +38,16 @@ final class DiffTextView: NSTextView {
     /// One just begun, which gets the keyboard once it is there.
     var noteToWrite  : DiffNote.ID?
     var awaitsPlacing = false
+    /// What was in sight when the review was last put in its place; nil once that no longer says where it goes.
+    var placed       : Sight?
+
+    /// All that a scroll changes of where the review goes.
+    struct Sight: Equatable {
+
+        /// The first and last line, or nil with none.
+        let lines     : ClosedRange<Int>?
+        let hasToggles: Bool
+    }
 
     /// The hunk under the pointer, and the line.
     private var hovered: Range<Int>? { didSet { if hovered != oldValue { placePill() } } }
@@ -150,6 +160,7 @@ final class DiffTextView: NSTextView {
         textStorage?.setAttributedString(text)
         setSelectedRange(NSRange(location: 0, length: 0))
         fit()
+        placed = nil
         // Not what it is only a part of.
         if isOther, enclosingScrollView?.documentView === self { scroll(.zero) }
         needsDisplay = true

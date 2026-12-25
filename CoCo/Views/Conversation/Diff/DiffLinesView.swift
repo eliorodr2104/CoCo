@@ -90,10 +90,7 @@ struct DiffLinesView: NSViewRepresentable {
 
             clip.postsBoundsChangedNotifications = true
             scrolling = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: .main) { [weak text] _ in
-                MainActor.assumeIsolated {
-                    text?.placePill()
-                    text?.placeReview()
-                }
+                MainActor.assumeIsolated { text?.followScroll() }
             }
         }
 
