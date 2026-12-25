@@ -97,6 +97,12 @@ jobs:
           fi
           echo "VERSION=$version" >>"$GITHUB_ENV"
 
+      - name: Ensure Metal Toolchain
+        run: |
+          if ! xcrun metal -version >/dev/null 2>&1; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+
       - name: Build Release
         run: |
           xcodebuild build \
