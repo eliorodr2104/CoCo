@@ -26,6 +26,13 @@ nonisolated struct PreparedBlock: Sendable, Hashable {
         /// What can be done about a step that failed, in the last band of its box. It has buttons and no words.
         case toolActions(index: Int)
         case attachments(AttachmentShelf)
+        case planHeader
+        /// A step's title: one line, or all of it with the step open.
+        case planStep(index: Int, isOpen: Bool)
+        /// What an open step says besides.
+        case planDetail(index: Int)
+        /// A notice's few words, centred. A change of model is one line on a ground of its own.
+        case notice(isChange: Bool)
     }
 
     struct ID: Sendable, Hashable {
@@ -114,7 +121,8 @@ nonisolated struct PreparedBlock: Sendable, Hashable {
         link: String? = nil,
         indent: Int = 0,
         hangs: Bool = false,
-        fileIconExtension: String? = nil
+        fileIconExtension: String? = nil,
+        icon: RowIcon? = nil
     ) {
         let added = (string as NSString).length
         guard added > 0 else { return }
@@ -128,7 +136,8 @@ nonisolated struct PreparedBlock: Sendable, Hashable {
                 link: link,
                 indent: indent,
                 hangs: hangs,
-                fileIconExtension: fileIconExtension
+                fileIconExtension: fileIconExtension,
+                icon: icon
             )
         )
     }
@@ -185,7 +194,8 @@ nonisolated struct PreparedBlock: Sendable, Hashable {
         case .toolSummary, .toolStep: Self.applySingleLine(to: result)
         case .toolCommand: Self.applyHangingIndents(to: result, style: style, spacing: 4)
         case .toolOutput: Self.applyHangingIndents(to: result, style: style, spacing: 6)
-        case .toolHeader, .toolFooter: Self.applySingleLine(to: result)
+        case .toolHeader, .toolFooter, .planHeader, .planStep(_, false): Self.applySingleLine(to: result)
+        case .notice(let isChange): Self.applyCentre(to: result, isSingleLine: isChange)
         case .git where graph != nil: Self.applyGraphIndent(to: result, graph: graph)
         case .git: Self.applyGitColumns(to: result, titles: runs.filter { $0.role == .toolTitle }, style: style)
         default: break
@@ -244,6 +254,14 @@ nonisolated struct PreparedBlock: Sendable, Hashable {
             value: paragraph,
             range: NSRange(location: 0, length: text.length)
         )
+    }
+
+    private static func applyCentre(to text: NSMutableAttributedString, isSingleLine: Bool) {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment     = .center
+        paragraph.lineSpacing   = 3
+        paragraph.lineBreakMode = isSingleLine ? .byTruncatingTail : .byWordWrapping
+        text.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: text.length))
     }
 
     static let codeTabColumns = 4

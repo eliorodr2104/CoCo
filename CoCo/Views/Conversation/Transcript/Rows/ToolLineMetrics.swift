@@ -16,6 +16,9 @@ nonisolated enum ToolLineMetrics {
     /// What the words leave free after them.
     static let trailingInset = 2 * columnGap + mark + timeWidth
 
+    /// What the words of a plan's step leave free after them, for its chevron.
+    static let planTrailing: CGFloat = 2 * columnGap + mark
+
     static let headerVertical: CGFloat = 6
     static let stepVertical  : CGFloat = 6
     /// Between the line and its first step, and below the last one.

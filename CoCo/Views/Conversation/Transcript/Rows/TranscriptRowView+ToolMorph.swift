@@ -53,6 +53,14 @@ extension TranscriptRowView {
     func lineImage() -> CGImage? {
         guard let row, let frame = linePicture, let header = Self.lineFrame(of: row) else { return nil }
 
+        return image(of: frame) {
+            drawLineMarks(row, header: header)
+            drawWords(of: 0)
+        }
+    }
+
+    /// What `body` draws in `frame`, both in the row's own coordinates.
+    func image(of frame: CGRect, drawing body: () -> Void) -> CGImage? {
         let scale = window?.backingScaleFactor ?? 2
         guard let context = CGContext(
             data            : nil,
@@ -70,10 +78,7 @@ extension TranscriptRowView {
         context.translateBy(x: -frame.minX, y: -frame.minY)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            drawLineMarks(row, header: header)
-            drawWords(of: 0)
-        }
+        effectiveAppearance.performAsCurrentDrawingAppearance(body)
         NSGraphicsContext.restoreGraphicsState()
         return context.makeImage()
     }

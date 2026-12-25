@@ -184,6 +184,13 @@ final class TranscriptRowView: NSView {
     /// The icon of the line the agent is at when it thinks, which breathes.
     var pulsingIcon    : PulsingIconView?
 
+    /// The nodes of a plan and the line through them, and one of its steps as it opens or closes.
+    var planRail       : PlanRailView?
+    var planFoldView   : PlanFoldView?
+    var hoveredPlanStep: Int? { didSet { if hoveredPlanStep != oldValue { needsDisplay = true } } }
+    /// The arrow between two models, while it comes in.
+    var changeArrow    : CAShapeLayer?
+
     /// True while the pointer is over the row.
     var isHoveringRow = false { didSet { if isHoveringRow != oldValue { showMessageBar() } } }
 

@@ -81,6 +81,8 @@ extension TranscriptController {
 
             put(text)
             (collectionView.item(at: IndexPath(item: place, section: 0)) as? TranscriptCell)?.rowView.showCopied(action)
+        case .togglePlanStep(let index):
+            if case .event(let event) = id { toggle(.planStep(event: event, index: index)) }
         case .askToFix(let index):
             sendFailure(ofStep: index, in: place)
         case .addPiece(let index):

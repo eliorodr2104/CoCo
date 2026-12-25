@@ -56,6 +56,9 @@ final class TranscriptCell: NSCollectionViewItem {
         rowView.changesLink?.removeFromSuperview()
         rowView.changesLink = nil
         rowView.endHandoff()
+        rowView.endPlanFold()
+        rowView.endModelChange()
+        rowView.planRail?.isHidden = true
         rowView.isHoveringRow = false
         rowView.pulsingIcon?.isHidden = true
         rowView.failureLight?.stop()

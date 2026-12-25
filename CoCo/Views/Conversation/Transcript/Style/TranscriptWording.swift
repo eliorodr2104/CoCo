@@ -54,11 +54,15 @@ nonisolated enum TranscriptWording {
         "\(steps.count { $0.state == .completed }) of \(steps.count) done"
     }
 
-    static func planStep(_ step: PlanStep) -> String {
-        switch step.state {
-        case .pending:    "\(step.text), not started"
-        case .inProgress: "\(step.text), in progress"
-        case .completed:  "\(step.text), done"
+    static func planStep(_ step: PlanStep, isOpen: Bool = false) -> String {
+        "\(step.text), \(planState(step.state).lowercased())" + (isOpen ? step.detail.map { ": \($0)" } ?? "" : "")
+    }
+
+    static func planState(_ state: PlanStep.State) -> String {
+        switch state {
+        case .pending:    "Not started"
+        case .inProgress: "In progress"
+        case .completed:  "Done"
         }
     }
 
@@ -208,10 +212,11 @@ nonisolated enum TranscriptWording {
             return context(change, at: item.date)
         case .providerChanged(let handoff):
             return self.handoff(handoff)
-        case .plan(let steps):
-            return "Plan, \(plan(steps)): \(steps.map(planStep).joined(separator: "; "))"
+        case .plan(let steps, let open, _):
+            let words = steps.enumerated().map { planStep($1, isOpen: open.contains($0)) }
+            return "Plan, \(plan(steps)): \(words.joined(separator: "; "))"
         case .notice(let text):
-            return text
+            return NoticeLine(text).spoken
         case .executionFailed(let reason, _):
             return reason.isEmpty ? failed(by: assistantName) : "\(failed(by: assistantName)) \(reason)"
         case .turnEnded(let status):
@@ -250,6 +255,8 @@ nonisolated enum TranscriptWording {
             "Ask to fix"
         case .addPiece(let index):
             text.blocks.indices.contains(index) && text.blocks[index].isCompleteCode ? "Add code to your message" : "Add to your message"
+        case .togglePlanStep(let index):
+            (text.blocks.contains { $0.kind == .planStep(index: index, isOpen: true) } ? "Hide" : "Show") + " details of step \(index + 1)"
         case .copyMessage:
             "Copy message"
         case .reply:

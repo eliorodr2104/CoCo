@@ -21,7 +21,7 @@ struct AgentNoticeTests {
     func hidesSecrets(words: String, secret: String) {
         let notice = AgentNotice.serverFailed("db", reason: words, hiding: ["open-sesame"])
         #expect(!notice.text.contains(secret))
-        #expect(notice.text.hasPrefix("MCP server “db” is not available: ") && notice.text.contains(SecretRedaction.mark))
+        #expect(notice.text.hasPrefix("MCP “db” unavailable · ") && notice.text.contains(SecretRedaction.mark))
         #expect(!AgentNotice.retrying(words + " open-sesame").text.contains(secret) || secret == "sesame")
     }
 

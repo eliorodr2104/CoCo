@@ -9,15 +9,31 @@ nonisolated struct PlanStep: Sendable, Hashable {
         case completed  = "[x]"
     }
 
-    /// The most steps and characters kept of a plan, which is saved with the chat.
-    static let limit = (steps: 60, characters: 300)
+    /// The most steps kept of a plan, which is saved with the chat, and the most characters of what each says.
+    static let limit = (steps: 60, characters: 300, detail: 600)
+    /// What a line of a step's detail starts with in the chat's file. A step never starts with it, and a CoCo that
+    /// knows no details leaves the line out.
+    private static let margin = "    "
 
-    let text : String
-    let state: State
+    let text  : String
+    let state : State
+    /// What the step is about, in the agent's own words, when it says more than the title.
+    let detail: String?
 
-    init(_ text: String, _ state: State = .pending) {
+    init(
+        _ text : String,
+        _ state: State = .pending,
+        detail : String? = nil
+    ) {
         self.text  = String(text.prefix(Self.limit.characters)).replacing(/\s+/, with: " ").trimmingCharacters(in: .whitespaces)
         self.state = state
+
+        let lines = detail.map { String($0.prefix(Self.limit.detail)).split(whereSeparator: \.isNewline) } ?? []
+        let words = lines
+            .map { $0.replacing(/\s+/, with: " ").trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n")
+        self.detail = words.isEmpty || words == self.text ? nil : words
     }
 
     /// An entry of ACP's `plan`, or a step of Codex's `turn/plan/updated`.
@@ -29,18 +45,29 @@ nonisolated struct PlanStep: Sendable, Hashable {
         case "completed":                 .completed
         default:                          .pending
         }
-        self.init(text, state)
+        let detail = ["detail", "details", "description", "explanation"].lazy.compactMap { json[$0]?.stringValue }.first
+        self.init(text, state, detail: detail)
         guard !self.text.isEmpty else { return nil }
     }
 
-    /// A plan as the chat keeps it: a line for each step, after a box that says its state.
+    /// A plan as the chat keeps it: a line for each step, after a box that says its state, and under it those of its
+    /// detail.
     static func written(_ steps: [PlanStep]) -> String {
-        steps.prefix(limit.steps).map { "\($0.state.rawValue) \($0.text)" }.joined(separator: "\n")
+        steps.prefix(limit.steps).flatMap { step in
+            ["\(step.state.rawValue) \(step.text)"] + (step.detail?.split(separator: "\n").map { margin + $0 } ?? [])
+        }.joined(separator: "\n")
     }
 
     static func read(_ plan: String) -> [PlanStep] {
-        plan.split(separator: "\n").compactMap { line in
-            State(rawValue: String(line.prefix(3))).map { PlanStep(String(line.dropFirst(4)), $0) }
+        var steps: [PlanStep] = []
+        for line in plan.split(separator: "\n") {
+            if let state = State(rawValue: String(line.prefix(3))) {
+                steps.append(PlanStep(String(line.dropFirst(4)), state))
+            } else if line.hasPrefix(margin), let step = steps.last {
+                let detail = [step.detail, String(line.dropFirst(margin.count))].compactMap(\.self).joined(separator: "\n")
+                steps[steps.count - 1] = PlanStep(step.text, step.state, detail: detail)
+            }
         }
+        return steps
     }
 }

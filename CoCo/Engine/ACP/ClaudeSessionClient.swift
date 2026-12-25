@@ -380,9 +380,9 @@ actor ClaudeSessionClient: ACPClientProtocol {
     private static func reason(ofRetry json: JSONValue) -> String {
         switch json["error"]?.stringValue {
         case "rate_limit":   "too many requests"
-        case "overloaded":   "the model is overloaded"
-        case "server_error": "the server failed"
-        default:             json["error_status"]?.intValue.map { "the request failed with status \($0)" } ?? "no answer from the server"
+        case "overloaded":   "overloaded"
+        case "server_error": "server error"
+        default:             json["error_status"]?.intValue.map { "HTTP \($0)" } ?? "no answer"
         }
     }
 

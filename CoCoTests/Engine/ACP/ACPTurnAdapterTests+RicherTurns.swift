@@ -61,7 +61,7 @@ extension ACPTurnAdapterTests {
         await adapter.finishIfNeeded()
 
         #expect(await events(.planUpdated, in: chat, of: source).map(\.summary) == ["[x] Fix"])
-        #expect(await events(.notice, in: chat, of: source).map(\.summary) == ["Trying again (3 of 3): busy", "Model changed from a to b"])
+        #expect(await events(.notice, in: chat, of: source).map(\.summary) == ["Retrying 3/3 · Busy", "Model changed from a to b"])
         #expect(await events(.toolCompleted, in: chat, of: source).map(\.detail) == [patch])
         #expect(await source.exportState().messages[chat]?.map(\.text) == ["Half and half"])
     }

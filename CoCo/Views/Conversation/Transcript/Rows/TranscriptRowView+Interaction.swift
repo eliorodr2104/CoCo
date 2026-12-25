@@ -56,6 +56,11 @@ extension TranscriptRowView {
             onAction?(link)
             return
         }
+        // On the release, as the words of a step can be selected with a drag.
+        if event.clickCount == 1, let step = planStep(at: convert(event.locationInWindow, from: nil)) {
+            onAction?(.togglePlanStep(index: step))
+            return
+        }
         onPointer?(.click(count: event.clickCount, modifiers: event.modifierFlags), event.locationInWindow)
     }
 
@@ -155,6 +160,9 @@ extension TranscriptRowView {
         }
         // The header of a box takes it along; the words under it are there to be selected.
         for box in headers { addCursorRect(box, cursor: .openHand) }
+        if let row, case .plan(let steps, _, _) = row.item.kind {
+            for title in steps.indices.compactMap({ planTitle($0, of: row) }) { addCursorRect(title, cursor: .pointingHand) }
+        }
         for quote in row?.geometry.quotes ?? [] { addCursorRect(quote.band, cursor: .pointingHand) }
     }
 
@@ -177,6 +185,7 @@ extension TranscriptRowView {
         isHoveringLine = row.flatMap(Self.lineFrame(of:))?.contains(point) ?? false
         hover(over: link(at: point))
         litCommit = commit(at: point)
+        hoveredPlanStep = planStep(at: point)
         isHoveringRow = true
     }
 
@@ -184,6 +193,7 @@ extension TranscriptRowView {
         isHoveringLine = false
         hover(over: nil)
         litCommit = nil
+        hoveredPlanStep = nil
         isHoveringRow = false
     }
 }

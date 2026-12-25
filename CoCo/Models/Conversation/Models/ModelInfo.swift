@@ -45,16 +45,34 @@ nonisolated struct ModelInfo: Sendable, Hashable, Codable, Identifiable {
     static func displayName(for id: String) -> String {
         if id.isEmpty { return "Provider default" }
 
-        let parts = id.split(separator: "-")
+        // A gateway puts the vendor before it, and a snapshot its day after.
+        let name   = id.split(separator: "/").last ?? Substring(id)
+        let isLong = name.hasSuffix("[1m]")
+        let words: [Substring] = (isLong ? name.dropLast(4) : name).split(separator: "-")
+        let parts  = words.filter { $0.count != 8 || !$0.allSatisfy(\.isNumber) }
+        let ending = isLong ? " 1M" : ""
         switch parts.first ?? "" {
             case "claude" where parts.count >= 3 && parts.dropFirst(2).allSatisfy({ $0.allSatisfy(\.isNumber) }):
-                return parts[1].capitalized + " " + parts.dropFirst(2).joined(separator: ".")
+                return parts[1].capitalized + " " + parts.dropFirst(2).joined(separator: ".") + ending
             case "gpt" where parts.count >= 2:
-                return "GPT-" + parts.dropFirst().map { $0.capitalized }.joined(separator: "-")
+                return "GPT-" + parts.dropFirst().map { $0.capitalized }.joined(separator: " ")
             case "gemini" where parts.count >= 2:
                 return "Gemini " + parts.dropFirst().map { $0.capitalized }.joined(separator: " ")
             default:
                 return id
         }
+    }
+
+    /// Who made the model `id` names, for its logo. Nil when the name does not say.
+    static func maker(of id: String) -> ModelProvider? {
+        let name = (id.split(separator: "/").last ?? "").lowercased()
+        let makers: [(ModelProvider, [String])] = [
+            (.claudeCode, ["claude", "opus", "sonnet", "haiku", "fable"]),
+            (.codex, ["gpt", "codex", "o1", "o3", "o4"]),
+            (.gemini, ["gemini"]),
+            (.mistral, ["mistral", "devstral", "codestral", "magistral"]),
+            (.kimi, ["kimi"]),
+        ]
+        return makers.first { $0.1.contains(where: name.hasPrefix) }?.0
     }
 }

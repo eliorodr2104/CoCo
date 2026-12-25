@@ -56,7 +56,7 @@ struct ConversationProjectionTests {
         await source.appendEvent(in: id, type: .planUpdated, summary: PlanStep.written(steps), timestamp: start + 2)
         await source.appendEvent(in: id, type: .notice, summary: "Trying again", timestamp: start + 3)
         let working = ConversationProjection.project(try await TranscriptWindow.opening(id, around: nil, from: source))
-        #expect(working.dropFirst().prefix(2).map(\.kind) == [.plan(steps), .notice("Trying again")])
+        #expect(working.dropFirst().prefix(2).map(\.kind) == [.plan(steps, isLive: true), .notice("Trying again")])
         #expect(working.count == 4 && working.last?.isRunningTools == true)
         guard case .toolRun(let running, _, _, _)? = working.last?.kind else { return #expect(Bool(false), "No tools") }
         #expect(running.map(\.output) == ["so far"])
@@ -67,7 +67,7 @@ struct ConversationProjectionTests {
         #expect(ended.map(\.output) == ["all of it"] && ended.map(\.duration) == [3])
 
         let text = RowPreparation.preparedText(for: done[1], assistantName: "", pipeline: MarkdownContent()).string
-        #expect(text == "Plan   1 of 3 done\n✓\tLook\n▸\tFix\n○\tTest")
+        #expect(text == "Plan   1 of 3 done\nLook\nFix\nTest")
         #expect(TranscriptWording.accessibilityLabel(for: done[1], assistantName: "", content: nil) == "Plan, 1 of 3 done: Look, done; Fix, in progress; Test, not started")
     }
 

@@ -37,6 +37,8 @@ nonisolated struct RowGeometry: Sendable, Hashable {
     static let bubblePadding = CGSize(width: 16, height: 11)
     static let documentPadding = CGSize(width: 0, height: 2)
     static let dividerRoom: CGFloat = 6
+    /// A long notice is a few short lines in the middle, rather than one from edge to edge and a bit.
+    static let noticeMaxWidth: CGFloat = 460
     static let handoffMarkSide: CGFloat = 14
     /// The room the logo of who goes on with the chat takes before its name.
     static let handoffLead: CGFloat = handoffMarkSide + 7
@@ -90,7 +92,9 @@ nonisolated struct RowGeometry: Sendable, Hashable {
             column = textWidthLimit(for: kind, rowWidth: rowWidth, style: style)
         }
         let insets = blockInsets(block, in: kind, style: style)
-        return max(40, column - insets.left - insets.right).rounded(.down)
+        let limit  = max(40, column - insets.left - insets.right).rounded(.down)
+        if case .notice = block { return min(limit, noticeMaxWidth) }
+        return limit
     }
 
     static func quoteWidthLimit(
@@ -392,7 +396,9 @@ nonisolated struct RowGeometry: Sendable, Hashable {
             var frame = local[index].offsetBy(dx: origin.x, dy: origin.y)
             if Self.spansColumn(kind) { frame.size.width = max(frame.width, self.text.width) }
             let inset = insets[index]
-            let width = Self.textWidthLimit(for: kind, in: item.kind, rowWidth: rowWidth, style: style)
+            var width = Self.textWidthLimit(for: kind, in: item.kind, rowWidth: rowWidth, style: style)
+            // Its lines are centred in the width of the longest.
+            if case .notice = kind { width = frame.width }
             frames.append(frame)
             texts.append(
                 CGRect(
@@ -416,7 +422,7 @@ nonisolated struct RowGeometry: Sendable, Hashable {
 
     private static func spansColumn(_ block: PreparedBlock.Kind) -> Bool {
         switch block {
-        case .code(_, _, true), .table, .rule, .toolHeader, .toolOutput, .git, .toolFooter, .toolActions: true
+        case .code(_, _, true), .table, .rule, .toolHeader, .toolOutput, .git, .toolFooter, .toolActions, .planStep: true
         default: false
         }
     }
@@ -454,6 +460,17 @@ nonisolated struct RowGeometry: Sendable, Hashable {
                 bottom: ToolLineMetrics.stepVertical,
                 right: ToolLineMetrics.trailingInset
             )
+        case .planHeader:
+            NSEdgeInsets(top: ToolLineMetrics.stepVertical, left: ToolLineMetrics.textInset, bottom: ToolLineMetrics.stepVertical, right: 0)
+        case .planStep:
+            NSEdgeInsets(
+                top   : ToolLineMetrics.stepVertical,
+                left  : ToolLineMetrics.textInset,
+                bottom: ToolLineMetrics.stepVertical,
+                right : ToolLineMetrics.planTrailing
+            )
+        case .planDetail:
+            NSEdgeInsets(top: 0, left: ToolLineMetrics.textInset, bottom: 10, right: ToolLineMetrics.planTrailing)
         case .toolCommand: boxed(top: 10, bottom: 10, right: ToolLineMetrics.controlsRoom)
         case .toolHeader:  boxed(top: 10, bottom: 10, right: ToolLineMetrics.controlsRoom)
         case .toolOutput:  boxed(top: 10, bottom: 12)
@@ -476,6 +493,7 @@ nonisolated struct RowGeometry: Sendable, Hashable {
         case (.code(_, _, false), .code(_, _, false)): return 0
         case (.toolSummary, _):                        return ToolLineMetrics.stepsInset
         case (.toolStep, .toolStep):                   return 0
+        case (.planHeader, _), (.planStep, _), (.planDetail, _): return 0
         case (.toolStep, _):                           return ToolLineMetrics.boxGap
         case (.toolCommand, let next) where next.isOutcome: return ToolLineMetrics.boxesGap
         case (.toolCommand, _):                        return ToolLineMetrics.stepGap

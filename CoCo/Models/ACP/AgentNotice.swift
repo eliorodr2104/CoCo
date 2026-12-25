@@ -23,12 +23,9 @@ nonisolated struct AgentNotice: Sendable, Hashable {
         reason        : String?,
         hiding secrets: [String]
     ) -> AgentNotice {
-        let reason = reason?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return AgentNotice(
-            key   : "mcp-\(name)",
-            text  : "MCP server “\(name)” is not available" + (reason.isEmpty ? "" : ": \(reason)"),
-            hiding: secrets
-        )
+        // Hidden before the words are made fewer, and again in the whole line.
+        let reason = reason.map { SecretRedaction.line($0, hiding: secrets) }
+        return AgentNotice(key: "mcp-\(name)", text: NoticeLine.serverFailed(name, reason: reason), hiding: secrets)
     }
 
     /// `attempt` is the one that begins, out of `limit`, when the agent counts them.
@@ -37,10 +34,10 @@ nonisolated struct AgentNotice: Sendable, Hashable {
         attempt : Int? = nil,
         of limit: Int? = nil
     ) -> AgentNotice {
-        let count = attempt.map { attempt in " (\(attempt)" + (limit.map { " of \($0)" } ?? "") + ")" } ?? ""
-        return AgentNotice(key: "retry", text: "Trying again\(count): \(reason)")
+        AgentNotice(key: "retry", text: NoticeLine.retrying(SecretRedaction.line(reason), attempt: attempt, of: limit))
     }
 
+    /// It keeps the models' own names, which `NoticeLine` shows by their titles and logos.
     static func modelChanged(
         from old: String,
         to new  : String
@@ -48,10 +45,14 @@ nonisolated struct AgentNotice: Sendable, Hashable {
         AgentNotice(key: "model", text: "Model changed from \(old) to \(new)")
     }
 
-    static func limitReached(resetsAt date: Date?) -> AgentNotice {
-        AgentNotice(
-            key : "limit",
-            text: "Plan limit reached" + (date.map { ", until \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "")
-        )
+    /// The day is said only when it is another one.
+    static func limitReached(
+        resetsAt date: Date?,
+        now          : Date = .now
+    ) -> AgentNotice {
+        let until = date.map { date in
+            date.formatted(date: Calendar.current.isDate(date, inSameDayAs: now) ? .omitted : .abbreviated, time: .shortened)
+        }
+        return AgentNotice(key: "limit", text: NoticeLine.limitReached(until: until))
     }
 }

@@ -66,7 +66,8 @@ extension TranscriptRowView {
                 element.setAccessibilityRole(.staticText)
                 element.setAccessibilityRoleDescription("table")
                 element.setAccessibilityValue(PreparedText.plain(block.string).replacingOccurrences(of: "\n", with: ", "))
-            case .text, .quote, .toolSummary, .toolStep, .toolCommand, .toolHeader, .toolOutput, .git, .toolFooter:
+            case .text, .quote, .toolSummary, .toolStep, .toolCommand, .toolHeader, .toolOutput, .git, .toolFooter,
+                 .planHeader, .planStep, .planDetail, .notice:
                 element.setAccessibilityRole(.staticText)
                 element.setAccessibilityValue(PreparedText.plain(block.string))
             case .attachments(let shelf):

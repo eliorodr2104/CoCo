@@ -486,11 +486,11 @@ struct ClaudeSessionClientTests {
             if told.last?.hasPrefix("cost") == true { break }
         }
         #expect(Set(told.prefix(2)) == [
-            "MCP server “broken” is not available",
-            "MCP server “invalid” is not available: bad header Authorization: Bearer [hidden]",
+            "MCP “broken” unavailable",
+            "MCP “invalid” unavailable · Bad header Authorization: Bearer [hidden]",
         ])
         #expect(told.dropFirst(2) == [
-            "Trying again (2 of 10): the model is overloaded", "Model changed from a to b", "limits [1.0]", "Plan limit reached", "cost 0.25 USD",
+            "Retrying 2/10 · Overloaded", "Model changed from a to b", "limits [1.0]", "Plan limit reached", "cost 0.25 USD",
         ])
         #expect(edits.map(\.added) == [1] && edits.map(\.removed) == [1])
         #expect(await client.lastTurnUsage(for: id)?.cost == AgentCost(amount: 0.25, currency: "USD"))

@@ -12,6 +12,8 @@ nonisolated enum RowAction: Sendable, Hashable {
     case askToFix(step: Int)
     /// Puts a box of the row, code or a tool's, in the message being written.
     case addPiece(block: Int)
+    /// Shows a step of a plan whole, or closes it.
+    case togglePlanStep(index: Int)
     /// What can be done with a whole message.
     case copyMessage
     case reply
@@ -21,8 +23,12 @@ nonisolated enum RowAction: Sendable, Hashable {
     static let message: [RowAction] = [.copyMessage, .reply, .replay, .fork]
 
     static func actions(in row: PreparedRow) -> [RowAction] {
-        row.item.quotes.indices.map { .openQuote(index: $0) } + actions(in: row.text) + failures(in: row)
+        row.item.quotes.indices.map { .openQuote(index: $0) } + actions(in: row.text) + failures(in: row) + planSteps(in: row)
             + (row.item.messageID == nil ? [] : message)
+    }
+
+    private static func planSteps(in row: PreparedRow) -> [RowAction] {
+        if case .plan(let steps, _, _) = row.item.kind { steps.indices.map { .togglePlanStep(index: $0) } } else { [] }
     }
 
     /// The buttons at the end of the boxes of the steps that failed.

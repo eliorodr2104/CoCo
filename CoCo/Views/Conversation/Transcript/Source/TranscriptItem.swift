@@ -11,6 +11,13 @@ nonisolated struct TranscriptItem: Sendable, Hashable, Identifiable {
         case notice(UUID)
         case thinking(execution: UUID, replies: Int)
         case day(Date)
+        /// No row of its own but a step of the plan `event`, which opens by itself.
+        case planStep(event: UUID, index: Int)
+
+        /// The row it is, or is in.
+        var row: ID {
+            if case .planStep(let event, _) = self { .event(event) } else { self }
+        }
     }
 
     enum TurnEnding: Sendable, Hashable {
@@ -34,7 +41,8 @@ nonisolated struct TranscriptItem: Sendable, Hashable, Identifiable {
         case daySeparator(label: String)
         case contextSeparator(ContextChange)
         case providerChanged(ProviderHandoff)
-        case plan([PlanStep])
+        /// `open` are the steps shown whole, and it is live while the agent works by it.
+        case plan([PlanStep], open: Set<Int> = [], isLive: Bool = false)
         case notice(String)
         case executionFailed(reason: String, suggestions: [TerminalCommandSuggestion] = [])
         /// The end of a turn whose last word was no message, which would say it itself (`turn`).
@@ -111,10 +119,10 @@ nonisolated struct TranscriptItem: Sendable, Hashable, Identifiable {
             TranscriptWording.context(change, at: date)
         case .providerChanged(let handoff):
             TranscriptWording.handoff(handoff)
-        case .plan(let steps):
+        case .plan(let steps, _, _):
             PlanStep.written(steps)
         case .notice(let text):
-            text
+            NoticeLine(text).spoken
         case .executionFailed(let reason, _):
             reason
         case .activityNotShown:

@@ -21,8 +21,9 @@ extension TranscriptRowView {
             drawOutcome(from: index, of: row)
         }
         NSGraphicsContext.saveGraphicsState()
-        if isMorphing, let sweep = blurMorph?.frame {
+        if let sweep = isMorphing ? blurMorph?.frame : planFoldView?.frame {
             // The sweep draws what was on screen when it began. The rest of the reply can scroll into view meanwhile.
+            // So does a plan's step that opens, down to the row's end.
             let uncovered = NSBezierPath(rect: bounds.union(sweep))
             uncovered.appendRect(sweep)
             uncovered.windingRule = .evenOdd
@@ -41,7 +42,7 @@ extension TranscriptRowView {
         }
     }
 
-    private func drawBlock(at index: Int, of row: PreparedRow) {
+    func drawBlock(at index: Int, of row: PreparedRow) {
         let block = row.text.blocks[index]
         let frame = row.geometry.blocks[index]
 
@@ -60,6 +61,10 @@ extension TranscriptRowView {
             drawRule(in: frame)
         case .toolStep(let step):
             drawToolStep(step, of: row, in: frame)
+        case .planHeader:
+            drawPlanIcon(in: frame)
+        case .planStep(let step, let isOpen):
+            drawPlanStep(step, isOpen: isOpen, block: index, in: frame)
         case .toolCommand:
             drawBox(ToolLineMetrics.box(in: frame), isHeld: isHeld(index, of: row))
         default:
@@ -136,6 +141,7 @@ extension TranscriptRowView {
             // A quiet caption with no surface of its own; focus still outlines it.
             let frame = geometry.text.insetBy(dx: -6, dy: -2)
             if case .providerChanged(let handoff) = row.item.kind { drawHandoff(handoff, of: row) }
+            drawModelChange()
             if row.item.kind == .thinking, let line = geometry.blocks.first {
                 drawLineMarks(row, header: line)
             } else if let header = Self.lineFrame(of: row) {

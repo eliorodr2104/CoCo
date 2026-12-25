@@ -37,6 +37,12 @@ nonisolated struct PreparedText: Sendable, Hashable {
         case filePlace
         case link
         case destination
+        /// A notice's words, the name of the model that comes, and what is in the theme's colour.
+        case notice
+        case noticeName
+        case noticeAccent
+        /// Holds the place of the arrow between two models, which is drawn (`drawModelChange`).
+        case noticeArrow
     }
 
     struct Traits: OptionSet, Sendable, Hashable {
@@ -56,6 +62,7 @@ nonisolated struct PreparedText: Sendable, Hashable {
         var indent: Int = 0
         var hangs: Bool = false
         var fileIconExtension: String? = nil
+        var icon: RowIcon? = nil
     }
 
     private(set) var blocks: [PreparedBlock] = []
@@ -229,6 +236,17 @@ nonisolated struct PreparedText: Sendable, Hashable {
                 .font: style.textFont(ofSize: style.bodyPointSize),
                 .foregroundColor: NSColor.secondaryLabelColor,
             ]
+        case .notice, .noticeName, .noticeAccent, .noticeArrow:
+            let color: NSColor = switch run.role {
+            case .noticeName:   .labelColor
+            case .noticeAccent: TranscriptColors.accent(style.theme)
+            case .noticeArrow:  .clear
+            default:            TranscriptColors.quoteText
+            }
+            attributes = [
+                .font: style.textFont(ofSize: style.captionPointSize, weight: run.role == .notice ? .light : .regular),
+                .foregroundColor: color,
+            ]
         }
         if !run.traits.isEmpty, let font = attributes[.font] as? NSFont {
             attributes[.font] = Self.font(font, with: run.traits)
@@ -247,6 +265,13 @@ nonisolated struct PreparedText: Sendable, Hashable {
             let attachment = NSTextAttachment()
             attachment.image = icon
             attachment.bounds = CGRect(origin: CGPoint(x: 0, y: yOffset), size: icon.size)
+            attributes[.attachment] = attachment
+        }
+        if let icon = run.icon, let font = attributes[.font] as? NSFont, let color = attributes[.foregroundColor] as? NSColor {
+            let image      = icon.image(side: font.pointSize, trailing: 5, color: color)
+            let attachment = NSTextAttachment()
+            attachment.image  = image
+            attachment.bounds = CGRect(origin: CGPoint(x: 0, y: (font.capHeight - image.size.height) / 2), size: image.size)
             attributes[.attachment] = attachment
         }
         if let spacing = Self.lineSpacing(of: run.role, style) {

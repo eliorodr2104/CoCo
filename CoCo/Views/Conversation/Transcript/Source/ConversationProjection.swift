@@ -55,6 +55,8 @@ nonisolated enum ConversationProjection {
         var currentToolID: TranscriptItem.ID?
         var currentToolDate: Date?
         var currentToolAuthor: UUID?
+        /// The last plan, and the turn it is of.
+        var lastPlan: (index: Int, execution: UUID?)?
 
         func flushToolRun(ending: TranscriptItem.TurnEnding?) {
             guard let id = currentToolID, let date = currentToolDate, !currentSteps.isEmpty else {
@@ -250,10 +252,12 @@ nonisolated enum ConversationProjection {
                     let steps = event.type == .planUpdated ? PlanStep.read(event.summary) : []
                     guard event.type == .notice || !steps.isEmpty else { continue }
                     ensureDaySeparator(for: event.timestamp)
+                    let open = Set(steps.indices.filter { expanded.contains(.planStep(event: event.id, index: $0)) })
+                    if event.type == .planUpdated { lastPlan = (items.count, activeExecutionID) }
                     items.append(
                         TranscriptItem(
                             id: .event(event.id),
-                            kind: event.type == .notice ? .notice(event.summary) : .plan(steps),
+                            kind: event.type == .notice ? .notice(event.summary) : .plan(steps, open: open),
                             date: event.timestamp,
                             authorID: event.authorID,
                             continuesGroup: false
@@ -328,6 +332,11 @@ nonisolated enum ConversationProjection {
         }
 
         flushToolRun(ending: activeExecutionID == nil ? .completed : nil)
+
+        if let lastPlan, activeExecutionID != nil, lastPlan.execution == activeExecutionID,
+           case .plan(let steps, let open, _) = items[lastPlan.index].kind {
+            items[lastPlan.index] = items[lastPlan.index].with(kind: .plan(steps, open: open, isLive: true))
+        }
 
         // Only the last run of a turn still going can be running: the turn has moved on from the others, and
         // from that one too once it answers with every call back.

@@ -14,6 +14,7 @@ extension TranscriptRowView {
         // The same row again, as a streamed reply grows, keeps the laid out stacks of its unchanged blocks.
         let previous    = self.row?.item.id == row.item.id && self.style == style ? self.row : nil
         let oldWords    = changesLine(to: row) ? lineImage() : nil
+        let folding     = foldingPlan(to: row)
         let previousRow = self.row?.item.id == row.item.id ? self.row : nil
         let oldStacks   = stacks
         if previousRow == nil { isHoveringLine = false }
@@ -21,6 +22,9 @@ extension TranscriptRowView {
         if previousRow == nil { endBlurMorph() }
         if previousRow == nil { endLineMorph() }
         if previousRow == nil { endHandoff() }
+        if previousRow == nil || previousRow?.item.kind != row.item.kind || previousRow?.geometry != row.geometry { endPlanFold() }
+        if previousRow == nil || previousRow?.text != row.text { endModelChange() }
+        if previousRow == nil { hoveredPlanStep = nil }
         let oldLine     = self.row.flatMap(Self.lineFrame(of:))
         let oldQuotes   = self.row?.geometry.quotes ?? []
         if previousRow == nil { flashAmount = 0 }
@@ -50,12 +54,14 @@ extension TranscriptRowView {
         showCopyIcons(row, keepsCopied: previous != nil)
         showFailureActions(row, keepsCopied: previous != nil)
         showPulse(row)
+        showPlanRail(row, isSame: previous != nil)
         placeMessageBar()
         showAttachments(row)
         showChevron(row, wasExpanded: Self.isExpanded(previousRow))
         configureAccessibility(row)
         // Only when the summary or a quote moved or came and went: every other update keeps the same cursor.
         if Self.lineFrame(of: row) != oldLine || row.geometry.quotes != oldQuotes || hadLinks
+            || planRail?.isHidden == false && previousRow?.geometry != row.geometry
             || row.text.blocks.contains(where: { $0.isCopyable || $0.runs.contains { $0.link != nil } }) {
             window?.invalidateCursorRects(for: self)
         }
@@ -73,6 +79,7 @@ extension TranscriptRowView {
         }
         if let previousRow, case .assistantReply = row.item.kind { fadeInArrival(after: previousRow) }
         if oldWords != nil { morphLine(from: oldWords) }
+        if let folding { playPlanFold(from: folding) }
     }
 
     /// Whether `row` has a failure that `previous` had not, or shows it whole for the first time.

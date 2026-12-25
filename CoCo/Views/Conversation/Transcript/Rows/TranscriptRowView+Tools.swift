@@ -174,7 +174,7 @@ extension TranscriptRowView {
     }
 
     /// The first line of a step: a thought takes several, and its icon stays by the first.
-    private func stepLine(in frame: CGRect) -> CGRect {
+    func stepLine(in frame: CGRect) -> CGRect {
         let font = style.textFont(ofSize: style.toolPointSize)
         let line = (font.ascender - font.descender + font.leading).rounded(.up) + 2 * ToolLineMetrics.stepVertical
         return CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: min(frame.height, line))
@@ -197,10 +197,10 @@ extension TranscriptRowView {
 
     /// Fainter than words, and stronger than the secondary label, which thins out on a symbol's strokes.
     /// Made on each use: a colour given an alpha keeps the appearance it was made in.
-    private static var iconColor: NSColor { .labelColor.withAlphaComponent(0.65) }
+    static var iconColor: NSColor { .labelColor.withAlphaComponent(0.65) }
 
     /// A symbol at its own proportions in the middle of `slot`.
-    private func draw(
+    func draw(
         symbol name: String,
         size       : CGFloat,
         weight     : NSFont.Weight,

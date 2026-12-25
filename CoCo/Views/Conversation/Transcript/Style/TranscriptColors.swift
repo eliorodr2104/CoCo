@@ -54,8 +54,16 @@ nonisolated enum TranscriptColors {
         let first = Color(nsColor: lane(start, theme: theme))
         guard start != end else { return [first] }
 
-        let last = Color(nsColor: lane(end, theme: theme))
-        return (0 ... 6).map { first.mix(with: last, by: Double($0) / 6, in: .perceptual) }
+        return blend(first, Color(nsColor: lane(end, theme: theme)), steps: 6)
+    }
+
+    static func blend(_ first: Color, _ last: Color, steps: Int) -> [Color] {
+        (0 ... steps).map { first.mix(with: last, by: Double($0) / Double(steps), in: .perceptual) }
+    }
+
+    /// What a plan has behind it: an emerald with a little of the theme in it.
+    static func done(_ theme: CoCoTheme) -> Color {
+        Color(red: 0.16, green: 0.86, blue: 0.58).mix(with: Color(nsColor: accent(theme)), by: 0.12, in: .perceptual)
     }
 
     /// Made on each use: a colour given an alpha keeps the appearance it was made in.

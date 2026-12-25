@@ -203,7 +203,7 @@ extension TranscriptController {
 
     /// Scrolls an opened row that now runs under the composer up into view, never past its own top.
     func reveal(_ id: TranscriptItem.ID) {
-        guard let index = rows.firstIndex(where: { $0.item.id == id }), layout.frames.indices.contains(index)
+        guard let index = rows.firstIndex(where: { $0.item.id == id.row }), layout.frames.indices.contains(index)
         else { return }
         let frame  = layout.frames[index]
         let clip   = scrollView.contentView
@@ -280,7 +280,10 @@ extension TranscriptController {
             else { continue }
             cell.playEntrance(reducesMotion: reduces)
             // Only for a reader who is there to see it.
-            if wasAtBottom { cell.rowView.playHandoff() }
+            if wasAtBottom {
+                cell.rowView.playHandoff()
+                cell.rowView.playModelChange()
+            }
         }
         return [:]
     }
