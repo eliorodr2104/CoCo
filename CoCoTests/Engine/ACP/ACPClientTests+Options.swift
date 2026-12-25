@@ -1,0 +1,100 @@
+import Foundation
+import Testing
+@testable import CoCo
+
+/// What the person chose reaches the session under the agent's own names, and what is said first leaves first.
+extension ACPClientTests {
+
+    /// Connects to an agent whose `session/new` answers with `session`, and opens one. Every other request gets `{}`,
+    /// but a prompt, which stays without an answer.
+    private func open(
+        _ session   : [String: JSONValue],
+        startingMode: String? = nil,
+        diagnostics : ProviderDiagnosticsStore? = nil
+    ) async throws -> (client: ACPClient, transport: ScriptedACPTransport) {
+        let transport = ScriptedACPTransport { message, transport in
+            guard let id = message["id"], let method = message["method"]?.stringValue, method != "session/prompt" else { return }
+            let result: JSONValue = switch method {
+            case "initialize":  .object(["protocolVersion": .number(1)])
+            case "session/new": .object(session.merging(["sessionId": .string("s")]) { $1 })
+            default:            .object([:])
+            }
+            try? await transport.emitJSON(.object(["jsonrpc": .string("2.0"), "id": id, "result": result]))
+        }
+        let client = ACPClient(provider: .claudeCode, transport: transport, diagnostics: diagnostics, startingMode: startingMode)
+        try await client.connect()
+        _ = try await client.newSession(cwd: "/tmp", mcpServers: [])
+        return (client, transport)
+    }
+
+    /// What was asked for after the session was there, each as its method and the choice in it.
+    private func asked(of transport: ScriptedACPTransport) async -> [[String?]] {
+        await transport.sentMessages().dropFirst(2).map { message in
+            let params = message["params"]
+            return [message["method"]?.stringValue, params?["configId"]?.stringValue, (params?["value"] ?? params?["modelId"] ?? params?["modeId"])?.stringValue]
+        }
+    }
+
+    private func choice(_ id: String, _ category: String, now: String, of values: [String]) -> JSONValue {
+        .object([
+            "id": .string(id), "category": .string(category), "type": .string("select"), "currentValue": .string(now),
+            "options": .array(values.map { .object(["value": .string($0), "name": .string($0)]) }),
+        ])
+    }
+
+    @Test("The model and the effort are set by the names the agent gives them, and only when they change")
+    func setsOptionsByTheAgentsNames() async throws {
+        let (client, transport) = try await open(["configOptions": .array([
+            choice("the-model", "model", now: "big", of: ["big", "small"]),
+            choice("the-effort", "thought_level", now: "medium", of: ["low", "medium"]),
+        ])])
+        try await client.configureSession(sessionID: "s", selection: ModelSelection(provider: .claudeCode, model: "big", effort: .medium))
+        #expect(await asked(of: transport).isEmpty)
+
+        try await client.configureSession(sessionID: "s", selection: ModelSelection(provider: .claudeCode, model: "small", effort: .low))
+        #expect(await asked(of: transport) == [
+            ["session/set_config_option", "the-model", "small"],
+            ["session/set_config_option", "the-effort", "low"],
+        ])
+    }
+
+    @Test("An older agent takes the model alone, and one that offers no choice is asked for nothing")
+    func setsWhatThereIsToSet() async throws {
+        let small = ModelSelection(provider: .claudeCode, model: "small", effort: .low)
+        let older = try await open(["models": .object([
+            "currentModelId" : .string("big"),
+            "availableModels": .array(["big", "small"].map { .object(["modelId": .string($0), "name": .string($0)]) }),
+        ])])
+        try await older.client.configureSession(sessionID: "s", selection: small)
+        #expect(await asked(of: older.transport) == [["session/set_model", nil, "small"]])
+
+        let silent = try await open([:])
+        try await silent.client.configureSession(sessionID: "s", selection: small)
+        #expect(await asked(of: silent.transport).isEmpty)
+    }
+
+    @Test("A session is put in the mode it has to begin in, when the agent has it", arguments: ["auto", "default"])
+    func beginsInItsMode(now: String) async throws {
+        let modes: JSONValue = .object([
+            "currentModeId" : .string(now),
+            "availableModes": .array(["auto", "default"].map { .object(["id": .string($0)]) }),
+        ])
+        let (_, transport) = try await open(["modes": modes], startingMode: "default")
+        #expect(await asked(of: transport) == (now == "auto" ? [["session/set_mode", nil, "default"]] : []))
+        #expect(await asked(of: try await open(["modes": modes], startingMode: "other").transport).isEmpty)
+    }
+
+    @Test("A stop never overtakes the prompt it stops")
+    func stopsAfterItsPrompt() async throws {
+        let (client, transport) = try await open([:], diagnostics: ProviderDiagnosticsStore())
+        for _ in 0..<20 {
+            // At once, so that the prompt is with the client before the stop is.
+            let turn = Task.immediate { try await client.prompt(sessionID: "s", blocks: [.text("go")]) }
+            try await client.cancel(sessionID: "s")
+            turn.cancel()
+        }
+        while await transport.sentMessages().count < 42 { await Task.yield() }
+        #expect(await asked(of: transport).compactMap(\.first) == (0..<40).map { $0.isMultiple(of: 2) ? "session/prompt" : "session/cancel" })
+        await client.disconnect()
+    }
+}

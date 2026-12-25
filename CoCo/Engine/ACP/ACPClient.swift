@@ -13,6 +13,8 @@ actor ACPClient: ACPClientProtocol {
     private let clientName       : String
     private let clientVersion    : String
     private let requestTimeout   : Duration
+    /// The mode a session begins in where the agent has it, as some begin in one that asks for no approval.
+    private let startingMode     : String?
     private let updatesYield     : AsyncStream<ACPSessionUpdate>.Continuation
     private let encoder          = JSONEncoder()
     private let decoder          = JSONDecoder()
@@ -20,11 +22,11 @@ actor ACPClient: ACPClientProtocol {
     private var state                     : ACPConnectionState = .disconnected
     private var nextRequestID             : Int = 1
     private var transportGeneration       : Int = 0
-    private var pendingRequests           : [Int: CheckedContinuation<JSONValue, any Error>] = [:]
+    private var pendingRequests           : [Int: AsyncStream<Result<JSONValue, ACPError>>.Continuation] = [:]
     private var readerTask                : Task<Void, Never>?
-    private var advertisesSessionOptions  : Bool = false
-    private var selectedOptionsBySession  : [String: ModelSelection] = [:]
     private var advertisedOptionsBySession: [String: ACPSessionOptions] = [:]
+    /// What each agent calls the two options CoCo sets.
+    private var optionIDsBySession        : [String: (model: String?, effort: String?)] = [:]
     private var knownRemoteSessionIDs     : Set<String> = []
     private var usageBySession            : [String: TurnUsage] = [:]
     /// The tool calls under way, by session and ID: a permission request may name one and say nothing else.
@@ -37,7 +39,8 @@ actor ACPClient: ACPClientProtocol {
         diagnostics      : ProviderDiagnosticsStore? = nil,
         clientName       : String = "CoCo",
         clientVersion    : String = "0.1.0",
-        requestTimeout   : Duration = .seconds(20)
+        requestTimeout   : Duration = .seconds(20),
+        startingMode     : String? = nil
     ) {
         self.provider          = provider
         self.transport         = transport
@@ -46,6 +49,7 @@ actor ACPClient: ACPClientProtocol {
         self.clientName        = clientName
         self.clientVersion     = clientVersion
         self.requestTimeout    = requestTimeout
+        self.startingMode      = startingMode
 
         var capturedContinuation: AsyncStream<ACPSessionUpdate>.Continuation?
         self.updates = AsyncStream<ACPSessionUpdate> { continuation in
@@ -108,7 +112,6 @@ actor ACPClient: ACPClientProtocol {
             }
             let capabilities = ACPAgentCapabilities(json: result["agentCapabilities"])
             let agentName    = result["agentInfo"]?["name"]?.stringValue
-            advertisesSessionOptions = Self.detectsSessionOptionsCapability(in: result["agentCapabilities"])
             await recordDiagnostic(
                 phase   : .initialize,
                 direction: .incoming,
@@ -160,8 +163,7 @@ actor ACPClient: ACPClientProtocol {
         readerTask?.cancel()
         readerTask = nil
         failAllPending(with: .cancelled)
-        advertisesSessionOptions = false
-        selectedOptionsBySession.removeAll()
+        optionIDsBySession.removeAll()
         advertisedOptionsBySession.removeAll()
         knownRemoteSessionIDs.removeAll()
         usageBySession.removeAll()
@@ -201,12 +203,8 @@ actor ACPClient: ACPClientProtocol {
             )
             throw .invalidResponse("Missing sessionId in session/new result")
         }
-        if let parsedOptions = Self.parseSessionOptions(
-            from                    : result,
-            advertisesDynamicOptions: advertisesSessionOptions
-        ) {
-            advertisedOptionsBySession[sessionID] = parsedOptions
-        }
+        noteOptions(in: result, of: sessionID)
+        try await begin(in: result["modes"], of: sessionID)
         knownRemoteSessionIDs.insert(sessionID)
         await recordDiagnostic(
             phase    : .session,
@@ -226,30 +224,23 @@ actor ACPClient: ACPClientProtocol {
         usageBySession[sessionID]
     }
 
-    func sessionOptions(sessionID: String) async -> ACPSessionOptions {
-        if let cached = advertisedOptionsBySession[sessionID] {
-            return cached
+    private func begin(in modes: JSONValue?, of sessionID: String) async throws(ACPError) {
+        guard let startingMode, modes?["currentModeId"]?.stringValue != startingMode,
+              modes?["availableModes"]?.arrayValue?.contains(where: { $0["id"]?.stringValue == startingMode }) == true else {
+            return
         }
-        guard state.isReady, advertisesSessionOptions else {
-            return .providerDefault
-        }
-        do {
-            let result = try await sendRequest(
-                method : "session/options",
-                params : .object(["sessionId": .string(sessionID)]),
-                timeout: requestTimeout
-            )
-            let parsed = Self.parseSessionOptions(
-                from                    : result,
-                advertisesDynamicOptions: true
-            ) ?? ACPSessionOptions(advertisesDynamicOptions: true)
-            advertisedOptionsBySession[sessionID] = parsed
-            return parsed
-        } catch {
-            return .providerDefault
-        }
+        _ = try await sendRequest(
+            method : "session/set_mode",
+            params : .object(["sessionId": .string(sessionID), "modeId": .string(startingMode)]),
+            timeout: requestTimeout
+        )
     }
 
+    func sessionOptions(sessionID: String) async -> ACPSessionOptions {
+        advertisedOptionsBySession[sessionID] ?? .providerDefault
+    }
+
+    /// Sets what differs from what the session has. An agent that offers no choice keeps its own.
     func configureSession(
         sessionID: String,
         selection: ModelSelection
@@ -258,43 +249,69 @@ actor ACPClient: ACPClientProtocol {
             throw .processNotRunning
         }
 
-        let trimmedModel = selection.model.trimmingCharacters(in: .whitespacesAndNewlines)
-        var normalized = selection
-        normalized.model = trimmedModel
-
-        guard advertisesSessionOptions else {
-            selectedOptionsBySession[sessionID] = normalized
-            return
-        }
-
-        var params: [String: JSONValue] = [
-            "sessionId": .string(sessionID),
-        ]
-        if !trimmedModel.isEmpty {
-            params["modelId"] = .string(trimmedModel)
-        }
-
-        let current = advertisedOptionsBySession[sessionID]
-        if let advertisedModel = current?.availableModels.first(where: { $0.id == trimmedModel }) {
-            if advertisedModel.efforts.contains(selection.effort) {
-                params["reasoningEffort"] = .string(selection.effort.rawValue)
+        let model   = selection.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        let current = advertisedOptionsBySession[sessionID] ?? .providerDefault
+        if !model.isEmpty, model != current.modelID {
+            if let option = optionIDsBySession[sessionID]?.model {
+                try await setOption(option, to: model, in: sessionID)
+            } else if !current.availableModels.isEmpty {
+                // The older way, the only one Gemini CLI has.
+                _ = try await sendRequest(
+                    method : "session/set_model",
+                    params : .object(["sessionId": .string(sessionID), "modelId": .string(model)]),
+                    timeout: requestTimeout
+                )
+                noteOptions(in: .object(["modelId": .string(model)]), of: sessionID)
             }
-        } else if current?.availableModels.isEmpty ?? true {
-            params["reasoningEffort"] = .string(selection.effort.rawValue)
         }
+        // After the model, as each has levels of its own.
+        let updated = advertisedOptionsBySession[sessionID] ?? .providerDefault
+        if let option = optionIDsBySession[sessionID]?.effort,
+           selection.effort != updated.reasoningEffort,
+           updated.availableModels.contains(where: { $0.efforts.contains(selection.effort) }) {
+            try await setOption(option, to: selection.effort.rawValue, in: sessionID)
+        }
+    }
 
+    private func setOption(
+        _ option    : String,
+        to value    : String,
+        in sessionID: String
+    ) async throws(ACPError) {
         let result = try await sendRequest(
-            method : "session/options",
-            params : .object(params),
+            method : "session/set_config_option",
+            params : .object([
+                "sessionId": .string(sessionID),
+                "configId" : .string(option),
+                "value"    : .string(value),
+            ]),
             timeout: requestTimeout
         )
-        selectedOptionsBySession[sessionID] = normalized
-        if let updated = Self.parseSessionOptions(
-            from                    : result,
+        noteOptions(in: result, of: sessionID)
+    }
+
+    /// Keeps the options `message` tells of. `configOptions` comes first: what the older `models` says beside it goes
+    /// by other names.
+    private func noteOptions(in message: JSONValue, of sessionID: String) {
+        var message = message
+        if let options = message["configOptions"]?.arrayValue {
+            var ids: (model: String?, effort: String?) = (nil, nil)
+            for option in options {
+                switch option["category"]?.stringValue ?? option["id"]?.stringValue {
+                case "model":         ids.model  = ids.model ?? option["id"]?.stringValue
+                case "thought_level": ids.effort = ids.effort ?? option["id"]?.stringValue
+                default:              break
+                }
+            }
+            optionIDsBySession[sessionID] = ids
+            message = .object(["configOptions": .array(options)])
+        }
+        if let parsed = Self.parseSessionOptions(
+            from                    : message,
             advertisesDynamicOptions: true,
-            fallback                : current
+            fallback                : advertisedOptionsBySession[sessionID]
         ) {
-            advertisedOptionsBySession[sessionID] = updated
+            advertisedOptionsBySession[sessionID] = parsed
         }
     }
 
@@ -410,6 +427,11 @@ actor ACPClient: ACPClientProtocol {
         }
         defer { timeoutTask?.cancel() }
 
+        let (answers, answer) = AsyncStream<Result<JSONValue, ACPError>>.makeStream()
+        pendingRequests[requestID] = answer
+        defer { pendingRequests[requestID] = nil }
+        // Before anything else is waited for: what is said first leaves first, so a cancel never overtakes its prompt.
+        try await transport.sendLine(data)
         await recordDiagnostic(
             phase        : method == "initialize" ? .initialize : .request,
             direction    : .outgoing,
@@ -417,40 +439,18 @@ actor ACPClient: ACPClientProtocol {
             correlationID: String(requestID),
             outcome      : "sent"
         )
-
-        do {
-            return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<JSONValue, any Error>) in
-                pendingRequests[requestID] = continuation
-                Task { [weak self] in
-                    guard let self else {
-                        continuation.resume(throwing: ACPError.cancelled)
-                        return
-                    }
-                    do {
-                        try await self.transport.sendLine(data)
-                    } catch let error as ACPError {
-                        await self.failPending(requestID: requestID, with: error)
-                    } catch {
-                        await self.failPending(
-                            requestID: requestID,
-                            with     : .transportFailed(error.localizedDescription)
-                        )
-                    }
-                }
-            }
-        } catch let error as ACPError {
-            throw error
-        } catch {
-            throw .transportFailed(error.localizedDescription)
+        // In a task of its own, as the one that asks may be cancelled while the agent still works on it.
+        guard let result = await Task(operation: { await answers.first { _ in true } }).value else {
+            throw .processNotRunning
         }
+        return try result.get()
     }
 
     private func failPending(
         requestID: Int,
         with error: ACPError
     ) {
-        guard let continuation = pendingRequests.removeValue(forKey: requestID) else { return }
-        continuation.resume(throwing: error)
+        pendingRequests[requestID]?.yield(.failure(error))
     }
 
     private func sendNotification(
@@ -504,13 +504,13 @@ actor ACPClient: ACPClientProtocol {
 
         // Response to an outgoing request
         if message["method"] == nil, let id = message["id"]?.intValue {
-            guard let continuation = pendingRequests.removeValue(forKey: id) else { return }
+            guard let answer = pendingRequests[id] else { return }
             if let error = message["error"] {
                 let code    = error["code"]?.intValue ?? -1
                 let detail  = error["message"]?.stringValue ?? "Unknown RPC error"
-                continuation.resume(throwing: ACPError.rpcError(code: code, message: detail))
+                answer.yield(.failure(.rpcError(code: code, message: detail)))
             } else {
-                continuation.resume(returning: message["result"] ?? .null)
+                answer.yield(.success(message["result"] ?? .null))
             }
             return
         }
@@ -605,16 +605,8 @@ actor ACPClient: ACPClientProtocol {
                 updatesYield.yield(.contextUpdated(sessionID: sessionID, tokens: tokens, window: usage.contextWindow))
             }
 
-        case "session_options_update", "config_option_update", "current_model_update":
-            let existing = advertisedOptionsBySession[sessionID]
-            let advertises = advertisesSessionOptions || (existing?.advertisesDynamicOptions ?? false)
-            if let updated = Self.parseSessionOptions(
-                from                    : update,
-                advertisesDynamicOptions: advertises,
-                fallback                : existing
-            ) {
-                advertisedOptionsBySession[sessionID] = updated
-            }
+        case "config_option_update", "current_model_update":
+            noteOptions(in: update, of: sessionID)
 
         default:
             break
@@ -678,8 +670,7 @@ actor ACPClient: ACPClientProtocol {
     private func handleTransportClosed(generation: Int) {
         guard generation == transportGeneration else { return }
         failAllPending(with: .processNotRunning)
-        advertisesSessionOptions = false
-        selectedOptionsBySession.removeAll()
+        optionIDsBySession.removeAll()
         advertisedOptionsBySession.removeAll()
         knownRemoteSessionIDs.removeAll()
         usageBySession.removeAll()
@@ -729,11 +720,7 @@ actor ACPClient: ACPClientProtocol {
     }
 
     private func failAllPending(with error: ACPError) {
-        let pending = pendingRequests
-        pendingRequests.removeAll()
-        for (_, continuation) in pending {
-            continuation.resume(throwing: error)
-        }
+        for answer in pendingRequests.values { answer.yield(.failure(error)) }
     }
 
     private static func extractText(from update: JSONValue) -> String? {
@@ -747,22 +734,6 @@ actor ACPClient: ACPClientProtocol {
     }
 
     // MARK: - Session Options Parsing
-
-    private static func detectsSessionOptionsCapability(in json: JSONValue?) -> Bool {
-        guard let json else { return false }
-        if isCapabilityEnabled(json["sessionOptions"]) { return true }
-        if isCapabilityEnabled(json["session"]?["options"]) { return true }
-        if isCapabilityEnabled(json["sessionCapabilities"]?["options"]) { return true }
-        return false
-    }
-
-    private static func isCapabilityEnabled(_ value: JSONValue?) -> Bool {
-        switch value {
-        case .bool(let enabled): enabled
-        case .object:            true
-        default:                 false
-        }
-    }
 
     private static func parseSessionOptions(
         from json               : JSONValue,

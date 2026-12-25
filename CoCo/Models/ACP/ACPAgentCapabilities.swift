@@ -13,6 +13,8 @@ nonisolated struct ACPAgentCapabilities: Sendable, Hashable, Codable {
     var pdfInput       : Bool
     var supportsMCPHTTP: Bool
     var supportsMCPSSE : Bool
+    /// Takes more words while it answers. Without it a steered message waits for the end of the turn.
+    var steering       : Bool
 
     private enum CodingKeys: String, CodingKey {
         case loadSession
@@ -23,6 +25,7 @@ nonisolated struct ACPAgentCapabilities: Sendable, Hashable, Codable {
         case pdfInput
         case supportsMCPHTTP
         case supportsMCPSSE
+        case steering
     }
 
     init(
@@ -33,7 +36,8 @@ nonisolated struct ACPAgentCapabilities: Sendable, Hashable, Codable {
         embeddedText   : Bool = false,
         pdfInput       : Bool = false,
         supportsMCPHTTP: Bool = false,
-        supportsMCPSSE : Bool = false
+        supportsMCPSSE : Bool = false,
+        steering       : Bool = false
     ) {
         self.loadSession     = loadSession
         self.resumeSession   = resumeSession
@@ -43,6 +47,7 @@ nonisolated struct ACPAgentCapabilities: Sendable, Hashable, Codable {
         self.pdfInput        = pdfInput
         self.supportsMCPHTTP = supportsMCPHTTP
         self.supportsMCPSSE  = supportsMCPSSE
+        self.steering        = steering
     }
 
     init(from decoder: any Decoder) throws {
@@ -55,6 +60,7 @@ nonisolated struct ACPAgentCapabilities: Sendable, Hashable, Codable {
         self.pdfInput        = try container.decodeIfPresent(Bool.self, forKey: .pdfInput) ?? false
         self.supportsMCPHTTP = try container.decodeIfPresent(Bool.self, forKey: .supportsMCPHTTP) ?? false
         self.supportsMCPSSE  = try container.decodeIfPresent(Bool.self, forKey: .supportsMCPSSE) ?? false
+        self.steering        = try container.decodeIfPresent(Bool.self, forKey: .steering) ?? false
     }
 
     init(json: JSONValue?) {
@@ -70,6 +76,7 @@ nonisolated struct ACPAgentCapabilities: Sendable, Hashable, Codable {
         self.pdfInput        = false
         self.supportsMCPHTTP = json?["mcpCapabilities"]?["http"]?.boolValue ?? false
         self.supportsMCPSSE  = json?["mcpCapabilities"]?["sse"]?.boolValue ?? false
+        self.steering        = false
     }
 
     private static func capabilityFlag(_ value: JSONValue?) -> Bool {

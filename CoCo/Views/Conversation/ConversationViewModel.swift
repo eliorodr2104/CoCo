@@ -713,14 +713,41 @@ final class ConversationViewModel {
         return ConversationFork.text(text, after: messages.dropLast()) ?? text
     }
 
-    /// Steers the current draft into the active turn's subcard so it dispatches ahead of queued
-    /// messages once the current response ends (or immediately via `sendNow(_:)`).
+    /// Steers the current draft into the active turn. Until the agent takes it, it waits in the subcard, ahead of
+    /// the queue: for the end of the response, or for `sendNow(_:)`.
     func steer() {
         guard composer.isAnswering else {
             sendOrQueue()
             return
         }
-        _ = composer.steerCurrentDraft()
+        if let message = composer.steerCurrentDraft() {
+            offer(message, in: conversationID)
+        }
+    }
+
+    /// Hands a steered message to the turn under way in `id`. That turn does not end before it answered what it
+    /// took, so nobody sends the message a second time meanwhile.
+    private func offer(_ message: QueuedDraft, in id: UUID) {
+        guard let run = runs[id], let client = run.client, let turn = run.turn, let sessionID = turn.sessionID,
+              message.modelSelection.map({ $0.provider == turn.provider && $0.model == turn.model }) ?? true else { return }
+
+        let text = QuoteDelivery.text(of: message.text, quoting: message.quotes)
+        Task { [weak self] in
+            guard await client.steer(sessionID: sessionID, blocks: [.text(text)]),
+                  let self, takePendingItem(message.id, isSteered: true, in: id) != nil else { return }
+
+            await source.appendMessage(
+                in       : id,
+                authorID : nil,
+                text     : message.text,
+                delivery : .completed,
+                quotes   : message.quotes,
+                isSteered: true
+            )
+            if conversationID == id {
+                transcript.refresh()
+            }
+        }
     }
 
     /// Interrupts the current response and immediately dispatches a waiting message, steered or queued.
@@ -1275,20 +1302,28 @@ final class ConversationViewModel {
                         && existing.profilePath == resolvedProfilePath
                         && existing.connectionGeneration == generation ? existing : nil
                 }
+                var origin = self.origin(
+                    of         : activeConversationID,
+                    with       : provider,
+                    wasLast    : previous == provider,
+                    cwd        : resolvedCWD,
+                    profilePath: resolvedProfilePath
+                )
                 if let session = reusable, let ending = self.adaptersByKey[session.adapterKey] {
                     // A stopped turn still talks in the session, and its words must not end up in this one. An
                     // agent that never ends it keeps the session, and this turn gets another.
                     let isFree = await ending.waitUntilDrained(within: self.turnEndLimit)
                     guard self.owns(turn) else { return }
-                    if !isFree { reusable = nil }
+                    if !isFree {
+                        reusable = nil
+                        origin   = .new
+                    }
                 }
 
                 let sessionID: String
                 if let reusable {
                     sessionID = reusable.sessionID
                 } else {
-                    // A session begins knowing nothing, whoever answered in this chat before it.
-                    self.awaitingHistory.insert(activeConversationID)
                     self.sessionsByConversation.removeValue(forKey: activeConversationID)
                     let projectID = self.projectIDProvider?(activeConversationID)
                     let mcpServers = try await self.acpRegistry.effectiveMCPServers(
@@ -1298,11 +1333,19 @@ final class ConversationViewModel {
                     )
                     guard self.owns(turn) else { return }
 
-                    sessionID = try await client.newSession(
+                    let opened = try await client.openSession(
                         cwd       : resolvedCWD,
-                        mcpServers: mcpServers
+                        mcpServers: mcpServers,
+                        from      : origin
                     )
                     guard self.owns(turn) else { return }
+                    sessionID = opened.id
+                    // One that knows nothing is told, whoever answered in this chat before it.
+                    if opened.remembers {
+                        self.awaitingHistory.remove(activeConversationID)
+                    } else {
+                        self.awaitingHistory.insert(activeConversationID)
+                    }
 
                     self.sessionsByConversation[activeConversationID] = LiveSessionRecord(
                         provider            : provider,
@@ -1496,6 +1539,21 @@ final class ConversationViewModel {
         if conversationID == id {
             composer.isAnswering = false
         }
+    }
+
+    /// The session `provider` goes on in when it was the last to answer in `id`, from an earlier launch or before its
+    /// agent went away. Whoever comes back after another agent does not know what was said meanwhile, and begins anew.
+    private func origin(
+        of id        : UUID,
+        with provider: ModelProvider,
+        wasLast      : Bool,
+        cwd          : String,
+        profilePath  : String?
+    ) -> SessionOrigin {
+        let key = SessionBindingKey(conversationID: id, provider: provider, cwd: cwd)
+        guard wasLast, let binding = sessionBindingCandidates[key], binding.profilePath == profilePath else { return .new }
+
+        return .resume(binding.sessionID)
     }
 
     private func recordSessionBinding(
@@ -1897,7 +1955,9 @@ final class ConversationViewModel {
              .contextCompacted(let id),
              .turnCompleted(let id, _):
             id
-        case .permissionRequested, .connectionStateChanged:
+        case .permissionRequested(let request):
+            request.sessionID
+        case .connectionStateChanged:
             nil
         }
     }

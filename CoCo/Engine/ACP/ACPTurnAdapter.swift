@@ -4,7 +4,8 @@ import Foundation
 /// Translates streamed `ACPSessionUpdate` events into CoCo's `ConversationWriting` store so tool
 /// steps, reasoning chunks, streamed replies, and final completion render natively in the transcript.
 ///
-/// What the agent says before and after its tools are messages of their own, in the order they came.
+/// What the agent says before and after its tools are messages of their own, in the order they came. The first words of
+/// each are written at once, and the rest in groups, as an agent can send a hundred pieces a second.
 @MainActor
 final class ACPTurnAdapter {
 
@@ -13,12 +14,17 @@ final class ACPTurnAdapter {
     private let assistantID    : UUID
     private let onToolStarted  : () -> Void
     private let onRefresh      : () -> Void
+    /// How long words may wait for more before they are written together.
+    private let writeInterval  : Duration
 
     private var assistantMessageID: UUID?
     private var accumulatedText   = ""
     /// The reasoning under way, whose words are added to its one event.
     private var thoughtEventID    : UUID?
     private var accumulatedThought = ""
+    /// The message or the reasoning under way, of which there is only one at a time, has words the store has not.
+    private var hasUnwrittenWords = false
+    private var writing           : Task<Void, Never>?
     private var hasFinished       = false
     private var isInterrupted     = false
     private var seenToolCallIDs   = Set<String>()
@@ -34,12 +40,14 @@ final class ACPTurnAdapter {
         store         : any ConversationWriting,
         conversationID: UUID,
         assistantID   : UUID = UUID(),
+        writeInterval : Duration = .milliseconds(32),
         onToolStarted : @escaping () -> Void = {},
         onRefresh     : @escaping () -> Void
     ) {
         self.store          = store
         self.conversationID = conversationID
         self.assistantID    = assistantID
+        self.writeInterval  = writeInterval
         self.onToolStarted  = onToolStarted
         self.onRefresh      = onRefresh
     }
@@ -64,19 +72,18 @@ final class ACPTurnAdapter {
         case .agentThoughtChunk(_, let text):
             await endMessage()
             accumulatedThought += text
-            let thought = accumulatedThought.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !thought.isEmpty else { return }
-
-            if let thoughtEventID {
-                await store.updateEvent(thoughtEventID, in: conversationID, summary: "Thought: \(thought)")
-            } else {
-                thoughtEventID = await store.appendEvent(
-                    in      : conversationID,
-                    authorID: assistantID,
-                    type    : .toolStarted,
-                    summary : "Thought: \(thought)"
-                ).id
+            guard thoughtEventID == nil else {
+                writeSoon()
+                return
             }
+            guard accumulatedThought.contains(where: { !$0.isWhitespace }) else { return }
+
+            thoughtEventID = await store.appendEvent(
+                in      : conversationID,
+                authorID: assistantID,
+                type    : .toolStarted,
+                summary : Self.summary(ofThought: accumulatedThought)
+            ).id
             onRefresh()
 
         case .toolCall(_, let reported), .toolCallUpdate(_, let reported):
@@ -85,8 +92,10 @@ final class ACPTurnAdapter {
             // Only a new call: one that ends late may do so in the middle of a sentence.
             if startedTools.insert(call.toolCallID).inserted {
                 await endMessage()
-                endThought()
+                await endThought()
                 onToolStarted()
+            } else {
+                await writeNow()
             }
             let eventType: ConversationEventType = switch call.status {
             case .failed:    .toolFailed
@@ -110,34 +119,82 @@ final class ACPTurnAdapter {
             onRefresh()
 
         case .agentMessageChunk(_, let text):
-            endThought()
+            await endThought()
             accumulatedText += text
-            if let messageID = assistantMessageID {
-                await store.updateMessage(
-                    messageID,
-                    in      : conversationID,
-                    text    : accumulatedText,
-                    delivery: .responding
-                )
-                await keepInterrupted(messageID)
-            } else if accumulatedText.contains(where: { !$0.isWhitespace }) {
-                let created = await store.appendMessage(
-                    in      : conversationID,
-                    authorID: assistantID,
-                    text    : accumulatedText,
-                    delivery: .responding
-                )
-                assistantMessageID = created.id
-                await keepInterrupted(created.id)
+            guard assistantMessageID == nil else {
+                writeSoon()
+                return
             }
+            guard accumulatedText.contains(where: { !$0.isWhitespace }) else { return }
+
+            let created = await store.appendMessage(
+                in      : conversationID,
+                authorID: assistantID,
+                text    : accumulatedText,
+                delivery: .responding
+            )
+            assistantMessageID = created.id
+            await keepInterrupted(created.id)
             onRefresh()
 
         case .agentMessageEnded:
             await endMessage()
 
         case .turnCompleted, .plan, .permissionRequested, .contextUpdated, .contextCompacted, .connectionStateChanged:
-            break
+            await writeNow()
         }
+    }
+
+    /// Writes the words that came, with all that follow them within `writeInterval`.
+    private func writeSoon() {
+        hasUnwrittenWords = true
+        guard writing == nil else { return }
+
+        writing = Task {
+            // Words that come during a write wait for the next one.
+            while hasUnwrittenWords {
+                try? await Task.sleep(for: writeInterval)
+                guard !Task.isCancelled else { return }
+                await write()
+                guard !Task.isCancelled else { return }
+            }
+            writing = nil
+        }
+    }
+
+    private func writeNow() async {
+        await stopWriting()
+        await write()
+    }
+
+    /// Returns once no earlier write can land on top of the next one.
+    private func stopWriting() async {
+        let task = writing
+        writing = nil
+        task?.cancel()
+        await task?.value
+    }
+
+    private func write() async {
+        guard hasUnwrittenWords else { return }
+
+        hasUnwrittenWords = false
+        if let messageID = assistantMessageID {
+            await store.updateMessage(
+                messageID,
+                in      : conversationID,
+                text    : accumulatedText,
+                delivery: .responding
+            )
+            await keepInterrupted(messageID)
+        } else if let thoughtEventID {
+            await store.updateEvent(
+                thoughtEventID,
+                in     : conversationID,
+                summary: Self.summary(ofThought: accumulatedThought)
+            )
+        }
+        onRefresh()
     }
 
     func detach() {
@@ -173,6 +230,7 @@ final class ACPTurnAdapter {
         hasFinished = true
 
         await endMessage()
+        await endThought()
         let shortfall = Self.shortfall(of: stopReason)
         _ = await store.appendEvent(
             in      : conversationID,
@@ -191,6 +249,7 @@ final class ACPTurnAdapter {
         isInterrupted = true
 
         await endMessage(as: .interrupted)
+        await endThought()
         onRefresh()
     }
 
@@ -225,9 +284,26 @@ final class ACPTurnAdapter {
     }
 
     /// What the agent thinks next is another thought.
-    private func endThought() {
+    private func endThought() async {
+        guard let eventID = thoughtEventID else {
+            accumulatedThought = ""
+            return
+        }
+
+        let thought  = accumulatedThought
+        let isBehind = hasUnwrittenWords
         thoughtEventID     = nil
         accumulatedThought = ""
+        hasUnwrittenWords  = false
+        await stopWriting()
+        guard isBehind else { return }
+
+        await store.updateEvent(eventID, in: conversationID, summary: Self.summary(ofThought: thought))
+        onRefresh()
+    }
+
+    private static func summary(ofThought text: String) -> String {
+        "Thought: \(text.trimmingCharacters(in: .whitespacesAndNewlines))"
     }
 
     /// The message under way is whole, or as whole as it will be: more words make another.
@@ -237,15 +313,19 @@ final class ACPTurnAdapter {
             return
         }
 
-        let text = accumulatedText
+        let text     = accumulatedText
+        let isBehind = hasUnwrittenWords
         assistantMessageID = nil
         accumulatedText    = ""
+        hasUnwrittenWords  = false
+        await stopWriting()
         await store.updateMessage(
             messageID,
             in      : conversationID,
             text    : text,
             delivery: delivery
         )
+        if isBehind { onRefresh() }
     }
 
     /// The most characters of a tool's output kept at each end, as every one of them is saved with the chat.

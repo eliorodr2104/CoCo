@@ -41,7 +41,10 @@ nonisolated struct ModelInfo: Sendable, Hashable, Codable, Identifiable {
     }
 
     /// Formats a readable name from a model identifier when a catalogue supplies no title.
+    /// An empty one leaves the choice to the provider.
     static func displayName(for id: String) -> String {
+        if id.isEmpty { return "Provider default" }
+
         let parts = id.split(separator: "-")
         switch parts.first ?? "" {
             case "claude" where parts.count >= 3 && parts.dropFirst(2).allSatisfy({ $0.allSatisfy(\.isNumber) }):

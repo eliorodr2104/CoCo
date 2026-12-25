@@ -102,25 +102,20 @@ nonisolated enum ModelProvider: String, Sendable, CaseIterable, Codable, Identif
         }
     }
 
-    /// Fallback model identifiers used before a live provider catalogue is loaded.
+    /// What to offer until the agent tells its own models. An empty one leaves the choice to it: which models an
+    /// account has is not for CoCo to know. Claude's names always mean its newest ones.
     var defaultModels: [String] {
         switch self {
-            case .antigravity:
-                ["antigravity-pro", "antigravity-flash"]
+            case .antigravity, .codex, .gemini, .openCode, .mistral, .kimi:
+                [""]
+            case .claudeCode:
+                ["", "opus", "sonnet", "haiku"]
             case .openRouter:
                 ["google/gemma-3-27b-it:free", "meta-llama/llama-3.3-70b-instruct:free"]
-            case .codex, .openAIAPI:
+            case .openAIAPI:
                 ["gpt-5.4", "gpt-5.4-mini"]
-            case .claudeCode, .anthropic:
+            case .anthropic:
                 ["claude-opus-4-6", "claude-sonnet-4-6", "claude-haiku-4-5"]
-            case .gemini:
-                ["gemini-2.5-pro", "gemini-2.5-flash"]
-            case .openCode:
-                []
-            case .mistral:
-                ["mistral-large-latest"]
-            case .kimi:
-                ["kimi-k3"]
             case .ollama:
                 []
         }

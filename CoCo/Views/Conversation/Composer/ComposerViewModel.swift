@@ -237,22 +237,6 @@ final class ComposerViewModel {
     }
 
     nonisolated static let defaultCatalogues: [ModelProvider: [ModelInfo]] = [
-        .antigravity: [
-            ModelInfo(
-                id           : "antigravity-pro",
-                title        : "Antigravity Pro",
-                efforts      : [.low, .medium, .high],
-                defaultEffort: .high,
-                contextWindow: 1_000_000
-            ),
-            ModelInfo(
-                id           : "antigravity-flash",
-                title        : "Antigravity Flash",
-                efforts      : [.low, .medium, .high],
-                defaultEffort: .low,
-                contextWindow: 1_000_000
-            ),
-        ],
         .openRouter: [
             ModelInfo(
                 id           : "google/gemma-3-27b-it:free",
@@ -265,22 +249,6 @@ final class ComposerViewModel {
                 title        : "Meta: Llama 3.3 70B",
                 efforts      : [],
                 contextWindow: 128_000
-            ),
-        ],
-        .codex: [
-            ModelInfo(
-                id           : "gpt-5.4",
-                title        : "GPT-5.4",
-                efforts      : ReasoningEffort.allCases,
-                defaultEffort: .medium,
-                contextWindow: 256_000
-            ),
-            ModelInfo(
-                id           : "gpt-5.4-mini",
-                title        : "GPT-5.4 Mini",
-                efforts      : [.low, .medium, .high],
-                defaultEffort: .medium,
-                contextWindow: 256_000
             ),
         ],
         .openAIAPI: [
@@ -297,29 +265,6 @@ final class ComposerViewModel {
                 efforts      : [.low, .medium, .high],
                 defaultEffort: .medium,
                 contextWindow: 256_000
-            ),
-        ],
-        .claudeCode: [
-            ModelInfo(
-                id           : "claude-opus-4-6",
-                title        : "Opus 4.6",
-                efforts      : [.low, .medium, .high, .xhigh, .max],
-                defaultEffort: .high,
-                contextWindow: 200_000
-            ),
-            ModelInfo(
-                id           : "claude-sonnet-4-6",
-                title        : "Sonnet 4.6",
-                efforts      : [.low, .medium, .high, .xhigh, .max],
-                defaultEffort: .medium,
-                contextWindow: 200_000
-            ),
-            ModelInfo(
-                id           : "claude-haiku-4-5",
-                title        : "Haiku 4.5",
-                efforts      : [.low, .medium, .high],
-                defaultEffort: .medium,
-                contextWindow: 200_000
             ),
         ],
         .anthropic: [

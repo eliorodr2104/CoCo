@@ -49,7 +49,8 @@ actor ACPProviderRegistry {
                     provider         : profile.provider,
                     transport        : StdioACPTransport(profile: profile),
                     permissionHandler: handler,
-                    diagnostics      : diagnostics
+                    diagnostics      : diagnostics,
+                    startingMode     : profile.provider == .claudeCode ? "default" : nil
                 )
             case .claudeCLI:
                 ClaudeCLIClient(profile: profile)

@@ -5,7 +5,7 @@ nonisolated struct ModelSelection: Sendable, Hashable, Codable {
 
     static let `default`: ModelSelection = ModelSelection(
         provider: .codex,
-        model   : "gpt-5.4",
+        model   : "",
         effort  : .medium
     )
 
