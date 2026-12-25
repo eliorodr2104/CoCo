@@ -77,7 +77,7 @@ The capture used `ScreenCaptureKit` on the built-in **120 Hz** display of an M4 
 
 ## Key Features
 
-- **Agent connections.** `ACPClient` uses JSON-RPC over stdio. `ClaudeSessionClient` exchanges stream-JSON with Claude Code, and `CodexAppServerClient` talks to `codex app-server`. `ACPPermissionBridge` routes requests to the chat and sends your decisions back to the agent.
+- **Agent connections.** `ACPClient` uses JSON-RPC over stdio. `ClaudeSessionClient` exchanges stream-JSON with Claude Code, and `CodexAppServerClient` talks to `codex app-server`. `ProviderPermissionBridge` routes requests to the chat and sends your decisions back to the agent.
 - **API profiles.** Point Claude Code or Codex at CLIProxyAPI, Ollama, OpenRouter, or your own server. CoCo discovers models at `/v1/models` and binds each Keychain entry to its server.
 - **AppKit transcript.** `TranscriptHost` limits how much of the timeline it lays out and prepares text ahead of display. File links and actions have their own hit targets. Code blocks use syntax highlighting, and inline Git graphs show where branches merge. Failed commands offer an `Ask to fix` prompt. Metal and Core Animation progress indicators respect Reduce Motion.
 - **Composer.** Use the keyboard to pick a model and reasoning effort, queue a message, or steer a running turn. Paste files and images or drop them anywhere on the composer. Drafts save attachment thumbnails. If a send fails, the attachments stay in the composer. Approval requests appear inline.
@@ -113,7 +113,7 @@ When you review a change, you should be able to tell what you’re approving and
 
 <br>
 
-All bridges implement `ACPClientProtocol` (`CoCo/Core/ACP/ACPClientProtocol.swift`). `ACPProviderRegistry` picks the bridge for each profile.
+All bridges implement `ProviderClientProtocol` (`CoCo/Core/ACP/ProviderClientProtocol.swift`). `ProviderRegistry` picks the bridge for each profile.
 
 | Provider | Bridge | Default Command | Auth / Login | MCP Injection |
 | --- | --- | --- | --- | --- |

@@ -21,7 +21,7 @@ nonisolated struct AttachmentDelivery: Equatable, Sendable {
     /// The long side of a picture that had to be made smaller.
     static let reducedPictureSide    = 2_048
 
-    private(set) var blocks: [ACPContentBlock] = []
+    private(set) var blocks: [ProviderContentBlock] = []
     /// The names of the files the agent was only told the place of.
     private(set) var links : [String] = []
 
@@ -33,7 +33,7 @@ nonisolated struct AttachmentDelivery: Equatable, Sendable {
         text        : String,
         attachments : [MessageAttachment],
         store       : AttachmentStore,
-        capabilities: ACPAgentCapabilities
+        capabilities: ProviderCapabilities
     ) async throws(AttachmentError) -> AttachmentDelivery {
         var delivery = AttachmentDelivery()
         if !text.isEmpty {
@@ -48,7 +48,7 @@ nonisolated struct AttachmentDelivery: Equatable, Sendable {
     private mutating func add(
         _ name        : String,
         at url        : URL,
-        _ capabilities: ACPAgentCapabilities
+        _ capabilities: ProviderCapabilities
     ) throws(AttachmentError) {
         guard let values = try? url.resourceValues(
             forKeys: [.isDirectoryKey, .isRegularFileKey, .fileSizeKey, .contentTypeKey]

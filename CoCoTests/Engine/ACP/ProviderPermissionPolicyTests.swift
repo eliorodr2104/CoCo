@@ -2,27 +2,27 @@ import Foundation
 import Testing
 @testable import CoCo
 
-struct ACPPermissionPolicyTests {
+struct ProviderPermissionPolicyTests {
 
-    private static let options: [ACPPermissionOption] = [
-        ACPPermissionOption(optionID: "allow-once", name: "Allow once", kind: .allowOnce),
-        ACPPermissionOption(optionID: "allow-always", name: "Allow always", kind: .allowAlways),
-        ACPPermissionOption(optionID: "reject-once", name: "Reject once", kind: .rejectOnce),
-        ACPPermissionOption(optionID: "reject-always", name: "Reject always", kind: .rejectAlways),
+    private static let options: [ProviderPermissionOption] = [
+        ProviderPermissionOption(optionID: "allow-once", name: "Allow once", kind: .allowOnce),
+        ProviderPermissionOption(optionID: "allow-always", name: "Allow always", kind: .allowAlways),
+        ProviderPermissionOption(optionID: "reject-once", name: "Reject once", kind: .rejectOnce),
+        ProviderPermissionOption(optionID: "reject-always", name: "Reject always", kind: .rejectAlways),
     ]
 
     private static func makeRequest(
-        kind: ACPToolCallUpdate.Kind?,
+        kind: ProviderToolCallUpdate.Kind?,
         title: String?,
         locations: [String] = [],
         command: String? = nil,
         directory: String? = nil,
-        options: [ACPPermissionOption] = options
-    ) -> ACPPermissionRequest {
-        ACPPermissionRequest(
+        options: [ProviderPermissionOption] = options
+    ) -> ProviderPermissionRequest {
+        ProviderPermissionRequest(
             requestID: 1,
             sessionID: "session-1",
-            toolCall: ACPToolCallUpdate(
+            toolCall: ProviderToolCallUpdate(
                 toolCallID: "tool-1",
                 title: title,
                 kind: kind,
@@ -64,7 +64,7 @@ struct ACPPermissionPolicyTests {
         let workspace = try Workspace()
         defer { workspace.remove() }
         let projectPath = workspace.project
-        let allowRule = ACPPermissionRule(
+        let allowRule = ProviderPermissionRule(
             provider: .antigravity,
             projectPath: projectPath,
             toolKind: .execute,
@@ -72,7 +72,7 @@ struct ACPPermissionPolicyTests {
             targets: ["$ swift test"],
             decision: .allow
         )
-        let denyRule = ACPPermissionRule(
+        let denyRule = ProviderPermissionRule(
             provider: .antigravity,
             projectPath: projectPath,
             toolKind: .execute,
@@ -81,7 +81,7 @@ struct ACPPermissionPolicyTests {
             decision: .deny
         )
 
-        let policy = ACPPermissionPolicy(rules: [allowRule, denyRule])
+        let policy = ProviderPermissionPolicy(rules: [allowRule, denyRule])
         let decision = await policy.evaluate(
             provider: .antigravity,
             projectPath: projectPath,
@@ -95,7 +95,7 @@ struct ACPPermissionPolicyTests {
     func enforcesStrictScoping() async throws {
         let workspace = try Workspace()
         defer { workspace.remove() }
-        let policy = ACPPermissionPolicy()
+        let policy = ProviderPermissionPolicy()
         await policy.remember(
             .allow,
             provider: .antigravity,
@@ -147,7 +147,7 @@ struct ACPPermissionPolicyTests {
     func safeReadsBehavior() async throws {
         let workspace = try Workspace()
         defer { workspace.remove() }
-        let denyRead = ACPPermissionRule(
+        let denyRead = ProviderPermissionRule(
             provider: .antigravity,
             projectPath: workspace.project,
             toolKind: .read,
@@ -155,7 +155,7 @@ struct ACPPermissionPolicyTests {
             targets: [],
             decision: .deny
         )
-        let policy = ACPPermissionPolicy(rules: [denyRead], allowsSafeReads: false)
+        let policy = ProviderPermissionPolicy(rules: [denyRead], allowsSafeReads: false)
 
         // Opt-out by default prompts even for reads.
         let disabledRead = await policy.evaluate(
@@ -185,7 +185,7 @@ struct ACPPermissionPolicyTests {
         #expect(deniedRead == "reject-once")
 
         // Mutating and untyped calls still prompt when allowsSafeReads is enabled.
-        for kind: ACPToolCallUpdate.Kind? in [.edit, .delete, .execute, .move, .fetch, .other, nil] {
+        for kind: ProviderToolCallUpdate.Kind? in [.edit, .delete, .execute, .move, .fetch, .other, nil] {
             let decision = await policy.evaluate(
                 provider: .antigravity,
                 projectPath: workspace.project,
@@ -202,9 +202,9 @@ struct ACPPermissionPolicyTests {
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
         let fileURL = tempDir.appendingPathComponent("rules.json")
-        let policy = ACPPermissionPolicy(storageURL: fileURL)
+        let policy = ProviderPermissionPolicy(storageURL: fileURL)
 
-        let ruleA = ACPPermissionRule(
+        let ruleA = ProviderPermissionRule(
             provider: .antigravity,
             projectPath: "/tmp/a",
             toolKind: .edit,
@@ -212,7 +212,7 @@ struct ACPPermissionPolicyTests {
             targets: ["/tmp/a/A"],
             decision: .allow
         )
-        let ruleB = ACPPermissionRule(
+        let ruleB = ProviderPermissionRule(
             provider: .antigravity,
             projectPath: "/tmp/b",
             toolKind: .execute,
@@ -223,7 +223,7 @@ struct ACPPermissionPolicyTests {
         await policy.recordRule(ruleA)
         await policy.recordRule(ruleB)
 
-        let reloaded = ACPPermissionPolicy(storageURL: fileURL)
+        let reloaded = ProviderPermissionPolicy(storageURL: fileURL)
         await reloaded.load()
         let loadedRules = await reloaded.allRules()
         #expect(Set(loadedRules.map(\.id)) == [ruleA.id, ruleB.id])
@@ -243,7 +243,7 @@ struct ACPPermissionPolicyTests {
         try files.createSymbolicLink(atPath: workspace.project + "/folder-link", withDestinationPath: workspace.outside)
         try files.createSymbolicLink(atPath: workspace.project + "/inner-link", withDestinationPath: "Sources")
         try files.createSymbolicLink(atPath: workspace.base.path + "/project-link", withDestinationPath: workspace.project)
-        let policy = ACPPermissionPolicy(allowsSafeReads: true)
+        let policy = ProviderPermissionPolicy(allowsSafeReads: true)
         func answer(_ locations: [String], in project: String? = workspace.project, command: String? = nil) async -> String? {
             await policy.evaluate(
                 provider: .antigravity,
@@ -277,14 +277,14 @@ struct ACPPermissionPolicyTests {
     func rulesAreBoundToTheirTarget() async throws {
         let workspace = try Workspace()
         defer { workspace.remove() }
-        let policy = ACPPermissionPolicy()
+        let policy = ProviderPermissionPolicy()
         let long   = "swift test --filter A && echo done"
         let edit   = Self.makeRequest(kind: .edit, title: "Edit file", locations: ["Sources/App.swift"])
         let run    = Self.makeRequest(kind: .execute, title: "swift te…done", command: long)
         for request in [edit, run] {
             #expect(await policy.remember(.allow, provider: .codex, projectPath: workspace.project, request: request))
         }
-        func answer(_ request: ACPPermissionRequest) async -> String? {
+        func answer(_ request: ProviderPermissionRequest) async -> String? {
             await policy.evaluate(provider: .codex, projectPath: workspace.project, request: request)
         }
 
@@ -310,7 +310,7 @@ struct ACPPermissionPolicyTests {
     func unidentifiedActionsAreNotRemembered() async throws {
         let workspace = try Workspace()
         defer { workspace.remove() }
-        let policy = ACPPermissionPolicy()
+        let policy = ProviderPermissionPolicy()
         for request in [
             Self.makeRequest(kind: .execute, title: "Run"),
             Self.makeRequest(kind: .execute, title: "Run", locations: ["Sources"]),
@@ -328,14 +328,14 @@ struct ACPPermissionPolicyTests {
     func neverPicksAllowAlways() async throws {
         let workspace = try Workspace()
         defer { workspace.remove() }
-        let policy = ACPPermissionPolicy(allowsSafeReads: true)
-        func request(_ kind: ACPToolCallUpdate.Kind, _ options: [ACPPermissionOption]) -> ACPPermissionRequest {
+        let policy = ProviderPermissionPolicy(allowsSafeReads: true)
+        func request(_ kind: ProviderToolCallUpdate.Kind, _ options: [ProviderPermissionOption]) -> ProviderPermissionRequest {
             Self.makeRequest(kind: kind, title: "Do it", locations: ["Sources/App.swift"], options: options)
         }
         let alwaysFirst = [Self.options[1], Self.options[0], Self.options[2]]
         await policy.remember(.allow, provider: .codex, projectPath: workspace.project, request: request(.edit, alwaysFirst))
 
-        for kind in [ACPToolCallUpdate.Kind.read, .edit] {
+        for kind in [ProviderToolCallUpdate.Kind.read, .edit] {
             let once = await policy.evaluate(provider: .codex, projectPath: workspace.project, request: request(kind, alwaysFirst))
             #expect(once == "allow-once")
             let onlyAlways = await policy.evaluate(provider: .codex, projectPath: workspace.project, request: request(kind, [Self.options[1]]))
@@ -355,7 +355,7 @@ struct ACPPermissionPolicyTests {
             """
         }
         try Data("[\(rule("Old allow", "allow")),\(rule("Old deny", "deny"))]".utf8).write(to: file)
-        let policy = ACPPermissionPolicy(storageURL: file)
+        let policy = ProviderPermissionPolicy(storageURL: file)
         await policy.load()
 
         #expect(await policy.allRules().count == 2)

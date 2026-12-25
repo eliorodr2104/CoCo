@@ -10,8 +10,8 @@ struct AgentInteractionBubbleViewTests {
     private static let command = AgentInteraction.Kind.permission(
         requestID: 1, toolKind: .execute, toolTitle: "git push origin main", detail: "Pushes to the remote.",
         options: [
-            ACPPermissionOption(optionID: "allow", name: "Allow", kind: .allowOnce),
-            ACPPermissionOption(optionID: "reject", name: "Reject", kind: .rejectOnce),
+            ProviderPermissionOption(optionID: "allow", name: "Allow", kind: .allowOnce),
+            ProviderPermissionOption(optionID: "reject", name: "Reject", kind: .rejectOnce),
         ]
     )
 
@@ -92,11 +92,11 @@ struct AgentInteractionBubbleViewTests {
 
     @Test("The main button allows once, wherever the agent puts what allows for good")
     func mainButtonAllowsOnce() {
-        func main(_ options: [ACPPermissionOption]) -> String? {
+        func main(_ options: [ProviderPermissionOption]) -> String? {
             AgentInteraction(kind: .permission(requestID: 1, toolKind: .edit, toolTitle: "Edit", detail: nil, options: options)).primaryOption?.optionID
         }
-        let always = ACPPermissionOption(optionID: "always", name: "Allow for this session", kind: .allowAlways)
-        let once   = ACPPermissionOption(optionID: "once", name: "Allow", kind: .allowOnce)
+        let always = ProviderPermissionOption(optionID: "always", name: "Allow for this session", kind: .allowAlways)
+        let once   = ProviderPermissionOption(optionID: "once", name: "Allow", kind: .allowOnce)
         #expect(main([always, once]) == "once")
         #expect(main([always]) == nil)
     }

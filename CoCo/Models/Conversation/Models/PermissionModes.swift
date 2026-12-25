@@ -43,7 +43,7 @@ nonisolated struct PermissionModes: Sendable, Hashable, Codable {
 
     /// The mode to ask the agent for so that `choice` holds, or nil when it does already. One that is not offered is
     /// an error: the agent would go on in another, which may ask for less.
-    func change(to choice: String?) throws(ACPError) -> String? {
+    func change(to choice: String?) throws(ProviderError) -> String? {
         guard let choice else { return resting == current ? nil : resting }
         guard offered.contains(where: { $0.id == choice }) else {
             throw .notReady("The agent has no permission mode “\(choice)”. Choose another one beside the model.")
@@ -88,7 +88,7 @@ nonisolated extension PermissionModes {
     )
 
     /// What is known before a session tells: an ACP agent names its modes only then.
-    static func known(to bridge: ACPAgentProfile.BridgeKind) -> PermissionModes? {
+    static func known(to bridge: ProviderProfile.BridgeKind) -> PermissionModes? {
         switch bridge {
             case .acp:       nil
             case .claudeCLI: .claude

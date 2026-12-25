@@ -70,7 +70,7 @@ final class ConversationViewModel {
     var prunesAttachments = true
 
     /// The approval the chat on screen waits for, when any.
-    var pendingPermission: ACPPermissionRequest? {
+    var pendingPermission: ProviderPermissionRequest? {
         awaitingPermission[conversationID]
     }
 
@@ -97,9 +97,9 @@ final class ConversationViewModel {
 
     private let source          : any ConversationStore
     private let workspace       : any WorkspaceOpening
-    private let acpRegistry     : ACPProviderRegistry
-    private let permissionBridge: ACPPermissionBridge
-    private let permissionPolicy: ACPPermissionPolicy
+    private let acpRegistry     : ProviderRegistry
+    private let permissionBridge: ProviderPermissionBridge
+    private let permissionPolicy: ProviderPermissionPolicy
     private let attachmentStore : AttachmentStore
 
     private struct LiveSessionRecord: Sendable {
@@ -122,7 +122,7 @@ final class ConversationViewModel {
     /// What one thread is doing. It lives on whether or not the thread is on screen.
     private struct ThreadRun {
         var turn       : ConversationTurn?
-        var client     : (any ACPClientProtocol)?
+        var client     : (any ProviderClientProtocol)?
         var replyTask  : Task<Void, Never>?
         var stopTask   : Task<Void, Never>?
         /// The "send now" waiting for the turn it interrupted to end.
@@ -153,26 +153,26 @@ final class ConversationViewModel {
         var cwd       : String?
     }
 
-    private typealias Cancellation = (client: any ACPClientProtocol, sessionID: String)
+    private typealias Cancellation = (client: any ProviderClientProtocol, sessionID: String)
 
     private var hasSeededSample          = false
     private var loadTask                 : Task<Void, Never>?
     private var runs                     : [UUID: ThreadRun] = [:]
-    private var activeClientByProvider   : [ModelProvider: (client: any ACPClientProtocol, generation: UUID)] = [:]
+    private var activeClientByProvider   : [ModelProvider: (client: any ProviderClientProtocol, generation: UUID)] = [:]
     private var sessionsByConversation   : [UUID: LiveSessionRecord] = [:]
     private var sessionBindingCandidates : [SessionBindingKey: PersistedConversationSnapshot.SessionBinding] = [:]
     private var draftsByConversation     : [UUID: ThreadDraft] = [:]
-    private var adaptersByKey            : [SessionAdapterKey: ACPTurnAdapter] = [:]
+    private var adaptersByKey            : [SessionAdapterKey: ProviderTurnAdapter] = [:]
     private var providerListeners        : [ModelProvider: (generation: UUID, task: Task<Void, Never>)] = [:]
     private var interactionsByID         : [UUID: AgentInteraction] = [:]
     private var interactionConversation  : [UUID: UUID] = [:]
-    private var requestsByInteraction    : [UUID: ACPPermissionRequest] = [:]
+    private var requestsByInteraction    : [UUID: ProviderPermissionRequest] = [:]
     /// The agent each chat was last with, for as long as this launch knows.
     private var lastProvider             : [UUID: ModelProvider] = [:]
     /// Chats whose agent has yet to be told what was said before it came: in a fork, after another agent, after a
     /// relaunch.
     private var awaitingHistory          : Set<UUID> = []
-    private var awaitingPermission       : [UUID: ACPPermissionRequest] = [:]
+    private var awaitingPermission       : [UUID: ProviderPermissionRequest] = [:]
     /// Files on their way to a draft, by import. One whose chat was deleted meanwhile is no longer here.
     private var importsByID              : [UUID: (conversationID: UUID, count: Int)] = [:]
     /// The chat of each question an agent waits for.
@@ -189,16 +189,16 @@ final class ConversationViewModel {
         assistantName   : String = "CoCo",
         source          : any ConversationStore,
         workspace       : any WorkspaceOpening,
-        acpRegistry     : ACPProviderRegistry? = nil,
-        permissionBridge: ACPPermissionBridge? = nil,
-        permissionPolicy: ACPPermissionPolicy = ACPPermissionPolicy(),
+        acpRegistry     : ProviderRegistry? = nil,
+        permissionBridge: ProviderPermissionBridge? = nil,
+        permissionPolicy: ProviderPermissionPolicy = ProviderPermissionPolicy(),
         attachmentStore : AttachmentStore = AttachmentStore(
             folder: FileManager.default.temporaryDirectory.appending(path: "CoCo-Attachments")
         ),
         preferences     : ConversationPreferences = ConversationPreferences()
     ) {
-        let resolvedBridge = permissionBridge ?? ACPPermissionBridge()
-        let resolvedRegistry = acpRegistry ?? ACPProviderRegistry(permissionHandler: resolvedBridge)
+        let resolvedBridge = permissionBridge ?? ProviderPermissionBridge()
+        let resolvedRegistry = acpRegistry ?? ProviderRegistry(permissionHandler: resolvedBridge)
 
         self.conversationID   = conversationID
         self.assistantName    = assistantName
@@ -458,9 +458,9 @@ final class ConversationViewModel {
                     toolTitle: "xcodebuild -project CoCo.xcodeproj -scheme CoCo -configuration Debug build",
                     detail   : "Run a local Debug build to verify the updated badge styling.",
                     options  : [
-                        ACPPermissionOption(optionID: "deny", name: "Deny", kind: .rejectOnce),
-                        ACPPermissionOption(optionID: "allow_once", name: "Allow Once", kind: .allowOnce),
-                        ACPPermissionOption(optionID: "allow_always", name: "Allow Always", kind: .allowAlways),
+                        ProviderPermissionOption(optionID: "deny", name: "Deny", kind: .rejectOnce),
+                        ProviderPermissionOption(optionID: "allow_once", name: "Allow Once", kind: .allowOnce),
+                        ProviderPermissionOption(optionID: "allow_always", name: "Allow Always", kind: .allowAlways),
                     ]
                 ),
                 resolution: .approved(optionID: "allow_once", label: "Allow Once"),
@@ -1034,7 +1034,7 @@ final class ConversationViewModel {
     /// Lets go of `adapter` once the agent said all it had to say in the turn. The same key can already lead to the
     /// adapter of a later turn, which stays.
     private func retire(
-        _ adapter  : ACPTurnAdapter,
+        _ adapter  : ProviderTurnAdapter,
         for key    : SessionAdapterKey,
         wasPrompted: Bool = false
     ) async {
@@ -1123,7 +1123,7 @@ final class ConversationViewModel {
     /// pointed to.
     private func delivery(
         of outgoing   : QueuedDraft,
-        through client: any ACPClientProtocol,
+        through client: any ProviderClientProtocol,
         in id         : UUID
     ) async throws(AttachmentError) -> AttachmentDelivery {
         var text = QuoteDelivery.text(of: outgoing.text, quoting: outgoing.quotes)
@@ -1142,8 +1142,8 @@ final class ConversationViewModel {
     }
 
     /// What the agent behind `client` said it supports: nothing, while it is not connected.
-    private static func capabilities(of client: any ACPClientProtocol) async -> ACPAgentCapabilities {
-        if case .ready(_, let advertised) = await client.connectionState() { advertised } else { ACPAgentCapabilities() }
+    private static func capabilities(of client: any ProviderClientProtocol) async -> ProviderCapabilities {
+        if case .ready(_, let advertised) = await client.connectionState() { advertised } else { ProviderCapabilities() }
     }
 
     /// Reads again the previews of a draft that comes from an earlier launch.
@@ -1280,7 +1280,7 @@ final class ConversationViewModel {
             self.transcript.refresh()
 
             let assistantID = UUID()
-            var routed: (adapter: ACPTurnAdapter, key: SessionAdapterKey)?
+            var routed: (adapter: ProviderTurnAdapter, key: SessionAdapterKey)?
 
             do {
                 let rawWorkspaceURL = self.workingDirectoryProvider?(activeConversationID)
@@ -1290,12 +1290,12 @@ final class ConversationViewModel {
                 guard self.owns(turn) else { return }
 
                 guard let workspaceStatus else {
-                    throw ACPError.notReady(
+                    throw ProviderError.notReady(
                         "Choose a project folder before sending a message. CoCo will not run agents in your home folder automatically."
                     )
                 }
                 guard case .available(let workspaceURL) = workspaceStatus else {
-                    throw ACPError.notReady(workspaceStatus.message)
+                    throw ProviderError.notReady(workspaceStatus.message)
                 }
                 let resolvedCWD = workspaceURL.standardizedFileURL.path
 
@@ -1407,7 +1407,7 @@ final class ConversationViewModel {
                 let told       = await client.sessionOptions(sessionID: sessionID)
                 let advertised = APIProfileKind(provider: provider) == nil
                     ? told
-                    : ACPSessionOptions(permissionModes: told.permissionModes)
+                    : ProviderSessionOptions(permissionModes: told.permissionModes)
                 guard self.owns(turn) else { return }
                 if self.conversationID == activeConversationID {
                     self.composer.applyLiveSessionOptions(advertised, for: provider)
@@ -1441,7 +1441,7 @@ final class ConversationViewModel {
                 await self.noteHandoff(from: previous, to: requestedSelection, in: activeConversationID, at: sent.createdAt)
                 guard self.owns(turn) else { return }
 
-                let adapter = ACPTurnAdapter(
+                let adapter = ProviderTurnAdapter(
                     store         : self.source,
                     conversationID: activeConversationID,
                     assistantID   : assistantID,
@@ -1507,7 +1507,7 @@ final class ConversationViewModel {
                 guard self.owns(turn) else { return }
 
                 // Cut short, the answer is like a failed one: what waits is not sent on top of it.
-                guard ACPTurnAdapter.shortfall(of: stopReason) == nil else {
+                guard ProviderTurnAdapter.shortfall(of: stopReason) == nil else {
                     self.endTurn(in: activeConversationID)
                     self.reportUsage(of: turn, failed: true, usage: usage)
                     self.onTurnFailed?(activeConversationID)
@@ -1540,7 +1540,7 @@ final class ConversationViewModel {
                    let sessionID = turn.sessionID {
                     usage = await client.lastTurnUsage(for: sessionID)
                 }
-                if case ACPError.signInRequired = error {
+                if case ProviderError.signInRequired = error {
                     self.unopenedProviders.insert(provider)
                     await self.acpRegistry.endSignedOutTurn(turnID)
                 }
@@ -1738,7 +1738,7 @@ final class ConversationViewModel {
 
     private func connectionGeneration(
         for provider: ModelProvider,
-        client      : any ACPClientProtocol
+        client      : any ProviderClientProtocol
     ) -> UUID {
         let candidateObject = client as AnyObject
         if let existing = activeClientByProvider[provider] {
@@ -1826,7 +1826,7 @@ final class ConversationViewModel {
         tellAwaiting(in: owner)
     }
 
-    private func handlePermissionRequest(_ request: ACPPermissionRequest) {
+    private func handlePermissionRequest(_ request: ProviderPermissionRequest) {
         guard let (targetConversation, turn) = owner(ofSession: request.sessionID, provider: request.provider) else {
             refuse(request)
             return
@@ -1883,7 +1883,7 @@ final class ConversationViewModel {
         }
     }
 
-    private func refuse(_ request: ACPPermissionRequest) {
+    private func refuse(_ request: ProviderPermissionRequest) {
         permissionBridge.respond(to: request, optionID: nil)
         guard let provider = request.provider else { return }
 
@@ -1902,7 +1902,7 @@ final class ConversationViewModel {
         let diagnostics = acpRegistry.diagnostics
         Task {
             await diagnostics.record(
-                ACPDiagnosticEvent(
+                ProviderDiagnosticEvent(
                     provider       : provider,
                     phase          : .permission,
                     direction      : .incoming,
@@ -1916,7 +1916,7 @@ final class ConversationViewModel {
     }
 
     private func handlePermissionSettled(
-        _ request: ACPPermissionRequest,
+        _ request: ProviderPermissionRequest,
         optionID : String?
     ) {
         // Settled from anywhere but its card, the card must not stay there to be pressed.
@@ -1990,7 +1990,7 @@ final class ConversationViewModel {
     /// already holds for what the session asked next.
     private func rememberPermission(
         interactionID: UUID,
-        decision     : ACPPermissionRule.Decision
+        decision     : ProviderPermissionRule.Decision
     ) {
         guard let owner = interactionConversation[interactionID],
               let turn = runs[owner]?.turn,
@@ -2034,7 +2034,7 @@ final class ConversationViewModel {
 
     private static func resolution(
         for optionID : String?,
-        among options: [ACPPermissionOption]
+        among options: [ProviderPermissionOption]
     ) -> AgentInteraction.Resolution {
         guard let optionID else { return .cancelled }
 
@@ -2110,7 +2110,7 @@ final class ConversationViewModel {
 
     private func ensureListener(
         for provider: ModelProvider,
-        client      : any ACPClientProtocol,
+        client      : any ProviderClientProtocol,
         generation  : UUID
     ) {
         if let existing = providerListeners[provider], existing.generation == generation {
@@ -2159,7 +2159,7 @@ final class ConversationViewModel {
         providerListeners[provider] = (generation, task)
     }
 
-    private static func sessionID(of update: ACPSessionUpdate) -> String? {
+    private static func sessionID(of update: ProviderSessionUpdate) -> String? {
         switch update {
         case .agentMessageChunk(let id, _),
              .agentMessageEnded(let id),
@@ -2184,10 +2184,10 @@ final class ConversationViewModel {
 
     private static func formatError(
         _ error: any Error,
-        profile: ACPAgentProfile?
+        profile: ProviderProfile?
     ) -> (detail: String, suggestions: [TerminalCommandSuggestion]) {
         switch error {
-        case ACPError.signInRequired(let provider):
+        case ProviderError.signInRequired(let provider):
             guard APIProfileKind(provider: provider) == nil else {
                 return ("\(provider.title) did not accept the API key. Check it in Settings → Providers.", [])
             }
@@ -2198,7 +2198,7 @@ final class ConversationViewModel {
                 "Sign in to \(provider.title) in Terminal, then send your message again.",
                 [TerminalCommandSuggestion(label: "Sign in", command: loginHint)]
             )
-        case ACPError.rpcError(let code, let message) where code == ACPError.authRequired:
+        case ProviderError.rpcError(let code, let message) where code == ProviderError.authRequired:
             if let loginHint = profile?.loginHint {
                 return (
                     "\(message). Authenticate in Terminal, then send your message again.",
@@ -2212,7 +2212,7 @@ final class ConversationViewModel {
                 )
             }
             return (message, [])
-        case ACPError.executableNotFound(let name):
+        case ProviderError.executableNotFound(let name):
             return (
                 "Could not find `\(name)` on PATH. Check your installation or configure an explicit path in Settings → Providers.",
                 [
@@ -2223,7 +2223,7 @@ final class ConversationViewModel {
                     ),
                 ]
             )
-        case ACPError.timeout(let method):
+        case ProviderError.timeout(let method):
             var chips: [TerminalCommandSuggestion] = []
             if let executable = profile?.executable {
                 chips.append(
@@ -2238,7 +2238,7 @@ final class ConversationViewModel {
                 "Timed out waiting for `\(method)`. The agent took too long to respond.",
                 chips
             )
-        case ACPError.transportFailed(let detail):
+        case ProviderError.transportFailed(let detail):
             var chips: [TerminalCommandSuggestion] = []
             if let loginHint = profile?.loginHint {
                 chips.append(

@@ -4,14 +4,14 @@ import Foundation
 ///
 /// Rules never cross provider or project boundaries, missing/incomplete actions always prompt,
 /// and deny rules win whenever both allow and deny rules match.
-actor ACPPermissionPolicy {
+actor ProviderPermissionPolicy {
 
-    private var rules          : [ACPPermissionRule]
+    private var rules          : [ProviderPermissionRule]
     private var allowsSafeReads: Bool
     private var file           : PreservedJSONFile
 
     init(
-        rules          : [ACPPermissionRule] = [],
+        rules          : [ProviderPermissionRule] = [],
         allowsSafeReads: Bool = false,
         storageURL     : URL? = nil
     ) {
@@ -29,16 +29,16 @@ actor ACPPermissionPolicy {
     }
 
     func load() {
-        guard let saved = file.read([ACPPermissionRule].self) else { return }
+        guard let saved = file.read([ProviderPermissionRule].self) else { return }
 
         rules = saved
     }
 
-    func allRules() -> [ACPPermissionRule] {
+    func allRules() -> [ProviderPermissionRule] {
         rules.sorted { $0.createdAt > $1.createdAt }
     }
 
-    func recordRule(_ rule: ACPPermissionRule) {
+    func recordRule(_ rule: ProviderPermissionRule) {
         rules.removeAll {
             $0.provider == rule.provider
                 && $0.projectPath == rule.projectPath
@@ -55,15 +55,15 @@ actor ACPPermissionPolicy {
     /// be told for certain, as then no rule could tell it from another.
     @discardableResult
     func remember(
-        _ decision : ACPPermissionRule.Decision,
+        _ decision : ProviderPermissionRule.Decision,
         provider   : ModelProvider,
         projectPath: String,
-        request    : ACPPermissionRequest
+        request    : ProviderPermissionRequest
     ) -> Bool {
         guard canRemember(request, projectPath: projectPath), let call = request.toolCall else { return false }
 
         recordRule(
-            ACPPermissionRule(
+            ProviderPermissionRule(
                 provider   : provider,
                 projectPath: projectPath,
                 toolKind   : call.kind,
@@ -76,7 +76,7 @@ actor ACPPermissionPolicy {
     }
 
     func canRemember(
-        _ request  : ACPPermissionRequest,
+        _ request  : ProviderPermissionRequest,
         projectPath: String?
     ) -> Bool {
         guard let projectPath, let call = request.toolCall else { return false }
@@ -104,7 +104,7 @@ actor ACPPermissionPolicy {
     func evaluate(
         provider   : ModelProvider,
         projectPath: String?,
-        request    : ACPPermissionRequest
+        request    : ProviderPermissionRequest
     ) -> String? {
         guard let projectPath, !projectPath.isEmpty, let call = request.toolCall else {
             return nil
@@ -141,7 +141,7 @@ actor ACPPermissionPolicy {
         return nil
     }
 
-    private static func title(of call: ACPToolCallUpdate) -> String {
+    private static func title(of call: ProviderToolCallUpdate) -> String {
         call.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 
@@ -158,7 +158,7 @@ actor ACPPermissionPolicy {
 
     /// What tells this call from another with the same title, in one order whatever the agent's: the command and
     /// its folder, and the files. Empty when that is not known for certain.
-    private static func targets(of call: ACPToolCallUpdate, in projectPath: String) -> [String] {
+    private static func targets(of call: ProviderToolCallUpdate, in projectPath: String) -> [String] {
         guard let root = existingPath(projectPath) else { return [] }
 
         if call.command == nil {

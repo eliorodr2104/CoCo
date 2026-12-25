@@ -9,7 +9,7 @@ struct ProviderSettingsDetail: View {
     let result      : ProviderDiscoveryResult
     let availability: ProviderAvailability
     let guide       : ProviderGuide
-    let profile     : ACPAgentProfile?
+    let profile     : ProviderProfile?
     let adapterPath : String?
     let isScanning  : Bool
     /// Reads everything again.

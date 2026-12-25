@@ -24,7 +24,7 @@ extension ConversationViewModel {
 
     /// Keeps what an agent says of its context and its cost while it works.
     func noteContext(
-        _ update: ACPSessionUpdate,
+        _ update: ProviderSessionUpdate,
         in id   : UUID
     ) {
         switch update {

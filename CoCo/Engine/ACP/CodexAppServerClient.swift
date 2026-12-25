@@ -2,7 +2,7 @@
 import Foundation
 
 /// Speaks to `codex app-server`: one process holds every chat, each a thread of its own.
-actor CodexAppServerClient: ACPClientProtocol {
+actor CodexAppServerClient: ProviderClientProtocol {
 
     private struct Thread {
 
@@ -11,12 +11,12 @@ actor CodexAppServerClient: ACPClientProtocol {
         var turnID   : String?
         /// Stopped before Codex named the turn, without which it cannot be told.
         var isStopped = false
-        var end      : AsyncStream<Result<String, ACPError>>.Continuation?
+        var end      : AsyncStream<Result<String, ProviderError>>.Continuation?
         var usage    : TurnUsage?
         /// What the thread had read and written when the turn began.
         var before   : TurnUsage?
         /// What it is doing, by item: a request to change files names its item, and not the files.
-        var calls    : [String: ACPToolCallUpdate] = [:]
+        var calls    : [String: ProviderToolCallUpdate] = [:]
         /// What its commands under way printed, by item, and the items of which some was not told yet.
         var printed  : [String: LiveOutput] = [:]
         var untold   : Set<String> = []
@@ -26,15 +26,15 @@ actor CodexAppServerClient: ACPClientProtocol {
     private static let outputInterval = Duration.milliseconds(100)
 
     let provider: ModelProvider
-    let updates : AsyncStream<ACPSessionUpdate>
+    let updates : AsyncStream<ProviderSessionUpdate>
 
-    private let updatesYield     : AsyncStream<ACPSessionUpdate>.Continuation
+    private let updatesYield     : AsyncStream<ProviderSessionUpdate>.Continuation
     private let peer             : JSONRPCPeer
-    private let permissionHandler: (any ACPPermissionHandling)?
+    private let permissionHandler: (any ProviderPermissionHandling)?
     /// The server its threads talk to; nil is the one Codex is set up for.
     private let modelProvider    : CodexModelProvider?
 
-    private var state  : ACPConnectionState = .disconnected
+    private var state  : ProviderConnectionState = .disconnected
     private var threads: [String: Thread] = [:]
     /// All that each thread read and wrote so far. Told right after a thread is picked up again, too.
     private var totals : [String: TurnUsage] = [:]
@@ -50,7 +50,7 @@ actor CodexAppServerClient: ACPClientProtocol {
     init(
         provider         : ModelProvider = .codex,
         transport        : any ACPTransport,
-        permissionHandler: (any ACPPermissionHandling)? = nil,
+        permissionHandler: (any ProviderPermissionHandling)? = nil,
         modelProvider    : CodexModelProvider? = nil
     ) {
         self.provider          = provider
@@ -62,15 +62,15 @@ actor CodexAppServerClient: ACPClientProtocol {
 
     // MARK: - Connection
 
-    func connectionState() async -> ACPConnectionState {
+    func connectionState() async -> ProviderConnectionState {
         state
     }
 
-    func connect() async throws(ACPError) {
+    func connect() async throws(ProviderError) {
         if state.isReady { return }
 
         setState(.starting)
-        do throws(ACPError) {
+        do throws(ProviderError) {
             try await peer.start { [weak self] in await self?.handle($0) }
             try await peer.ask("initialize", [
                 "clientInfo"  : .object(["name": .string("coco"), "title": .string("CoCo"), "version": .string("0.1.0")]),
@@ -93,7 +93,7 @@ actor CodexAppServerClient: ACPClientProtocol {
         setState(
             .ready(
                 agentName   : "Codex",
-                capabilities: ACPAgentCapabilities(
+                capabilities: ProviderCapabilities(
                     resumeSession  : true,
                     forkSession    : true,
                     imageInput     : true,
@@ -116,7 +116,7 @@ actor CodexAppServerClient: ACPClientProtocol {
     func newSession(
         cwd       : String,
         mcpServers: [MCPServerConfig]
-    ) async throws(ACPError) -> String {
+    ) async throws(ProviderError) -> String {
         try await openSession(cwd: cwd, mcpServers: mcpServers, from: .new).id
     }
 
@@ -124,7 +124,7 @@ actor CodexAppServerClient: ACPClientProtocol {
         cwd        : String,
         mcpServers : [MCPServerConfig],
         from origin: SessionOrigin
-    ) async throws(ACPError) -> OpenedSession {
+    ) async throws(ProviderError) -> OpenedSession {
         secrets.formUnion(mcpServers.flatMap(\.secretValues))
         var config: [String: JSONValue] = ["mcp_servers": Self.servers(mcpServers)]
         if let modelProvider {
@@ -157,8 +157,8 @@ actor CodexAppServerClient: ACPClientProtocol {
         return OpenedSession(id: id, remembers: false)
     }
 
-    func sessionOptions(sessionID: String) async -> ACPSessionOptions {
-        ACPSessionOptions(
+    func sessionOptions(sessionID: String) async -> ProviderSessionOptions {
+        ProviderSessionOptions(
             modelID                 : threads[sessionID]?.selection?.model,
             availableModels         : models,
             advertisesDynamicOptions: true,
@@ -170,7 +170,7 @@ actor CodexAppServerClient: ACPClientProtocol {
     func configureSession(
         sessionID: String,
         selection: ModelSelection
-    ) async throws(ACPError) {
+    ) async throws(ProviderError) {
         guard threads[sessionID] != nil else { throw .processNotRunning }
         // Refused here, before anything runs under another policy.
         _ = try PermissionModes.codex.change(to: selection.permissionMode)
@@ -191,9 +191,9 @@ actor CodexAppServerClient: ACPClientProtocol {
     @discardableResult
     func prompt(
         sessionID: String,
-        blocks   : [ACPContentBlock]
-    ) async throws(ACPError) -> String {
-        do throws(ACPError) {
+        blocks   : [ProviderContentBlock]
+    ) async throws(ProviderError) -> String {
+        do throws(ProviderError) {
             let reason = try await answer(sessionID: sessionID, blocks: blocks)
             updatesYield.yield(.turnCompleted(sessionID: sessionID, stopReason: reason))
             return reason
@@ -205,14 +205,14 @@ actor CodexAppServerClient: ACPClientProtocol {
 
     private func answer(
         sessionID: String,
-        blocks   : [ACPContentBlock]
-    ) async throws(ACPError) -> String {
+        blocks   : [ProviderContentBlock]
+    ) async throws(ProviderError) -> String {
         guard let thread = threads[sessionID] else { throw .processNotRunning }
         // Stopped before it began: that `cancel` found no turn to end.
         guard !Task.isCancelled else { return "cancelled" }
 
         // Ready before the question: a turn can be over by the time its beginning is told.
-        let (ends, end) = AsyncStream<Result<String, ACPError>>.makeStream()
+        let (ends, end) = AsyncStream<Result<String, ProviderError>>.makeStream()
         threads[sessionID]?.end       = end
         threads[sessionID]?.usage     = nil
         threads[sessionID]?.calls     = [:]
@@ -245,7 +245,7 @@ actor CodexAppServerClient: ACPClientProtocol {
 
     func steer(
         sessionID: String,
-        blocks   : [ACPContentBlock]
+        blocks   : [ProviderContentBlock]
     ) async -> Bool {
         guard let turnID = threads[sessionID]?.turnID else { return false }
 
@@ -258,7 +258,7 @@ actor CodexAppServerClient: ACPClientProtocol {
         return answer != nil
     }
 
-    func cancel(sessionID: String) async throws(ACPError) {
+    func cancel(sessionID: String) async throws(ProviderError) {
         guard threads[sessionID]?.end != nil else { return }
         guard let turnID = threads[sessionID]?.turnID else {
             threads[sessionID]?.isStopped = true
@@ -350,18 +350,18 @@ actor CodexAppServerClient: ACPClientProtocol {
             updatesYield.yield(.contextUpdated(sessionID: id, tokens: tokens, window: usage.contextWindow))
         case "turn/completed":
             let turn = params["turn"]
-            let result: Result<String, ACPError> = switch turn?["status"]?.stringValue {
+            let result: Result<String, ProviderError> = switch turn?["status"]?.stringValue {
             case "interrupted": .success("cancelled")
             case "failed" where turn?["error"]?["codexErrorInfo"]?.stringValue == "unauthorized":
                 .failure(.signInRequired(provider))
-            case "failed":      .failure(.rpcError(code: ACPError.toolFailure, message: turn?["error"]?["message"]?.stringValue ?? "Codex turn failed."))
+            case "failed":      .failure(.rpcError(code: ProviderError.toolFailure, message: turn?["error"]?["message"]?.stringValue ?? "Codex turn failed."))
             default:            .success("end_turn")
             }
             thread.end?.yield(result)
         case "item/commandExecution/requestApproval":
             let command = params["command"]?.stringValue
             let host    = params["networkApprovalContext"]?["host"]?.stringValue
-            askPermission(message, for: ACPToolCallUpdate(
+            askPermission(message, for: ProviderToolCallUpdate(
                 toolCallID: params["itemId"]?.stringValue ?? "",
                 title     : host.map { "Connect to \($0)" } ?? command ?? "Run a command",
                 kind      : .execute,
@@ -370,7 +370,7 @@ actor CodexAppServerClient: ACPClientProtocol {
             ), in: id)
         case "item/fileChange/requestApproval":
             let itemID = params["itemId"]?.stringValue ?? ""
-            let call   = thread.calls[itemID] ?? ACPToolCallUpdate(toolCallID: itemID, title: "Change files", kind: .edit)
+            let call   = thread.calls[itemID] ?? ProviderToolCallUpdate(toolCallID: itemID, title: "Change files", kind: .edit)
             askPermission(message, for: call, in: id)
         // How Codex asks before a tool of an MCP server that does not say it only reads.
         case "mcpServer/elicitation/request" where params["_meta"]?["codex_approval_kind"]?.stringValue == "mcp_tool_call":
@@ -408,7 +408,7 @@ actor CodexAppServerClient: ACPClientProtocol {
 
             updatesYield.yield(.toolCallUpdate(
                 sessionID: id,
-                update   : ACPToolCallUpdate(toolCallID: itemID, status: .inProgress, output: output.tail)
+                update   : ProviderToolCallUpdate(toolCallID: itemID, status: .inProgress, output: output.tail)
             ))
         }
     }
@@ -416,20 +416,20 @@ actor CodexAppServerClient: ACPClientProtocol {
     /// Asked beside the reading, which goes on meanwhile.
     private func askPermission(
         _ message   : JSONRPCPeer.Message,
-        for call    : ACPToolCallUpdate,
+        for call    : ProviderToolCallUpdate,
         in sessionID: String,
         answer      : @escaping @Sendable (String) -> JSONValue = { .object(["decision": .string($0)]) }
     ) {
         guard let requestID = message.id else { return }
 
-        let request = ACPPermissionRequest(
+        let request = ProviderPermissionRequest(
             requestID: requestID,
             sessionID: sessionID,
             toolCall : call,
             options  : [
-                ACPPermissionOption(optionID: "accept", name: "Allow", kind: .allowOnce),
-                ACPPermissionOption(optionID: "acceptForSession", name: "Allow for this chat", kind: .allowAlways),
-                ACPPermissionOption(optionID: "decline", name: "Deny", kind: .rejectOnce),
+                ProviderPermissionOption(optionID: "accept", name: "Allow", kind: .allowOnce),
+                ProviderPermissionOption(optionID: "acceptForSession", name: "Allow for this chat", kind: .allowAlways),
+                ProviderPermissionOption(optionID: "decline", name: "Deny", kind: .rejectOnce),
             ],
             provider : provider
         )
@@ -442,16 +442,16 @@ actor CodexAppServerClient: ACPClientProtocol {
 
     // MARK: - Shapes
 
-    private static func call(_ item: JSONValue, isOver: Bool) -> ACPToolCallUpdate? {
+    private static func call(_ item: JSONValue, isOver: Bool) -> ProviderToolCallUpdate? {
         guard let id = item["id"]?.stringValue else { return nil }
 
-        let status: ACPToolCallUpdate.Status = switch item["status"]?.stringValue {
+        let status: ProviderToolCallUpdate.Status = switch item["status"]?.stringValue {
         case "failed", "declined": .failed
         default:                   isOver ? .completed : .inProgress
         }
         switch item["type"]?.stringValue {
         case "commandExecution":
-            return ACPToolCallUpdate(
+            return ProviderToolCallUpdate(
                 toolCallID: id,
                 title     : item["command"]?.stringValue,
                 kind      : .execute,
@@ -463,7 +463,7 @@ actor CodexAppServerClient: ACPClientProtocol {
             let changes    = item["changes"]?.arrayValue ?? []
             let paths      = changes.compactMap { $0["path"]?.stringValue }
             let isDeletion = !changes.isEmpty && changes.allSatisfy { $0["kind"]?["type"]?.stringValue == "delete" }
-            return ACPToolCallUpdate(
+            return ProviderToolCallUpdate(
                 toolCallID: id,
                 title     : paths.joined(separator: ", "),
                 kind      : isDeletion ? .delete : .edit,
@@ -472,7 +472,7 @@ actor CodexAppServerClient: ACPClientProtocol {
                 diff      : ToolDiff.patch(codexChanges: changes)
             )
         case "mcpToolCall":
-            return ACPToolCallUpdate(
+            return ProviderToolCallUpdate(
                 toolCallID: id,
                 title     : item["tool"]?.stringValue,
                 kind      : .other,
@@ -485,14 +485,14 @@ actor CodexAppServerClient: ACPClientProtocol {
     }
 
     /// The tool, and what it is given: all there is to decide on.
-    private static func mcpCall(_ params: JSONValue) -> ACPToolCallUpdate {
+    private static func mcpCall(_ params: JSONValue) -> ProviderToolCallUpdate {
         let server    = params["serverName"]?.stringValue ?? "MCP"
         let tool      = params["_meta"]?["tool_name"]?.stringValue ?? "tool"
         let input     = params["_meta"]?["tool_params"]?.objectValue ?? [:]
         let encoder   = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         let arguments = input.isEmpty ? nil : (try? encoder.encode(input)).map { String(decoding: $0, as: UTF8.self) }
-        return ACPToolCallUpdate(
+        return ProviderToolCallUpdate(
             toolCallID: "",
             title     : ["\(server): \(tool)", arguments].compactMap(\.self).joined(separator: " "),
             kind      : .other
@@ -520,7 +520,7 @@ actor CodexAppServerClient: ACPClientProtocol {
         )
     }
 
-    private static func input(_ blocks: [ACPContentBlock]) -> JSONValue {
+    private static func input(_ blocks: [ProviderContentBlock]) -> JSONValue {
         .array(blocks.compactMap { block in
             if case .image(let data, let mimeType) = block {
                 return .object(["type": .string("image"), "url": .string("data:\(mimeType);base64,\(data)")])
@@ -564,7 +564,7 @@ actor CodexAppServerClient: ACPClientProtocol {
         }
     }
 
-    private func setState(_ next: ACPConnectionState) {
+    private func setState(_ next: ProviderConnectionState) {
         guard state != next else { return }
 
         state = next

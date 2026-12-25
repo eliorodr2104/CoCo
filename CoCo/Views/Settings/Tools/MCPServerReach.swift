@@ -37,7 +37,7 @@ nonisolated struct MCPServerReach: Sendable, Equatable {
         of server : MCPServerConfig,
         in servers: [MCPServerConfig]
     ) {
-        let bridges: [(ACPAgentProfile.BridgeKind, String)] = [
+        let bridges: [(ProviderProfile.BridgeKind, String)] = [
             (.acp, "ACP agents"), (.claudeCLI, "Claude Code CLI"), (.codexCLI, "Codex CLI"),
         ]
         agents = bridges.map { bridge, name in

@@ -11,7 +11,7 @@ nonisolated enum ProviderAvailability: Sendable, Hashable {
 
     init(
         result    : ProviderDiscoveryResult?,
-        connection: ACPConnectionState? = nil
+        connection: ProviderConnectionState? = nil
     ) {
         switch result?.status {
         case .none, .unsupported: self = .notConfigured
@@ -52,7 +52,7 @@ nonisolated enum ProviderAvailability: Sendable, Hashable {
 
     static func bridgeBadge(
         for provider: ModelProvider,
-        bridge      : ACPAgentProfile.BridgeKind?
+        bridge      : ProviderProfile.BridgeKind?
     ) -> String {
         switch bridge {
         case .acp:                   "ACP"

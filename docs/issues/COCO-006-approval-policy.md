@@ -36,8 +36,8 @@ Default to asking on controllable routes. Display provider-managed behavior on n
 
 ## Files
 
-- Inspect [ACPPermissionHandling.swift](../../CoCo/Core/ACP/ACPPermissionHandling.swift), [ACPPermissionBridge.swift](../../CoCo/Engine/ACP/ACPPermissionBridge.swift), [ACPPermissionOption.swift](../../CoCo/Models/ACP/ACPPermissionOption.swift), [ACPPermissionRequest.swift](../../CoCo/Models/ACP/ACPPermissionRequest.swift), [AgentInteractionBubbleView.swift](../../CoCo/Views/Conversation/Transcript/Rows/AgentInteractionBubbleView.swift), [ACPClient.swift](../../CoCo/Engine/ACP/ACPClient.swift), [ClaudeSessionClient.swift](../../CoCo/Engine/ACP/ClaudeSessionClient.swift), [CodexAppServerClient.swift](../../CoCo/Engine/ACP/CodexAppServerClient.swift), [ConversationViewModel.swift](../../CoCo/Views/Conversation/ConversationViewModel.swift).
-- Proposed additions include `CoCo/Engine/ACP/ACPPermissionPolicy.swift`.
+- Inspect [ProviderPermissionHandling.swift](../../CoCo/Core/ACP/ProviderPermissionHandling.swift), [ProviderPermissionBridge.swift](../../CoCo/Engine/ACP/ProviderPermissionBridge.swift), [ProviderPermissionOption.swift](../../CoCo/Models/ACP/ProviderPermissionOption.swift), [ProviderPermissionRequest.swift](../../CoCo/Models/ACP/ProviderPermissionRequest.swift), [AgentInteractionBubbleView.swift](../../CoCo/Views/Conversation/Transcript/Rows/AgentInteractionBubbleView.swift), [ACPClient.swift](../../CoCo/Engine/ACP/ACPClient.swift), [ClaudeSessionClient.swift](../../CoCo/Engine/ACP/ClaudeSessionClient.swift), [CodexAppServerClient.swift](../../CoCo/Engine/ACP/CodexAppServerClient.swift), [ConversationViewModel.swift](../../CoCo/Views/Conversation/ConversationViewModel.swift).
+- Proposed additions include `CoCo/Engine/ACP/ProviderPermissionPolicy.swift`.
 
 ## Verification
 

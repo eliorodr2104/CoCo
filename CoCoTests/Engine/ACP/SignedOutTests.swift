@@ -7,7 +7,7 @@ import Testing
 /// How each agent says that nobody is signed in, taken from what the real ones answered.
 struct SignedOutTests {
 
-    private func claude(_ account: String) -> (any ACPClientProtocol, @Sendable () -> [ScriptedACPTransport]) {
+    private func claude(_ account: String) -> (any ProviderClientProtocol, @Sendable () -> [ScriptedACPTransport]) {
         let started = StartedProcesses()
         let client  = ClaudeSessionClient(executable: "/bin/sh") { _, _ in
             let transport = ScriptedACPTransport { message, transport in
@@ -31,7 +31,7 @@ struct SignedOutTests {
     func claudeIsSignedOut(origin: SessionOrigin) async throws {
         let (client, processes) = claude(#"{"tokenSource":"none","apiProvider":"firstParty"}"#)
         try await client.connect()
-        await #expect(throws: ACPError.signInRequired(.claudeCode)) {
+        await #expect(throws: ProviderError.signInRequired(.claudeCode)) {
             try await client.openSession(cwd: "/tmp", mcpServers: [], from: origin)
         }
         #expect(processes().count == 1)
@@ -71,7 +71,7 @@ struct SignedOutTests {
             #"{"type":"command_lifecycle","command_uuid":"\#(message ?? "")","state":"completed"}"#,
             #"{"type":"result","is_error":true,"result":"401","session_id":"\#(id)"}"#,
         ] { await process.emitRaw(Data(line.utf8)) }
-        let expected = isSignIn ? ACPError.signInRequired(.claudeCode) : .rpcError(code: ACPError.toolFailure, message: "401")
+        let expected = isSignIn ? ProviderError.signInRequired(.claudeCode) : .rpcError(code: ProviderError.toolFailure, message: "401")
         await #expect(throws: expected) { try await turn.value }
     }
 
@@ -87,7 +87,7 @@ struct SignedOutTests {
     @Test("Codex without an account is found out before any thread or turn, so nothing is tried five times")
     func codexIsSignedOut() async throws {
         let (client, transport) = codex(#"{"account":null,"requiresOpenaiAuth":true}"#)
-        await #expect(throws: ACPError.signInRequired(.codex)) { try await client.connect() }
+        await #expect(throws: ProviderError.signInRequired(.codex)) { try await client.connect() }
         #expect(await transport.sentMessages().compactMap { $0["method"]?.stringValue } == ["initialize", "initialized", "account/read"])
         #expect(await transport.didStop())
     }
@@ -119,7 +119,7 @@ struct SignedOutTests {
         await transport.emitRaw(Data(
             #"{"method":"turn/completed","params":{"threadId":"t","turn":{"id":"1","status":"failed","error":{"message":"401","codexErrorInfo":"unauthorized"}}}}"#.utf8
         ))
-        await #expect(throws: ACPError.signInRequired(.codex)) { try await turn.value }
+        await #expect(throws: ProviderError.signInRequired(.codex)) { try await turn.value }
     }
 
     @Test("An ACP agent is signed out when it refuses with its own code and names ways to sign in", arguments: [
@@ -138,7 +138,7 @@ struct SignedOutTests {
         }
         let client = ACPClient(provider: .antigravity, transport: transport)
         try await client.connect()
-        await #expect(throws: isSignedOut ? ACPError.signInRequired(.antigravity) : .rpcError(code: code, message: "No")) {
+        await #expect(throws: isSignedOut ? ProviderError.signInRequired(.antigravity) : .rpcError(code: code, message: "No")) {
             try await client.newSession(cwd: "/tmp", mcpServers: [])
         }
     }

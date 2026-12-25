@@ -17,7 +17,7 @@ nonisolated struct ProviderDiscoveryResult: Sendable, Hashable, Identifiable {
     }
 
     let provider    : ModelProvider
-    let bridge      : ACPAgentProfile.BridgeKind?
+    let bridge      : ProviderProfile.BridgeKind?
     let displayName : String
     let executable  : String
     let resolvedPath: String?
@@ -29,7 +29,7 @@ nonisolated struct ProviderDiscoveryResult: Sendable, Hashable, Identifiable {
 
     init(
         provider    : ModelProvider,
-        bridge      : ACPAgentProfile.BridgeKind?,
+        bridge      : ProviderProfile.BridgeKind?,
         displayName : String,
         executable  : String,
         resolvedPath: String?,

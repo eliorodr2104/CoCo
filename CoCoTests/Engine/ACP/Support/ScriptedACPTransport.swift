@@ -12,12 +12,12 @@ actor ScriptedACPTransport: ACPTransport {
     private var sentPayloads: [Data] = []
     private var started = false
     private var stopped = false
-    private var startError: ACPError?
+    private var startError: ProviderError?
     private var onSend: SendHandler?
     private var sentWaiters: [(count: Int, continuation: CheckedContinuation<Void, Never>)] = []
 
     init(
-        startError: ACPError? = nil,
+        startError: ProviderError? = nil,
         onSend: SendHandler? = nil
     ) {
         self.startError = startError
@@ -37,14 +37,14 @@ actor ScriptedACPTransport: ACPTransport {
         onSend = handler
     }
 
-    func start() async throws(ACPError) {
+    func start() async throws(ProviderError) {
         if let startError {
             throw startError
         }
         started = true
     }
 
-    func sendLine(_ data: Data) async throws(ACPError) {
+    func sendLine(_ data: Data) async throws(ProviderError) {
         guard started, !stopped else {
             throw .processNotRunning
         }

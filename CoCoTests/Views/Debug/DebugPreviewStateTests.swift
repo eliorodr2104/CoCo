@@ -14,7 +14,7 @@ struct DebugPreviewStateTests {
             conversationID  : UUID(),
             source          : InMemoryConversationSource(),
             workspace       : SystemWorkspaceOpening(),
-            permissionPolicy: ACPPermissionPolicy(storageURL: nil)
+            permissionPolicy: ProviderPermissionPolicy(storageURL: nil)
         )
         let state        = services.debugPreview
         state.showsQueue       = true

@@ -10,7 +10,7 @@ extension ACPClientTests {
         _ capabilities   : String,
         steersByPrompting: Bool = false,
         steering outcome : String = "injected"
-    ) async throws -> (client: any ACPClientProtocol, transport: ScriptedACPTransport) {
+    ) async throws -> (client: any ProviderClientProtocol, transport: ScriptedACPTransport) {
         let transport = ScriptedACPTransport { message, transport in
             guard let id = message["id"]?.intValue, let method = message["method"]?.stringValue, method != "session/prompt" else { return }
             let known  = message["params"]?["sessionId"]?.stringValue == "old"
@@ -28,7 +28,7 @@ extension ACPClientTests {
             await transport.emitRaw(Data(#"{"jsonrpc":"2.0","id":\#(id),\#(answer)}"#.utf8))
         }
         // Through the protocol, whose defaults would hide a method that does not fit it.
-        let client: any ACPClientProtocol = ACPClient(provider: .antigravity, transport: transport, steersByPrompting: steersByPrompting)
+        let client: any ProviderClientProtocol = ACPClient(provider: .antigravity, transport: transport, steersByPrompting: steersByPrompting)
         try await client.connect()
         return (client, transport)
     }
@@ -46,7 +46,7 @@ extension ACPClientTests {
         return nil
     }
 
-    private func words(_ update: ACPSessionUpdate) -> String {
+    private func words(_ update: ProviderSessionUpdate) -> String {
         switch update {
         case .agentMessageChunk(_, let text): text
         case .agentMessageEnded:              "|"
@@ -135,7 +135,7 @@ extension ACPClientTests {
         #expect(sent.prefix(40) == (0..<40).map { $0.isMultiple(of: 2) ? "session/prompt" : "session/cancel" }[...])
         await client.disconnect()
         for steer in steers { #expect(await steer.value == false) }
-        await #expect(throws: ACPError.cancelled) { try await turn.value }
+        await #expect(throws: ProviderError.cancelled) { try await turn.value }
     }
 
     @Test("A stop the agent missed is said once more, and none is said of a turn that is over")

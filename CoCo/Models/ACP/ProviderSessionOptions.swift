@@ -1,10 +1,10 @@
 import Foundation
 
 /// Live model and reasoning options advertised and acknowledged for an ACP session.
-nonisolated struct ACPSessionOptions: Sendable, Hashable, Codable {
+nonisolated struct ProviderSessionOptions: Sendable, Hashable, Codable {
 
     /// Fallback used when an agent does not advertise or report dynamic session options.
-    static let providerDefault = ACPSessionOptions()
+    static let providerDefault = ProviderSessionOptions()
 
     let modelID                 : String?
     let reasoningEffort         : ReasoningEffort?

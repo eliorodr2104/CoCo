@@ -1,13 +1,13 @@
 #if os(macOS)
 import Foundation
 
-/// Translates streamed `ACPSessionUpdate` events into CoCo's `ConversationWriting` store so tool
+/// Translates streamed `ProviderSessionUpdate` events into CoCo's `ConversationWriting` store so tool
 /// steps, reasoning chunks, streamed replies, and final completion render natively in the transcript.
 ///
 /// What the agent says before and after its tools are messages of their own, in the order they came. The first words of
 /// each are written at once, and the rest in groups, as an agent can send a hundred pieces a second.
 @MainActor
-final class ACPTurnAdapter {
+final class ProviderTurnAdapter {
 
     private let store          : any ConversationWriting
     let conversationID         : UUID
@@ -29,7 +29,7 @@ final class ACPTurnAdapter {
     private var isInterrupted     = false
     private var seenToolCallIDs   = Set<String>()
     /// What each call said of itself, which an agent need not say again as it ends.
-    private var calls             = [String: ACPToolCallUpdate]()
+    private var calls             = [String: ProviderToolCallUpdate]()
     private var startedTools      = Set<String>()
     /// The event each command under way has, and what it printed that the store does not know of yet.
     private var runningEvents     = [String: UUID]()
@@ -70,7 +70,7 @@ final class ACPTurnAdapter {
         onRefresh()
     }
 
-    func consume(_ update: ACPSessionUpdate) async {
+    func consume(_ update: ProviderSessionUpdate) async {
         if case .turnCompleted = update {
             markDrained()
             return
@@ -404,7 +404,7 @@ final class ACPTurnAdapter {
     private static let keptOutput = (start: 6_000, end: 6_000)
 
     /// What an edit changed, what a command printed, or what any tool failed with; not what a tool read, which is in the file.
-    private static func detail(of call: ACPToolCallUpdate) -> String? {
+    private static func detail(of call: ProviderToolCallUpdate) -> String? {
         if call.status == .completed, call.kind != .execute, let diff = call.diff { return diff }
         guard call.status == .failed || call.status == .completed && call.kind == .execute else { return nil }
 
@@ -422,7 +422,7 @@ final class ACPTurnAdapter {
         return text.isEmpty ? nil : text
     }
 
-    private static func formatToolSummary(_ call: ACPToolCallUpdate) -> String {
+    private static func formatToolSummary(_ call: ProviderToolCallUpdate) -> String {
         let baseTitle = (call.title ?? call.locations.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !baseTitle.isEmpty else { return "" }
 

@@ -11,11 +11,11 @@ struct ProviderSettingsView: View {
     private var results: [ProviderDiscoveryResult] = []
 
     @State
-    private var profiles: [ModelProvider: ACPAgentProfile] = [:]
+    private var profiles: [ModelProvider: ProviderProfile] = [:]
 
     /// Of the agents that were started since CoCo was opened.
     @State
-    private var connections: [ModelProvider: ACPConnectionState] = [:]
+    private var connections: [ModelProvider: ProviderConnectionState] = [:]
 
     @State
     private var openProvider: ModelProvider?

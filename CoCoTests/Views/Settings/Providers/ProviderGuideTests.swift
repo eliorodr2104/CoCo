@@ -7,7 +7,7 @@ struct ProviderGuideTests {
 
     private func guide(
         _ status    : ProviderDiscoveryResult.Status,
-        bridge      : ACPAgentProfile.BridgeKind? = .acp,
+        bridge      : ProviderProfile.BridgeKind? = .acp,
         login       : ProviderDiscoveryResult.LoginStatus = .unknown,
         hint        : String? = "agent login",
         hasAdapter  : Bool = false,

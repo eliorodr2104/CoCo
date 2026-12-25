@@ -2,9 +2,9 @@
 import Foundation
 
 /// Speaks to `claude` over its two-way `stream-json`: one process for each chat, which stays for the next turn.
-actor ClaudeSessionClient: ACPClientProtocol {
+actor ClaudeSessionClient: ProviderClientProtocol {
 
-    private typealias Answer = AsyncStream<Result<JSONValue, ACPError>>.Continuation
+    private typealias Answer = AsyncStream<Result<JSONValue, ProviderError>>.Continuation
 
     private struct Chat {
 
@@ -33,7 +33,7 @@ actor ClaudeSessionClient: ACPClientProtocol {
         var end        : Answer?
         var result     : JSONValue?
         var usage      : TurnUsage?
-        var calls      : [String: ACPToolCallUpdate] = [:]
+        var calls      : [String: ProviderToolCallUpdate] = [:]
         /// What the person attached, which Claude may read without asking.
         var attached   : [String] = []
         /// The MCP servers that did not start, with the reason, and the ones the chat was told of.
@@ -45,20 +45,20 @@ actor ClaudeSessionClient: ACPClientProtocol {
     private static let idleLimit = 2
 
     let provider: ModelProvider
-    let updates : AsyncStream<ACPSessionUpdate>
+    let updates : AsyncStream<ProviderSessionUpdate>
 
-    private let updatesYield     : AsyncStream<ACPSessionUpdate>.Continuation
+    private let updatesYield     : AsyncStream<ProviderSessionUpdate>.Continuation
     private let executable       : String
-    private let permissionHandler: (any ACPPermissionHandling)?
+    private let permissionHandler: (any ProviderPermissionHandling)?
     private let makeTransport    : @Sendable (_ arguments: [String], _ directory: String) -> any ACPTransport
 
-    private var state   : ACPConnectionState = .disconnected
+    private var state   : ProviderConnectionState = .disconnected
     private var chats   : [String: Chat] = [:]
     private var waiting : [String: Answer] = [:]
     /// What Claude asked the person and still waits for, by chat and request.
     private var asking  : [String: Task<Void, Never>] = [:]
     /// Processes being started, shared by the turns that need the same one meanwhile.
-    private var starting: [String: Task<Result<Void, ACPError>, Never>] = [:]
+    private var starting: [String: Task<Result<Void, ProviderError>, Never>] = [:]
     private var models  : [ModelInfo] = []
     /// Claude tells it when it changes, not in every turn.
     private var limits  : ProviderLimits?
@@ -66,7 +66,7 @@ actor ClaudeSessionClient: ACPClientProtocol {
     init(
         provider         : ModelProvider = .claudeCode,
         executable       : String,
-        permissionHandler: (any ACPPermissionHandling)? = nil,
+        permissionHandler: (any ProviderPermissionHandling)? = nil,
         makeTransport    : @escaping @Sendable (_ arguments: [String], _ directory: String) -> any ACPTransport
     ) {
         self.provider          = provider
@@ -78,21 +78,21 @@ actor ClaudeSessionClient: ACPClientProtocol {
 
     // MARK: - Connection
 
-    func connectionState() async -> ACPConnectionState {
+    func connectionState() async -> ProviderConnectionState {
         state
     }
 
     /// Nothing runs yet: a process belongs to a chat and its folder.
-    func connect() async throws(ACPError) {
+    func connect() async throws(ProviderError) {
         guard StdioACPTransport.resolveExecutable(executable) != nil else {
-            let error = ACPError.executableNotFound(executable)
+            let error = ProviderError.executableNotFound(executable)
             setState(.failed(reason: error.localizedDescription))
             throw error
         }
         setState(
             .ready(
                 agentName   : "Claude Code",
-                capabilities: ACPAgentCapabilities(
+                capabilities: ProviderCapabilities(
                     resumeSession  : true,
                     forkSession    : true,
                     imageInput     : true,
@@ -126,7 +126,7 @@ actor ClaudeSessionClient: ACPClientProtocol {
     func newSession(
         cwd       : String,
         mcpServers: [MCPServerConfig]
-    ) async throws(ACPError) -> String {
+    ) async throws(ProviderError) -> String {
         try await openSession(cwd: cwd, mcpServers: mcpServers, from: .new).id
     }
 
@@ -134,7 +134,7 @@ actor ClaudeSessionClient: ACPClientProtocol {
         cwd        : String,
         mcpServers : [MCPServerConfig],
         from origin: SessionOrigin
-    ) async throws(ACPError) -> OpenedSession {
+    ) async throws(ProviderError) -> OpenedSession {
         guard state.isReady else { throw .processNotRunning }
 
         let id      = if case .resume(let known) = origin { known } else { UUID().uuidString.lowercased() }
@@ -145,7 +145,7 @@ actor ClaudeSessionClient: ACPClientProtocol {
         // Two processes must not write to one session, and nobody would end the first.
         earlier?.end?.yield(.failure(.cancelled))
         await earlier?.process?.stop()
-        do throws(ACPError) {
+        do throws(ProviderError) {
             try await wake(id)
             return OpenedSession(id: id, remembers: origin != .new)
         } catch {
@@ -158,8 +158,8 @@ actor ClaudeSessionClient: ACPClientProtocol {
         }
     }
 
-    func sessionOptions(sessionID: String) async -> ACPSessionOptions {
-        ACPSessionOptions(
+    func sessionOptions(sessionID: String) async -> ProviderSessionOptions {
+        ProviderSessionOptions(
             modelID                 : chats[sessionID]?.applied?.model,
             availableModels         : models,
             advertisesDynamicOptions: true,
@@ -170,7 +170,7 @@ actor ClaudeSessionClient: ACPClientProtocol {
     func configureSession(
         sessionID: String,
         selection: ModelSelection
-    ) async throws(ACPError) {
+    ) async throws(ProviderError) {
         try await wake(sessionID)
         if let mode = try (chats[sessionID]?.modes ?? .claude).change(to: selection.permissionMode) {
             try await ask(sessionID, ["subtype": .string("set_permission_mode"), "mode": .string(mode)])
@@ -198,15 +198,15 @@ actor ClaudeSessionClient: ACPClientProtocol {
 
     // MARK: - Processes
 
-    private func wake(_ id: String) async throws(ACPError) {
+    private func wake(_ id: String) async throws(ProviderError) {
         guard chats[id] != nil else { throw .processNotRunning }
 
         chats[id]?.lastUsed = .now
         if let start = starting[id] { return try await start.value.get() }
         guard chats[id]?.process == nil else { return }
 
-        let start = Task { () async -> Result<Void, ACPError> in
-            do throws(ACPError) {
+        let start = Task { () async -> Result<Void, ProviderError> in
+            do throws(ProviderError) {
                 return .success(try await launch(id))
             } catch {
                 // Half started, it must not be taken for one that is ready.
@@ -221,7 +221,7 @@ actor ClaudeSessionClient: ACPClientProtocol {
         try await start.value.get()
     }
 
-    private func launch(_ id: String) async throws(ACPError) {
+    private func launch(_ id: String) async throws(ProviderError) {
         guard let chat = chats[id] else { throw .processNotRunning }
 
         var arguments = [
@@ -278,7 +278,7 @@ actor ClaudeSessionClient: ACPClientProtocol {
     private func processEnded(_ number: Int, in id: String, saying diagnostics: String) {
         guard chats[id]?.launches == number else { return }
 
-        let failure: ACPError = diagnostics.isEmpty ? .processNotRunning : .transportFailed(diagnostics)
+        let failure: ProviderError = diagnostics.isEmpty ? .processNotRunning : .transportFailed(diagnostics)
         chats[id]?.process = nil
         chats[id]?.end?.yield(.failure(failure))
         chats[id]?.end = nil
@@ -302,10 +302,10 @@ actor ClaudeSessionClient: ACPClientProtocol {
     @discardableResult
     func prompt(
         sessionID: String,
-        blocks   : [ACPContentBlock]
-    ) async throws(ACPError) -> String {
+        blocks   : [ProviderContentBlock]
+    ) async throws(ProviderError) -> String {
         defer { rest() }
-        do throws(ACPError) {
+        do throws(ProviderError) {
             let reason = try await answer(sessionID: sessionID, blocks: blocks)
             updatesYield.yield(.turnCompleted(sessionID: sessionID, stopReason: reason))
             return reason
@@ -317,8 +317,8 @@ actor ClaudeSessionClient: ACPClientProtocol {
 
     private func answer(
         sessionID: String,
-        blocks   : [ACPContentBlock]
-    ) async throws(ACPError) -> String {
+        blocks   : [ProviderContentBlock]
+    ) async throws(ProviderError) -> String {
         let selection = chats[sessionID]?.applied
         try await wake(sessionID)
         if let selection, chats[sessionID]?.applied == nil {
@@ -328,7 +328,7 @@ actor ClaudeSessionClient: ACPClientProtocol {
         // Stopped before there was a turn to interrupt.
         guard !Task.isCancelled else { return "cancelled" }
 
-        let (ends, end) = AsyncStream<Result<JSONValue, ACPError>>.makeStream()
+        let (ends, end) = AsyncStream<Result<JSONValue, ProviderError>>.makeStream()
         chats[sessionID]?.end      = end
         chats[sessionID]?.result   = nil
         chats[sessionID]?.hasBegun = false
@@ -353,7 +353,7 @@ actor ClaudeSessionClient: ACPClientProtocol {
             if chats[sessionID]?.failure == "authentication_failed" || reason?.hasPrefix("Not logged in") == true {
                 throw .signInRequired(provider)
             }
-            throw .rpcError(code: ACPError.toolFailure, message: reason ?? "Claude returned an error.")
+            throw .rpcError(code: ProviderError.toolFailure, message: reason ?? "Claude returned an error.")
         }
         return result["stop_reason"]?.stringValue ?? "end_turn"
     }
@@ -389,18 +389,18 @@ actor ClaudeSessionClient: ACPClientProtocol {
     /// Read at the next step of the turn, or right after its last words: `prompt` waits for both.
     func steer(
         sessionID: String,
-        blocks   : [ACPContentBlock]
+        blocks   : [ProviderContentBlock]
     ) async -> Bool {
         guard chats[sessionID]?.end != nil else { return false }
 
         return (try? await say(blocks, in: sessionID)) != nil
     }
 
-    private func say(_ blocks: [ACPContentBlock], in id: String) async throws(ACPError) {
+    private func say(_ blocks: [ProviderContentBlock], in id: String) async throws(ProviderError) {
         let message = UUID().uuidString.lowercased()
         chats[id]?.outstanding.insert(message)
-        for case .resourceLink(let uri, _, _) in blocks { chats[id]?.attached.append(Self.realPath(ACPContentBlock.path(uri))) }
-        do throws(ACPError) {
+        for case .resourceLink(let uri, _, _) in blocks { chats[id]?.attached.append(Self.realPath(ProviderContentBlock.path(uri))) }
+        do throws(ProviderError) {
             try await send(
                 [
                     "type"    : .string("user"),
@@ -418,7 +418,7 @@ actor ClaudeSessionClient: ACPClientProtocol {
         }
     }
 
-    func cancel(sessionID: String) async throws(ACPError) {
+    func cancel(sessionID: String) async throws(ProviderError) {
         guard chats[sessionID]?.end != nil else { return }
 
         try await ask(sessionID, ["subtype": .string("interrupt"), "cancel_queued": .bool(true)])
@@ -431,9 +431,9 @@ actor ClaudeSessionClient: ACPClientProtocol {
         _ id        : String,
         _ request   : [String: JSONValue],
         within limit: Duration = .seconds(20)
-    ) async throws(ACPError) -> JSONValue {
+    ) async throws(ProviderError) -> JSONValue {
         let key = "\(id)/\(UUID().uuidString)"
-        let (answers, answer) = AsyncStream<Result<JSONValue, ACPError>>.makeStream()
+        let (answers, answer) = AsyncStream<Result<JSONValue, ProviderError>>.makeStream()
         waiting[key] = answer
         defer { waiting[key] = nil }
         let timer = Task {
@@ -448,7 +448,7 @@ actor ClaudeSessionClient: ACPClientProtocol {
         return try result.get()
     }
 
-    private func send(_ fields: [String: JSONValue], to id: String) async throws(ACPError) {
+    private func send(_ fields: [String: JSONValue], to id: String) async throws(ProviderError) {
         guard let process = chats[id]?.process else { throw .processNotRunning }
 
         let data: Data
@@ -469,7 +469,7 @@ actor ClaudeSessionClient: ACPClientProtocol {
             let response = json["response"]
             guard let answer = response?["request_id"]?.stringValue.flatMap({ waiting[$0] }) else { return }
             if response?["subtype"]?.stringValue == "error" {
-                answer.yield(.failure(.rpcError(code: ACPError.toolFailure, message: response?["error"]?.stringValue ?? "Claude refused.")))
+                answer.yield(.failure(.rpcError(code: ProviderError.toolFailure, message: response?["error"]?.stringValue ?? "Claude refused.")))
             } else {
                 answer.yield(.success(response?["response"] ?? .null))
             }
@@ -523,10 +523,10 @@ actor ClaudeSessionClient: ACPClientProtocol {
             let diff    = results.count == 1 ? ToolDiff.patch(claudeResult: json["tool_use_result"]) : nil
             for item in results {
                 guard let callID = item["tool_use_id"]?.stringValue else { continue }
-                let update = ACPToolCallUpdate(
+                let update = ProviderToolCallUpdate(
                     toolCallID: callID,
                     status    : item["is_error"]?.boolValue == true ? .failed : .completed,
-                    output    : ACPToolCallUpdate.text(of: item["content"]),
+                    output    : ProviderToolCallUpdate.text(of: item["content"]),
                     diff      : diff
                 )
                 updatesYield.yield(.toolCallUpdate(sessionID: id, update: update.merged(into: chats[id]?.calls.removeValue(forKey: callID))))
@@ -645,13 +645,13 @@ actor ClaudeSessionClient: ACPClientProtocol {
             } else if name == "Read", isAttached(input["file_path"]?.stringValue, in: id) {
                 answer = ["behavior": .string("allow"), "updatedInput": input]
             } else {
-                var options = [ACPPermissionOption(optionID: "once", name: "Allow", kind: .allowOnce)]
+                var options = [ProviderPermissionOption(optionID: "once", name: "Allow", kind: .allowOnce)]
                 if !suggestions.isEmpty {
                     let scope = takesEdits ? "Allow all edits in this chat" : "Allow for this chat"
-                    options.append(ACPPermissionOption(optionID: "always", name: scope, kind: .allowAlways))
+                    options.append(ProviderPermissionOption(optionID: "always", name: scope, kind: .allowAlways))
                 }
-                options.append(ACPPermissionOption(optionID: "no", name: "Deny", kind: .rejectOnce))
-                let asked = ACPPermissionRequest(
+                options.append(ProviderPermissionOption(optionID: "no", name: "Deny", kind: .rejectOnce))
+                let asked = ProviderPermissionRequest(
                     requestID: .string(requestID),
                     sessionID: id,
                     toolCall : call,
@@ -721,17 +721,17 @@ actor ClaudeSessionClient: ACPClientProtocol {
         _ id  : String,
         name  : String,
         input : JSONValue?,
-        status: ACPToolCallUpdate.Status
-    ) -> ACPToolCallUpdate {
+        status: ProviderToolCallUpdate.Status
+    ) -> ProviderToolCallUpdate {
         let path    = (input?["file_path"] ?? input?["notebook_path"] ?? input?["path"])?.stringValue
         let command = input?["command"]?.stringValue
-        let kind: ACPToolCallUpdate.Kind = switch name {
+        let kind: ProviderToolCallUpdate.Kind = switch name {
         case "Read", "Glob", "Grep":          .read
         case "Edit", "Write", "NotebookEdit": .edit
         case "Bash":                          .execute
         default:                              .other
         }
-        return ACPToolCallUpdate(
+        return ProviderToolCallUpdate(
             toolCallID: id,
             // A tool from an MCP server can have a `command` too, and is not to pass for Bash.
             title     : kind == .other ? name : command ?? input?["pattern"]?.stringValue ?? path ?? name,
@@ -743,7 +743,7 @@ actor ClaudeSessionClient: ACPClientProtocol {
         )
     }
 
-    private static func content(_ block: ACPContentBlock) -> JSONValue? {
+    private static func content(_ block: ProviderContentBlock) -> JSONValue? {
         switch block {
         case .image(let data, let mimeType):
             .object(["type": .string("image"), "source": source(data, mimeType)])
@@ -795,7 +795,7 @@ actor ClaudeSessionClient: ACPClientProtocol {
         }
     }
 
-    private func setState(_ next: ACPConnectionState) {
+    private func setState(_ next: ProviderConnectionState) {
         guard state != next else { return }
 
         state = next

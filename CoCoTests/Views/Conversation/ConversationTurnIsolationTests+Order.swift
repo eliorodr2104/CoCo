@@ -9,7 +9,7 @@ extension ConversationTurnIsolationTests {
 
     /// Lets the agent's answer speak through the client it belongs to.
     private final class Speaker: Sendable {
-        let client = Mutex<ScriptedFakeACPClient?>(nil)
+        let client = Mutex<ScriptedFakeProviderClient?>(nil)
 
         func say(_ text: String, in sessionID: String) async {
             await client.withLock { $0 }?.emit(.agentMessageChunk(sessionID: sessionID, text: text))
@@ -19,7 +19,7 @@ extension ConversationTurnIsolationTests {
     private struct Chat {
         let vm    : ConversationViewModel
         let source: InMemoryConversationSource
-        let client: ScriptedFakeACPClient
+        let client: ScriptedFakeProviderClient
         let folder: URL
 
         func texts() async -> [String] {
@@ -34,11 +34,11 @@ extension ConversationTurnIsolationTests {
     private func makeChat(
         servers      : [MCPServerConfig] = [],
         cancelHandler: (@Sendable (String) async -> Void)? = nil,
-        answer       : @escaping @Sendable (Speaker, String, [ACPContentBlock]) async -> String = { _, _, _ in "end_turn" }
+        answer       : @escaping @Sendable (Speaker, String, [ProviderContentBlock]) async -> String = { _, _, _ in "end_turn" }
     ) throws -> Chat {
         let folder  = try makeTempDir()
         let speaker = Speaker()
-        let client  = ScriptedFakeACPClient(
+        let client  = ScriptedFakeProviderClient(
             provider     : .codex,
             sessionID    : "s",
             promptHandler: { sessionID, blocks in .success(await answer(speaker, sessionID, blocks)) },
@@ -50,8 +50,8 @@ extension ConversationTurnIsolationTests {
             conversationID: UUID(),
             source        : source,
             workspace     : NoopWorkspaceOpening(),
-            acpRegistry   : ACPProviderRegistry(
-                profiles     : [.codex: ACPAgentProfile(provider: .codex, bridge: .acp, executable: "codex")],
+            acpRegistry   : ProviderRegistry(
+                profiles     : [.codex: ProviderProfile(provider: .codex, bridge: .acp, executable: "codex")],
                 mcpServers   : servers,
                 profileStore : ProviderProfileStore(fileURL: nil),
                 mcpStore     : MCPServerStore(fileURL: nil),

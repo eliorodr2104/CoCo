@@ -39,7 +39,7 @@ struct MCPServerResolverTests {
             global: [globalServer, globalOnly],
             project: [projectOverride, projectOnly],
             bridge: .acp,
-            capabilities: ACPAgentCapabilities(supportsMCPHTTP: true, supportsMCPSSE: true)
+            capabilities: ProviderCapabilities(supportsMCPHTTP: true, supportsMCPSSE: true)
         )
 
         #expect(resolved.map(\.config.name) == ["Alpha", "Beta", "Zeta"])
@@ -90,7 +90,7 @@ struct MCPServerResolverTests {
             global: [emptyName, duplicateA, duplicateB, disabled, emptyCommand, badURL],
             project: [],
             bridge: .acp,
-            capabilities: ACPAgentCapabilities(supportsMCPHTTP: true, supportsMCPSSE: true)
+            capabilities: ProviderCapabilities(supportsMCPHTTP: true, supportsMCPSSE: true)
         )
 
         let byID = Dictionary(uniqueKeysWithValues: resolved.map { ($0.id, $0.state) })
@@ -109,8 +109,8 @@ struct MCPServerResolverTests {
         #expect(byID[badURL.id] == .invalid(reason: "Endpoint URL must use http or https with a host."))
     }
 
-    @Test("Marks servers unsupported when the agent does not advertise their transport", arguments: [ACPAgentProfile.BridgeKind.acp, .codexCLI])
-    func respectsCapabilities(bridge: ACPAgentProfile.BridgeKind) {
+    @Test("Marks servers unsupported when the agent does not advertise their transport", arguments: [ProviderProfile.BridgeKind.acp, .codexCLI])
+    func respectsCapabilities(bridge: ProviderProfile.BridgeKind) {
         let stdio = MCPServerConfig(
             name: "Stdio",
             transport: .stdio(command: "mcp", args: [], env: [:])
@@ -128,7 +128,7 @@ struct MCPServerResolverTests {
             global: [stdio, http, sse],
             project: [],
             bridge: bridge,
-            capabilities: ACPAgentCapabilities(supportsMCPHTTP: false, supportsMCPSSE: false)
+            capabilities: ProviderCapabilities(supportsMCPHTTP: false, supportsMCPSSE: false)
         )
         let byID = Dictionary(uniqueKeysWithValues: limitedResolved.map { ($0.id, $0.state) })
         #expect(byID[stdio.id] == .active)

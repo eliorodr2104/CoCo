@@ -19,7 +19,7 @@ struct StdioACPTransportTests {
         let lines = await transport.incomingLines
         for await _ in lines { break }
 
-        let error = await #expect(throws: ACPError.self) { try await transport.sendLine(Data("{}".utf8)) }
+        let error = await #expect(throws: ProviderError.self) { try await transport.sendLine(Data("{}".utf8)) }
         await transport.stop()
         guard case .transportFailed? = error else {
             Issue.record("Expected a failed write, not \(String(describing: error))")
@@ -31,7 +31,7 @@ struct StdioACPTransportTests {
     func endedAgent() async throws {
         let transport = shell("exit 0")
         try await transport.start()
-        await #expect(throws: ACPError.self) {
+        await #expect(throws: ProviderError.self) {
             // Far more than a pipe holds, so it cannot all be written before the agent ends.
             while true { try await transport.sendLine(Data(count: 1_024 * 1_024)) }
         }

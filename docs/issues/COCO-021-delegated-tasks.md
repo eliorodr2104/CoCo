@@ -36,7 +36,7 @@ Use a disclosure under the parent with compact status, provider and checkout lab
 
 ## Files
 
-- Inspect [SidebarThread.swift](../../CoCo/Models/Sidebar/SidebarThread.swift), [SidebarThreadStatus.swift](../../CoCo/Models/Sidebar/SidebarThreadStatus.swift), [SidebarThreadRow.swift](../../CoCo/Views/Sidebar/SidebarThreadRow.swift), [ConversationViewModel.swift](../../CoCo/Views/Conversation/ConversationViewModel.swift), [ACPPermissionBridge.swift](../../CoCo/Engine/ACP/ACPPermissionBridge.swift), [ACPTurnAdapter.swift](../../CoCo/Engine/ACP/ACPTurnAdapter.swift), [ConversationProjection.swift](../../CoCo/Views/Conversation/Transcript/Source/ConversationProjection.swift).
+- Inspect [SidebarThread.swift](../../CoCo/Models/Sidebar/SidebarThread.swift), [SidebarThreadStatus.swift](../../CoCo/Models/Sidebar/SidebarThreadStatus.swift), [SidebarThreadRow.swift](../../CoCo/Views/Sidebar/SidebarThreadRow.swift), [ConversationViewModel.swift](../../CoCo/Views/Conversation/ConversationViewModel.swift), [ProviderPermissionBridge.swift](../../CoCo/Engine/ACP/ProviderPermissionBridge.swift), [ProviderTurnAdapter.swift](../../CoCo/Engine/ACP/ProviderTurnAdapter.swift), [ConversationProjection.swift](../../CoCo/Views/Conversation/Transcript/Source/ConversationProjection.swift).
 - Proposed additions include `CoCo/Models/Conversation/DelegatedTask.swift`, `CoCo/Engine/Conversation/TaskCoordinator.swift`.
 
 ## Verification

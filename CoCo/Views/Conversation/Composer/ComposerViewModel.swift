@@ -86,7 +86,7 @@ final class ComposerViewModel {
     private var agentCommands: (provider: ModelProvider, commands: [AgentCommand])?
     var offeredProviders     : [ModelProvider]
     var catalogues           : [ModelProvider: [ModelInfo]]
-    var liveOptionsByProvider: [ModelProvider: ACPSessionOptions] = [:]
+    var liveOptionsByProvider: [ModelProvider: ProviderSessionOptions] = [:]
     var activeSessionSelection: ModelSelection?
     /// What each agent can be told to ask for: what its session said, or else what is known of it beforehand.
     var permissionModesByProvider: [ModelProvider: PermissionModes] = [:]
@@ -190,7 +190,7 @@ final class ComposerViewModel {
     }
 
     func applyLiveSessionOptions(
-        _ options   : ACPSessionOptions,
+        _ options   : ProviderSessionOptions,
         for provider: ModelProvider
     ) {
         liveOptionsByProvider[provider] = options

@@ -7,9 +7,9 @@ nonisolated extension CLIProxyConfiguration {
     /// Which tool, and where it is. Without the address or the key: this one may be shown and compared.
     func agentProfile(
         of kind     : APIProfileKind,
-        through tool: ACPAgentProfile
-    ) -> ACPAgentProfile {
-        ACPAgentProfile(
+        through tool: ProviderProfile
+    ) -> ProviderProfile {
+        ProviderProfile(
             provider   : kind.provider,
             bridge     : usedRunner.bridge,
             displayName: kind.title,
@@ -23,9 +23,9 @@ nonisolated extension CLIProxyConfiguration {
     /// `secret` reads the Keychain; it is not asked when nothing can be started.
     func launchProfile<Failure: Error>(
         of kind     : APIProfileKind,
-        through tool: ACPAgentProfile,
+        through tool: ProviderProfile,
         secret      : (String) throws(Failure) -> String
-    ) throws(ACPError) -> ACPAgentProfile {
+    ) throws(ProviderError) -> ProviderProfile {
         let name = kind.title
         guard !baseURLString.isEmpty else {
             throw .notReady("\(name) has no server address. Add it in Settings → Providers.")

@@ -36,7 +36,7 @@ Inject a scripted transport through the registry factory at the composition root
 
 ## Files
 
-- Inspect [project.xcproj](../../CoCo.xcodeproj/project.xcproj), [ACPTransport.swift](../../CoCo/Core/ACP/ACPTransport.swift), [ACPProviderRegistry.swift](../../CoCo/Engine/ACP/ACPProviderRegistry.swift), [ConversationProjection.swift](../../CoCo/Views/Conversation/Transcript/Source/ConversationProjection.swift), [RowGeometry.swift](../../CoCo/Views/Conversation/Transcript/Rows/RowGeometry.swift), [TranscriptLayout.swift](../../CoCo/Views/Conversation/Transcript/Layout/TranscriptLayout.swift), [ShellView.swift](../../CoCo/Views/Shell/ShellView.swift).
+- Inspect [project.xcproj](../../CoCo.xcodeproj/project.xcproj), [ACPTransport.swift](../../CoCo/Core/ACP/ACPTransport.swift), [ProviderRegistry.swift](../../CoCo/Engine/ACP/ProviderRegistry.swift), [ConversationProjection.swift](../../CoCo/Views/Conversation/Transcript/Source/ConversationProjection.swift), [RowGeometry.swift](../../CoCo/Views/Conversation/Transcript/Rows/RowGeometry.swift), [TranscriptLayout.swift](../../CoCo/Views/Conversation/Transcript/Layout/TranscriptLayout.swift), [ShellView.swift](../../CoCo/Views/Shell/ShellView.swift).
 - Proposed additions include `CoCoTests/Engine/ACP/ACPClientTests.swift`, `CoCoUITests/Views/Shell/ShellViewTests.swift`.
 
 ## Verification

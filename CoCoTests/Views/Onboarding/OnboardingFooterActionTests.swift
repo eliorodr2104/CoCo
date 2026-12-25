@@ -17,7 +17,7 @@ struct OnboardingFooterActionTests {
 
     private func makeModelWithFoundCLI() -> OnboardingViewModel {
         let model = makeModel(phase: .detail(.codex))
-        model.profiles = ACPAgentProfile.defaultProfiles
+        model.profiles = ProviderProfile.defaultProfiles
         model.discoveryByProvider[.codex] = ProviderDiscoveryResult(
             provider    : .codex,
             bridge      : .codexCLI,

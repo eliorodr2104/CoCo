@@ -7,7 +7,7 @@ struct PermissionRulesView: View {
     let services: AppServices
 
     @State
-    private var rules: [ACPPermissionRule] = []
+    private var rules: [ProviderPermissionRule] = []
 
     var body: some View {
         SettingsSection(title: "\(SettingsItem.savedRules.title) (\(rules.count))", item: .savedRules) {
@@ -29,7 +29,7 @@ struct PermissionRulesView: View {
         .task { await reload() }
     }
 
-    private func ruleRow(_ rule: ACPPermissionRule) -> some View {
+    private func ruleRow(_ rule: ProviderPermissionRule) -> some View {
         HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
@@ -63,7 +63,7 @@ struct PermissionRulesView: View {
         .settingsBlock()
     }
 
-    private func color(of rule: ACPPermissionRule) -> Color {
+    private func color(of rule: ProviderPermissionRule) -> Color {
         guard rule.isFollowed else { return .secondary }
 
         return rule.decision == .allow ? .green : .red

@@ -1,39 +1,39 @@
 import Foundation
 
 /// Coordinates per-provider `ACPClient` instances, launch profiles, and shared MCP server configs.
-actor ACPProviderRegistry {
+actor ProviderRegistry {
 
     let diagnostics: ProviderDiagnosticsStore
 
     private let profileStore     : ProviderProfileStore?
     private let mcpStore         : MCPServerStore?
-    private var profiles         : [ModelProvider: ACPAgentProfile]
-    private var overrides        : [ModelProvider: ACPAgentProfile] = [:]
+    private var profiles         : [ModelProvider: ProviderProfile]
+    private var overrides        : [ModelProvider: ProviderProfile] = [:]
     /// The servers of the person's that chats can go to. Their keys are not here: each is read when its tool starts.
     private var apiProfiles      : [APIProfileKind: CLIProxyConfiguration] = [:]
     private var mcpServers       : [MCPServerConfig]
     private var projectMCP       : [UUID: [MCPServerConfig]] = [:]
-    private var clients          : [ModelProvider: any ACPClientProtocol] = [:]
+    private var clients          : [ModelProvider: any ProviderClientProtocol] = [:]
     /// Connections being opened, shared by the turns that ask for the same provider meanwhile.
-    private var connecting       : [ModelProvider: Task<Result<any ACPClientProtocol, ACPError>, Never>] = [:]
+    private var connecting       : [ModelProvider: Task<Result<any ProviderClientProtocol, ProviderError>, Never>] = [:]
     /// The turns under way, by who answers them. A connection is not closed under them.
     private var turns            : [UUID: ModelProvider] = [:]
     /// What the connections that stay open for their turns were started with, once their profile was changed.
-    private var outgoing         : [ModelProvider: ACPAgentProfile] = [:]
+    private var outgoing         : [ModelProvider: ProviderProfile] = [:]
     private var writes           = SerialTasks()
-    private let clientFactory    : @Sendable (ACPAgentProfile, (any ACPPermissionHandling)?, ProviderDiagnosticsStore) -> any ACPClientProtocol
-    private let permissionHandler: (any ACPPermissionHandling)?
+    private let clientFactory    : @Sendable (ProviderProfile, (any ProviderPermissionHandling)?, ProviderDiagnosticsStore) -> any ProviderClientProtocol
+    private let permissionHandler: (any ProviderPermissionHandling)?
     /// Reads the secret a Keychain reference stands for.
     private let secret           : @Sendable (String) throws -> String
 
     init(
-        profiles         : [ModelProvider: ACPAgentProfile] = ACPAgentProfile.defaultProfiles,
+        profiles         : [ModelProvider: ProviderProfile] = ProviderProfile.defaultProfiles,
         mcpServers       : [MCPServerConfig] = [],
-        permissionHandler: (any ACPPermissionHandling)? = nil,
+        permissionHandler: (any ProviderPermissionHandling)? = nil,
         diagnostics      : ProviderDiagnosticsStore = ProviderDiagnosticsStore(),
         profileStore     : ProviderProfileStore? = nil,
         mcpStore         : MCPServerStore? = nil,
-        clientFactory    : (@Sendable (ACPAgentProfile, (any ACPPermissionHandling)?, ProviderDiagnosticsStore) -> any ACPClientProtocol)? = nil,
+        clientFactory    : (@Sendable (ProviderProfile, (any ProviderPermissionHandling)?, ProviderDiagnosticsStore) -> any ProviderClientProtocol)? = nil,
         secret           : (@Sendable (String) throws -> String)? = nil
     ) {
         self.profiles          = profiles
@@ -105,7 +105,7 @@ actor ACPProviderRegistry {
         }
     }
 
-    func allProfiles() -> [ModelProvider: ACPAgentProfile] {
+    func allProfiles() -> [ModelProvider: ProviderProfile] {
         profiles
     }
 
@@ -113,7 +113,7 @@ actor ACPProviderRegistry {
         ModelProvider.allCases.filter { profiles[$0] != nil }
     }
 
-    func profile(for provider: ModelProvider) -> ACPAgentProfile? {
+    func profile(for provider: ModelProvider) -> ProviderProfile? {
         #if os(macOS)
         if let kind = APIProfileKind(provider: provider), let settings = apiProfiles[kind], let tool = tool(of: settings) {
             return settings.agentProfile(of: kind, through: tool)
@@ -136,15 +136,15 @@ actor ACPProviderRegistry {
     }
 
     /// The person's own Claude or Codex, wherever they said it is. One reached through an ACP adapter cannot do it.
-    private func tool(of settings: CLIProxyConfiguration) -> ACPAgentProfile? {
+    private func tool(of settings: CLIProxyConfiguration) -> ProviderProfile? {
         let runner = settings.usedRunner
         let own    = profiles[runner.provider]
-        return own?.bridge == runner.bridge ? own : ACPAgentProfile.defaultProfiles[runner.provider]
+        return own?.bridge == runner.bridge ? own : ProviderProfile.defaultProfiles[runner.provider]
     }
     #endif
 
     /// What the agent is started with, the key of an API profile included: it goes to the client and is not kept.
-    private func launchProfile(for provider: ModelProvider) throws(ACPError) -> ACPAgentProfile {
+    private func launchProfile(for provider: ModelProvider) throws(ProviderError) -> ProviderProfile {
         #if os(macOS)
         if let kind = APIProfileKind(provider: provider), let settings = apiProfiles[kind], let tool = tool(of: settings) {
             return try settings.launchProfile(of: kind, through: tool, secret: secret)
@@ -155,12 +155,12 @@ actor ACPProviderRegistry {
     }
 
     /// What the agent that answers now was started with: the profile in use, unless it changed under a turn.
-    func connectedProfile(for provider: ModelProvider) -> ACPAgentProfile? {
+    func connectedProfile(for provider: ModelProvider) -> ProviderProfile? {
         outgoing[provider] ?? profile(for: provider)
     }
 
     /// Applies to the next connection. Turns under way finish on the one they have.
-    func setProfile(_ profile: ACPAgentProfile) async throws(ACPError) {
+    func setProfile(_ profile: ProviderProfile) async throws(ProviderError) {
         let trimmed = profile.executable.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             throw .notReady("Executable path cannot be empty.")
@@ -213,7 +213,7 @@ actor ACPProviderRegistry {
 
     func resetProfile(for provider: ModelProvider) async {
         let isKept = keepForTurns(provider)
-        if let preset = ACPAgentProfile.defaultProfiles[provider] {
+        if let preset = ProviderProfile.defaultProfiles[provider] {
             profiles[provider] = preset
         } else {
             profiles.removeValue(forKey: provider)
@@ -254,8 +254,8 @@ actor ACPProviderRegistry {
     func effectiveMCPServers(
         for provider: ModelProvider,
         projectID   : UUID?,
-        capabilities: ACPAgentCapabilities
-    ) throws(ACPError) -> [MCPServerConfig] {
+        capabilities: ProviderCapabilities
+    ) throws(ProviderError) -> [MCPServerConfig] {
         let bridge  = connectedProfile(for: provider)?.bridge ?? .acp
         let servers = MCPServerResolver.resolve(
             global      : mcpServers,
@@ -302,7 +302,7 @@ actor ACPProviderRegistry {
         await writes.finish()
     }
 
-    private func resolvingSecrets(in config: MCPServerConfig) throws(ACPError) -> MCPServerConfig {
+    private func resolvingSecrets(in config: MCPServerConfig) throws(ProviderError) -> MCPServerConfig {
         var resolved = config
         resolved.transport = switch config.transport {
         case .stdio(let command, let args, let env):
@@ -318,7 +318,7 @@ actor ACPProviderRegistry {
     private func values(
         _ stored : [String: String],
         of server: String
-    ) throws(ACPError) -> [String: String] {
+    ) throws(ProviderError) -> [String: String] {
         #if os(macOS)
         var values = stored
         for (field, value) in stored where KeychainSecretStore.isReference(value) {
@@ -337,7 +337,7 @@ actor ACPProviderRegistry {
         #endif
     }
 
-    func client(for provider: ModelProvider) throws(ACPError) -> any ACPClientProtocol {
+    func client(for provider: ModelProvider) throws(ProviderError) -> any ProviderClientProtocol {
         if let existing = clients[provider] {
             return existing
         }
@@ -351,7 +351,7 @@ actor ACPProviderRegistry {
     func connect(
         provider  : ModelProvider,
         for turnID: UUID? = nil
-    ) async throws(ACPError) -> any ACPClientProtocol {
+    ) async throws(ProviderError) -> any ProviderClientProtocol {
         // A new turn may join the earlier connection, but not when that one leads to a server the person has left.
         if turnID != nil, APIProfileKind(provider: provider) != nil {
             // The turn before it can be over and not have let go of it yet.
@@ -364,8 +364,8 @@ actor ACPProviderRegistry {
         if let opening = connecting[provider] {
             return try await opening.value.get()
         }
-        let opening = Task { () async -> Result<any ACPClientProtocol, ACPError> in
-            do throws(ACPError) {
+        let opening = Task { () async -> Result<any ProviderClientProtocol, ProviderError> in
+            do throws(ProviderError) {
                 return .success(try await openConnection(provider: provider))
             } catch {
                 return .failure(error)
@@ -376,7 +376,7 @@ actor ACPProviderRegistry {
         return try await opening.value.get()
     }
 
-    private func openConnection(provider: ModelProvider) async throws(ACPError) -> any ACPClientProtocol {
+    private func openConnection(provider: ModelProvider) async throws(ProviderError) -> any ProviderClientProtocol {
         if let existing = clients[provider] {
             let state = await existing.connectionState()
             switch state {
@@ -418,8 +418,8 @@ actor ACPProviderRegistry {
         }
     }
 
-    func states() async -> [ModelProvider: ACPConnectionState] {
-        var snapshot: [ModelProvider: ACPConnectionState] = [:]
+    func states() async -> [ModelProvider: ProviderConnectionState] {
+        var snapshot: [ModelProvider: ProviderConnectionState] = [:]
         for (provider, client) in clients {
             snapshot[provider] = await client.connectionState()
         }
@@ -432,11 +432,11 @@ private actor UnavailableACPTransport: ACPTransport {
 
     let incomingLines: AsyncStream<Data> = AsyncStream { $0.finish() }
 
-    func start() async throws(ACPError) {
+    func start() async throws(ProviderError) {
         throw .transportFailed("Subprocess stdio transport is only available on macOS.")
     }
 
-    func sendLine(_ data: Data) async throws(ACPError) {
+    func sendLine(_ data: Data) async throws(ProviderError) {
         throw .processNotRunning
     }
 

@@ -8,10 +8,10 @@ struct ProviderDiagnosticsView: View {
     let services: AppServices
 
     @State
-    private var events: [ACPDiagnosticEvent] = []
+    private var events: [ProviderDiagnosticEvent] = []
 
     @State
-    private var openEvent: ACPDiagnosticEvent.ID?
+    private var openEvent: ProviderDiagnosticEvent.ID?
 
     @State
     private var copiedNotice = false

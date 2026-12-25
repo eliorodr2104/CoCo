@@ -1,7 +1,7 @@
 import Foundation
 
 /// Typed errors emitted by ACP transports, JSON-RPC clients, and provider lifecycle operations.
-nonisolated enum ACPError: Error, Sendable, Equatable, LocalizedError {
+nonisolated enum ProviderError: Error, Sendable, Equatable, LocalizedError {
 
     case executableNotFound(String)
     case processNotRunning

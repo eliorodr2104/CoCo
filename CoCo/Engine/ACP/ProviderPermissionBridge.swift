@@ -7,10 +7,10 @@ import Observation
 /// presented one at a time, in order; sessions that run side by side wait apart.
 @Observable
 @MainActor
-final class ACPPermissionBridge: ACPPermissionHandling {
+final class ProviderPermissionBridge: ProviderPermissionHandling {
 
     private struct Waiting {
-        let request     : ACPPermissionRequest
+        let request     : ProviderPermissionRequest
         let continuation: CheckedContinuation<String?, Never>
     }
 
@@ -18,9 +18,9 @@ final class ACPPermissionBridge: ACPPermissionHandling {
     private var questions: [UUID: CheckedContinuation<AgentInteraction.Resolution, Never>] = [:]
 
     /// Called when it is a request's turn to be answered.
-    var onRequest: ((ACPPermissionRequest) -> Void)?
+    var onRequest: ((ProviderPermissionRequest) -> Void)?
     /// Called once for every request that was answered or cancelled, with the option it got.
-    var onSettled: ((_ request: ACPPermissionRequest, _ optionID: String?) -> Void)?
+    var onSettled: ((_ request: ProviderPermissionRequest, _ optionID: String?) -> Void)?
 
     /// Called with a question as soon as it is asked. Without it nobody could answer, and questions are cancelled.
     var onQuestion: ((_ question: AgentInteraction, _ sessionID: String, _ provider: ModelProvider) -> Void)?
@@ -28,15 +28,15 @@ final class ACPPermissionBridge: ACPPermissionHandling {
     var onQuestionSettled: ((_ questionID: UUID, _ resolution: AgentInteraction.Resolution) -> Void)?
 
     /// The oldest request still unanswered.
-    var pendingRequest: ACPPermissionRequest? {
+    var pendingRequest: ProviderPermissionRequest? {
         waiting.first?.request
     }
 
-    func isPending(_ request: ACPPermissionRequest) -> Bool {
+    func isPending(_ request: ProviderPermissionRequest) -> Bool {
         waiting.contains { $0.request == request }
     }
 
-    nonisolated func chooseOption(for request: ACPPermissionRequest) async -> String? {
+    nonisolated func chooseOption(for request: ProviderPermissionRequest) async -> String? {
         await withTaskCancellationHandler {
             await presentAndAwait(request)
         } onCancel: {
@@ -85,7 +85,7 @@ final class ACPPermissionBridge: ACPPermissionHandling {
     /// Answers `request` and presents what its session asked next. False when nobody waits for it any more.
     @discardableResult
     func respond(
-        to request: ACPPermissionRequest,
+        to request: ProviderPermissionRequest,
         optionID  : String?
     ) -> Bool {
         guard let index = waiting.firstIndex(where: { $0.request == request }) else { return false }
@@ -117,7 +117,7 @@ final class ACPPermissionBridge: ACPPermissionHandling {
         }
     }
 
-    private func presentAndAwait(_ request: ACPPermissionRequest) async -> String? {
+    private func presentAndAwait(_ request: ProviderPermissionRequest) async -> String? {
         await withCheckedContinuation { continuation in
             guard !Task.isCancelled else {
                 continuation.resume(returning: nil)
@@ -129,7 +129,7 @@ final class ACPPermissionBridge: ACPPermissionHandling {
         }
     }
 
-    private static func sharesSession(_ one: ACPPermissionRequest, _ other: ACPPermissionRequest) -> Bool {
+    private static func sharesSession(_ one: ProviderPermissionRequest, _ other: ProviderPermissionRequest) -> Bool {
         one.sessionID == other.sessionID && one.provider == other.provider
     }
 }

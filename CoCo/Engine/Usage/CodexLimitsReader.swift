@@ -8,13 +8,13 @@ actor CodexLimitsReader {
     static let minimumInterval: TimeInterval = 15 * 60
 
     private let timeout      : Duration
-    private let makeTransport: @Sendable (ACPAgentProfile) -> any ACPTransport
+    private let makeTransport: @Sendable (ProviderProfile) -> any ACPTransport
     private var lastAttempt  : Date?
     private var latest       : ProviderLimits?
 
     init(
         timeout      : Duration = .seconds(8),
-        makeTransport: @escaping @Sendable (ACPAgentProfile) -> any ACPTransport = {
+        makeTransport: @escaping @Sendable (ProviderProfile) -> any ACPTransport = {
             StdioACPTransport(
                 executable : $0.executable,
                 arguments  : $0.arguments + ["app-server"],
@@ -27,7 +27,7 @@ actor CodexLimitsReader {
     }
 
     /// The newest answer, asking again only when the last question is old enough.
-    func limits(for profile: ACPAgentProfile, now: Date = .now) async -> ProviderLimits? {
+    func limits(for profile: ProviderProfile, now: Date = .now) async -> ProviderLimits? {
         guard profile.bridge == .codexCLI else { return nil }
         if let lastAttempt, now.timeIntervalSince(lastAttempt) < Self.minimumInterval {
             return latest

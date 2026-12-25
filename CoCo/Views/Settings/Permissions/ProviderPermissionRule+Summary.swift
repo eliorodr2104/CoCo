@@ -2,7 +2,7 @@
 import Foundation
 
 /// A saved rule as it is told in Settings.
-nonisolated extension ACPPermissionRule {
+nonisolated extension ProviderPermissionRule {
 
     /// What the agent asked to do.
     var actionTitle: String {

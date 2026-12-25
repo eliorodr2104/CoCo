@@ -9,7 +9,7 @@ import Testing
 @MainActor
 final class APIProfileRoutingTests {
 
-    private typealias Client = ConversationTurnIsolationTests.ScriptedFakeACPClient
+    private typealias Client = ConversationTurnIsolationTests.ScriptedFakeProviderClient
 
     private nonisolated static let key    = "sk-route-51c7"
     private nonisolated static let origin = "https://first.test:443"
@@ -68,9 +68,9 @@ final class APIProfileRoutingTests {
         tool       : URL,
         environment: [String: String] = [:],
         secret     : @escaping @Sendable (String) throws -> String
-    ) -> ACPProviderRegistry {
-        let own = ACPAgentProfile(provider: runner.provider, bridge: runner.bridge, executable: tool.path, environment: environment)
-        return ACPProviderRegistry(profiles: [runner.provider: own], secret: secret)
+    ) -> ProviderRegistry {
+        let own = ProviderProfile(provider: runner.provider, bridge: runner.bridge, executable: tool.path, environment: environment)
+        return ProviderRegistry(profiles: [runner.provider: own], secret: secret)
     }
 
     // MARK: - Claude
@@ -108,7 +108,7 @@ final class APIProfileRoutingTests {
     func claudeWithoutKey() async throws {
         let profile = try settings(.claude, address: "http://localhost:11434", keyOrigin: nil).launchProfile(
             of     : .ollama,
-            through: ACPAgentProfile(provider: .claudeCode, bridge: .claudeCLI, executable: "claude"),
+            through: ProviderProfile(provider: .claudeCode, bridge: .claudeCLI, executable: "claude"),
             secret : { _ in throw KeychainSecretError.missing }
         )
         #expect(profile.environment["ANTHROPIC_BASE_URL"] == "http://localhost:11434")
@@ -153,7 +153,7 @@ final class APIProfileRoutingTests {
     func codexWithoutKey() async throws {
         let profile = try settings(.codex, address: "http://localhost:11434", keyOrigin: nil).launchProfile(
             of     : .ollama,
-            through: ACPAgentProfile(provider: .codex, bridge: .codexCLI, executable: "codex"),
+            through: ProviderProfile(provider: .codex, bridge: .codexCLI, executable: "codex"),
             secret : { _ in throw KeychainSecretError.missing }
         )
         #expect(profile.modelProvider?.json["env_key"] == nil)
@@ -192,7 +192,7 @@ final class APIProfileRoutingTests {
         for runner in APIRunner.allCases {
             var settings = settings
             settings.runner = runner
-            let registry = ACPProviderRegistry(
+            let registry = ProviderRegistry(
                 clientFactory: { profile, _, _ in
                     isStarted.withLock { $0 = true }
                     return Client(provider: profile.provider)
@@ -203,7 +203,7 @@ final class APIProfileRoutingTests {
                 }
             )
             await registry.setAPIProfile(settings, for: .custom)
-            let error = await #expect(throws: ACPError.self) { try await registry.connect(provider: .customAPI, for: UUID()) }
+            let error = await #expect(throws: ProviderError.self) { try await registry.connect(provider: .customAPI, for: UUID()) }
             guard case .notReady(let words) = error else {
                 Issue.record("Not said in words: \(String(describing: error))")
                 return
@@ -216,20 +216,20 @@ final class APIProfileRoutingTests {
 
     @Test("A key that cannot be read stops the chat instead of going without it")
     func unreadableKey() async throws {
-        let registry = ACPProviderRegistry(
+        let registry = ProviderRegistry(
             clientFactory: { profile, _, _ in Client(provider: profile.provider) },
             secret       : { _ in throw KeychainSecretError.missing }
         )
         await registry.setAPIProfile(settings(.claude), for: .custom)
-        await #expect(throws: ACPError.self) { try await registry.connect(provider: .customAPI, for: UUID()) }
+        await #expect(throws: ProviderError.self) { try await registry.connect(provider: .customAPI, for: UUID()) }
     }
 
     // MARK: - Changes
 
     @Test("What the registry shows of a profile has no key, and the next connection is made with the new settings")
     func changes() async throws {
-        let given    = Mutex<[ACPAgentProfile]>([])
-        let registry = ACPProviderRegistry(
+        let given    = Mutex<[ProviderProfile]>([])
+        let registry = ProviderRegistry(
             clientFactory: { profile, _, _ in
                 given.withLock { $0.append(profile) }
                 return Client(provider: profile.provider)
@@ -246,7 +246,7 @@ final class APIProfileRoutingTests {
         await registry.setAPIProfile(settings(.codex, address: "https://second.test", keyOrigin: "https://second.test:443"), for: .custom)
         #expect(await first.connectionState().isReady)
         #expect(await registry.connectedProfile(for: .customAPI)?.bridge == .claudeCLI)
-        await #expect(throws: ACPError.self) { try await registry.connect(provider: .customAPI, for: UUID()) }
+        await #expect(throws: ProviderError.self) { try await registry.connect(provider: .customAPI, for: UUID()) }
 
         // One sent as the turn ends waits for it to let go.
         let next = Task { try await registry.connect(provider: .customAPI, for: UUID()) }
@@ -261,10 +261,10 @@ final class APIProfileRoutingTests {
     @Test("A profile changed in Settings is the one chats use, and launching asks neither the server nor the Keychain")
     func followsTheStore() async throws {
         let reads    = Mutex(0)
-        let given    = Mutex<[ACPAgentProfile]>([])
+        let given    = Mutex<[ProviderProfile]>([])
         let server   = StubServer(models: ["m-2", "m-1"])
         let keychain = FakeKeychain()
-        let registry = ACPProviderRegistry(
+        let registry = ProviderRegistry(
             clientFactory: { profile, _, _ in
                 given.withLock { $0.append(profile) }
                 return Client(provider: profile.provider)
@@ -277,7 +277,7 @@ final class APIProfileRoutingTests {
         try await CLIProxyConfigurationFile(fileURL: folder.appending(path: "api-profile-ollama.json"))
             .save(CLIProxyConfiguration(isEnabled: true, baseURLString: server.address, keyOrigin: server.address + ":443"))
         let services = AppServices(
-            permissionPolicy : ACPPermissionPolicy(storageURL: nil),
+            permissionPolicy : ProviderPermissionPolicy(storageURL: nil),
             acpRegistry      : registry,
             preferencesStore : PreferencesStore(fileURL: nil),
             shortcutStore    : ShortcutBindingsStore(fileURL: nil),
@@ -317,7 +317,7 @@ final class APIProfileRoutingTests {
         try store.setBaseURL("https://second.test")
         await services.finishWrites()
         #expect(store.configuration.modelIDs == nil)
-        await #expect(throws: ACPError.self) { try await registry.connect(provider: .ollama) }
+        await #expect(throws: ProviderError.self) { try await registry.connect(provider: .ollama) }
 
         // Each profile has its own keys: this one's is not the proxy's.
         #expect(keychain.contents.keys.allSatisfy { $0.contains("api-ollama") })

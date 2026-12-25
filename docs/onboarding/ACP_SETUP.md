@@ -4,7 +4,7 @@ This document captures the exact setup, bridge selection, authentication flow, M
 
 ## 1. Bridge Matrix
 
-CoCo routes every provider through a single `ACPClientProtocol` interface (`CoCo/Core/ACP/ACPClientProtocol.swift`). Depending on what each CLI natively supports, `ACPProviderRegistry` selects one of three concrete bridges:
+CoCo routes every provider through a single `ProviderClientProtocol` interface (`CoCo/Core/ACP/ProviderClientProtocol.swift`). Depending on what each CLI natively supports, `ProviderRegistry` selects one of three concrete bridges:
 
 | Provider | Bridge | Default Command | Auth / Login Command | MCP Injection |
 |---|---|---|---|---|
@@ -48,7 +48,7 @@ Onboarding should mark each provider as one of:
 ## 4. Permission Handling
 
 - Native ACP agents (`.acp`) send bidirectional `session/request_permission` requests.
-- `ACPPermissionBridge` suspends the JSON-RPC call and shows the request as a card in the transcript (`AgentInteractionBubbleView`).
+- `ProviderPermissionBridge` suspends the JSON-RPC call and shows the request as a card in the transcript (`AgentInteractionBubbleView`).
 - Questions take the same way: `elicitation/create` forms of ACP agents (`ACPElicitationForm`) and Claude's `AskUserQuestion` become question cards, in the chat whose turn asks. A card goes when its turn ends, the agent disconnects or it withdraws the question (`$/cancel_request`, `control_cancel_request`). Without a permission handler neither is offered to the agent.
 - The sidebar thread status automatically switches to `.waiting` while awaiting an approval or an answer and back to `.working` once given.
 
@@ -62,7 +62,7 @@ Onboarding should mark each provider as one of:
 
 ## 6. Observed Machine Verification (2026-12-21)
 
-Verified live through CoCo's `ACPProviderRegistry`. The `claudeCode` and `codex` rows are of the one-shot clients CoCo had then, which `ClaudeSessionClient` and `CodexAppServerClient` have replaced:
+Verified live through CoCo's `ProviderRegistry`. The `claudeCode` and `codex` rows are of the one-shot clients CoCo had then, which `ClaudeSessionClient` and `CodexAppServerClient` have replaced:
 
 | Provider | Binary & Version | Bridge State & Capabilities | Live Turn / Session Result |
 |---|---|---|---|
@@ -73,4 +73,4 @@ Verified live through CoCo's `ACPProviderRegistry`. The `claudeCode` and `codex`
 
 Earlier isolated verification also passed:
 - Mock stdio NDJSON loopback (`StdioACPTransport` + `ACPClient`).
-- Multi-turn `ACPClient` + `ACPPermissionBridge` + `ACPTurnAdapter` + `InMemoryConversationSource`.
+- Multi-turn `ACPClient` + `ProviderPermissionBridge` + `ProviderTurnAdapter` + `InMemoryConversationSource`.

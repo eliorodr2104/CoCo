@@ -12,7 +12,7 @@ struct ConversationHandoffTests {
     private struct Chat {
         let vm     : ConversationViewModel
         let source : InMemoryConversationSource
-        let clients: [ModelProvider: Isolation.ScriptedFakeACPClient]
+        let clients: [ModelProvider: Isolation.ScriptedFakeProviderClient]
         let id     : UUID
         let folder : URL
 
@@ -42,16 +42,16 @@ struct ConversationHandoffTests {
     ) throws -> Chat {
         let providers: [ModelProvider] = [.claudeCode, .codex]
         let clients  = Dictionary(uniqueKeysWithValues: providers.map {
-            ($0, Isolation.ScriptedFakeACPClient(provider: $0, sessionID: "s-\($0.rawValue)", remoteID: "r-\($0.rawValue)"))
+            ($0, Isolation.ScriptedFakeProviderClient(provider: $0, sessionID: "s-\($0.rawValue)", remoteID: "r-\($0.rawValue)"))
         })
         let folder = try Isolation().makeTempDir()
         let vm = ConversationViewModel(
             conversationID: id,
             source        : source,
             workspace     : Isolation.NoopWorkspaceOpening(),
-            acpRegistry   : ACPProviderRegistry(
+            acpRegistry   : ProviderRegistry(
                 profiles     : Dictionary(uniqueKeysWithValues: providers.map {
-                    ($0, ACPAgentProfile(provider: $0, bridge: .acp, executable: $0.rawValue))
+                    ($0, ProviderProfile(provider: $0, bridge: .acp, executable: $0.rawValue))
                 }),
                 profileStore : ProviderProfileStore(fileURL: nil),
                 mcpStore     : MCPServerStore(fileURL: nil),

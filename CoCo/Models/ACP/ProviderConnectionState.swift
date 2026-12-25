@@ -1,12 +1,12 @@
 import Foundation
 
 /// Lifecycle state of a single ACP provider connection.
-nonisolated enum ACPConnectionState: Sendable, Hashable {
+nonisolated enum ProviderConnectionState: Sendable, Hashable {
 
     case disconnected
     case starting
     case initializing
-    case ready(agentName: String?, capabilities: ACPAgentCapabilities)
+    case ready(agentName: String?, capabilities: ProviderCapabilities)
     case failed(reason: String)
 
     var isReady: Bool {

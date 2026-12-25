@@ -30,7 +30,7 @@ actor StdioACPTransport: ACPTransport {
     private var process       : Process?
     private var waiter        : Task<Int32, Never>?
     private var events        : AsyncStream<Event>.Continuation?
-    private var writes        : [UUID: CheckedContinuation<ACPError?, Never>] = [:]
+    private var writes        : [UUID: CheckedContinuation<ProviderError?, Never>] = [:]
     private var exitStatus    : Int32?
     private var hasAllOutput  = false
     private var stdinHandle   : FileHandle?
@@ -63,7 +63,7 @@ actor StdioACPTransport: ACPTransport {
         self.lineYield = continuation
     }
 
-    init(profile: ACPAgentProfile) {
+    init(profile: ProviderProfile) {
         self.init(
             executable : profile.executable,
             arguments  : profile.arguments,
@@ -71,7 +71,7 @@ actor StdioACPTransport: ACPTransport {
         )
     }
 
-    func start() async throws(ACPError) {
+    func start() async throws(ProviderError) {
         guard !isRunning else { return }
 
         guard let resolvedPath = Self.resolveExecutable(executable) else {
@@ -149,7 +149,7 @@ actor StdioACPTransport: ACPTransport {
         isRunning    = true
     }
 
-    func sendLine(_ data: Data) async throws(ACPError) {
+    func sendLine(_ data: Data) async throws(ProviderError) {
         guard isRunning, let stdinHandle else {
             throw .processNotRunning
         }
@@ -164,7 +164,7 @@ actor StdioACPTransport: ACPTransport {
         let failure = await withCheckedContinuation { continuation in
             writes[id] = continuation
             writer.async {
-                var failure: ACPError?
+                var failure: ProviderError?
                 do {
                     try stdinHandle.write(contentsOf: payload)
                 } catch {
@@ -176,7 +176,7 @@ actor StdioACPTransport: ACPTransport {
         if let failure { throw failure }
     }
 
-    private func endWrite(_ id: UUID, _ failure: ACPError?) {
+    private func endWrite(_ id: UUID, _ failure: ProviderError?) {
         writes.removeValue(forKey: id)?.resume(returning: failure)
     }
 

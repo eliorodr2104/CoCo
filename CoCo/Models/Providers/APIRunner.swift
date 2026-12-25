@@ -13,7 +13,7 @@ nonisolated enum APIRunner: String, Sendable, Codable, CaseIterable {
         }
     }
 
-    var bridge: ACPAgentProfile.BridgeKind {
+    var bridge: ProviderProfile.BridgeKind {
         switch self {
             case .claude: .claudeCLI
             case .codex:  .codexCLI

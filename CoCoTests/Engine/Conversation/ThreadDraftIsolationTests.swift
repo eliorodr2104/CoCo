@@ -15,8 +15,8 @@ struct ThreadDraftIsolationTests {
     }
 
     private func makeViewModel(initialConversationID: UUID) -> ConversationViewModel {
-        let bridge   = ACPPermissionBridge()
-        let registry = ACPProviderRegistry(
+        let bridge   = ProviderPermissionBridge()
+        let registry = ProviderRegistry(
             permissionHandler: bridge,
             profileStore     : ProviderProfileStore(fileURL: nil),
             mcpStore         : MCPServerStore(fileURL: nil)

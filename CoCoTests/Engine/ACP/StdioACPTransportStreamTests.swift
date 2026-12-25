@@ -66,14 +66,14 @@ struct StdioACPTransportStreamTests {
         try await Task.sleep(for: .milliseconds(100))
 
         await transport.stop()
-        await #expect(throws: ACPError.self) { try await write.value }
+        await #expect(throws: ProviderError.self) { try await write.value }
     }
 
     @Test("A write nobody reads gives up in time")
     func limitsAWrite() async throws {
         let transport = shell("exec sleep 60", writeLimit: .milliseconds(100))
         try await transport.start()
-        await #expect(throws: ACPError.transportFailed("The agent stopped reading what it is sent.")) {
+        await #expect(throws: ProviderError.transportFailed("The agent stopped reading what it is sent.")) {
             try await transport.sendLine(Data(count: 1_024 * 1_024))
         }
         await transport.stop()

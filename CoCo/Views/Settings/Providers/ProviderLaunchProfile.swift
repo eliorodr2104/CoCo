@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 struct ProviderLaunchProfile: View {
 
     let services: AppServices
-    let profile : ACPAgentProfile
+    let profile : ProviderProfile
     /// Reads everything again.
     let onChange: () async -> Void
 

@@ -1,7 +1,7 @@
 import Foundation
 
 /// Capabilities advertised by the agent during ACP `initialize`.
-nonisolated struct ACPAgentCapabilities: Sendable, Hashable, Codable {
+nonisolated struct ProviderCapabilities: Sendable, Hashable, Codable {
 
     var loadSession    : Bool
     var resumeSession  : Bool

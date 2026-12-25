@@ -4,7 +4,7 @@ import Testing
 @testable import CoCo
 
 /// Words that come in many small pieces are written in groups, and none is lost or out of its place.
-extension ACPTurnAdapterTests {
+extension ProviderTurnAdapterTests {
 
     /// Keeps every write in the order it came.
     private actor WriteLog: ConversationWriting {
@@ -66,14 +66,14 @@ extension ACPTurnAdapterTests {
         _ log         : WriteLog,
         every interval: Duration = .seconds(3_600),
         onRefresh     : @escaping () -> Void = {}
-    ) -> ACPTurnAdapter {
-        ACPTurnAdapter(store: log, conversationID: UUID(), writeInterval: interval, onRefresh: onRefresh)
+    ) -> ProviderTurnAdapter {
+        ProviderTurnAdapter(store: log, conversationID: UUID(), writeInterval: interval, onRefresh: onRefresh)
     }
 
-    private func say(_ text: String) -> ACPSessionUpdate { .agentMessageChunk(sessionID: "s", text: text) }
-    private func think(_ text: String) -> ACPSessionUpdate { .agentThoughtChunk(sessionID: "s", text: text) }
-    private func tool(_ status: ACPToolCallUpdate.Status) -> ACPSessionUpdate {
-        .toolCallUpdate(sessionID: "s", update: ACPToolCallUpdate(toolCallID: "a", title: "ls", kind: .execute, status: status))
+    private func say(_ text: String) -> ProviderSessionUpdate { .agentMessageChunk(sessionID: "s", text: text) }
+    private func think(_ text: String) -> ProviderSessionUpdate { .agentThoughtChunk(sessionID: "s", text: text) }
+    private func tool(_ status: ProviderToolCallUpdate.Status) -> ProviderSessionUpdate {
+        .toolCallUpdate(sessionID: "s", update: ProviderToolCallUpdate(toolCallID: "a", title: "ls", kind: .execute, status: status))
     }
 
     private func waitForLast(_ expected: String, in log: WriteLog) async -> Bool {
@@ -127,7 +127,7 @@ extension ACPTurnAdapterTests {
         // Ends in the middle of a sentence, which goes on.
         await adapter.consume(tool(.completed))
         await adapter.consume(say("e"))
-        await adapter.consume(.permissionRequested(ACPPermissionRequest(requestID: 1, sessionID: "s", toolCall: nil, options: [])))
+        await adapter.consume(.permissionRequested(ProviderPermissionRequest(requestID: 1, sessionID: "s", toolCall: nil, options: [])))
         #expect(await log.writes.last == "responding: cde")
         await adapter.consume(say("f"))
         await adapter.consume(.agentMessageEnded(sessionID: "s"))

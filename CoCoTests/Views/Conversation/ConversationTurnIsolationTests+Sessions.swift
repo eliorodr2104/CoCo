@@ -6,16 +6,16 @@ import Testing
 /// A chat that goes on in the session its agent already has, and words that join a turn under way.
 extension ConversationTurnIsolationTests {
 
-    private actor RememberingAgent: ACPClientProtocol {
+    private actor RememberingAgent: ProviderClientProtocol {
 
         let provider = ModelProvider.codex
-        let updates : AsyncStream<ACPSessionUpdate>
+        let updates : AsyncStream<ProviderSessionUpdate>
 
-        private let continuation: AsyncStream<ACPSessionUpdate>.Continuation
+        private let continuation: AsyncStream<ProviderSessionUpdate>.Continuation
         private let known       : Set<String>
         private let takesSteers : Bool
         private let gate        : AsyncGate?
-        private var state       = ACPConnectionState.disconnected
+        private var state       = ProviderConnectionState.disconnected
 
         private(set) var origins: [SessionOrigin] = []
         private(set) var prompts: [String] = []
@@ -28,27 +28,27 @@ extension ConversationTurnIsolationTests {
             (updates, continuation) = AsyncStream.makeStream()
         }
 
-        func connectionState() async -> ACPConnectionState { state }
-        func connect() async throws(ACPError) { state = .ready(agentName: "Agent", capabilities: ACPAgentCapabilities(resumeSession: true)) }
+        func connectionState() async -> ProviderConnectionState { state }
+        func connect() async throws(ProviderError) { state = .ready(agentName: "Agent", capabilities: ProviderCapabilities(resumeSession: true)) }
         func disconnect() async { continuation.finish() }
-        func cancel(sessionID: String) async throws(ACPError) {}
+        func cancel(sessionID: String) async throws(ProviderError) {}
         func remoteSessionID(for sessionID: String) async -> String? { sessionID }
-        func newSession(cwd: String, mcpServers: [MCPServerConfig]) async throws(ACPError) -> String { "new" }
+        func newSession(cwd: String, mcpServers: [MCPServerConfig]) async throws(ProviderError) -> String { "new" }
 
-        func openSession(cwd: String, mcpServers: [MCPServerConfig], from origin: SessionOrigin) async throws(ACPError) -> OpenedSession {
+        func openSession(cwd: String, mcpServers: [MCPServerConfig], from origin: SessionOrigin) async throws(ProviderError) -> OpenedSession {
             origins.append(origin)
             if case .resume(let id) = origin, known.contains(id) { return OpenedSession(id: id, remembers: true) }
             return OpenedSession(id: "new", remembers: false)
         }
 
-        func prompt(sessionID: String, blocks: [ACPContentBlock]) async throws(ACPError) -> String {
+        func prompt(sessionID: String, blocks: [ProviderContentBlock]) async throws(ProviderError) -> String {
             prompts.append(blocks.compactMap(\.plainText).joined())
             if prompts.count == 1 { await gate?.enterAndWait() }
             continuation.yield(.turnCompleted(sessionID: sessionID, stopReason: "end_turn"))
             return "end_turn"
         }
 
-        func steer(sessionID: String, blocks: [ACPContentBlock]) async -> Bool {
+        func steer(sessionID: String, blocks: [ProviderContentBlock]) async -> Bool {
             steers.append(blocks.compactMap(\.plainText).joined())
             return takesSteers
         }
@@ -64,8 +64,8 @@ extension ConversationTurnIsolationTests {
             conversationID: id,
             source        : source,
             workspace     : NoopWorkspaceOpening(),
-            acpRegistry   : ACPProviderRegistry(
-                profiles     : [.codex: ACPAgentProfile(provider: .codex, bridge: .acp, executable: "codex")],
+            acpRegistry   : ProviderRegistry(
+                profiles     : [.codex: ProviderProfile(provider: .codex, bridge: .acp, executable: "codex")],
                 profileStore : ProviderProfileStore(fileURL: nil),
                 mcpStore     : MCPServerStore(fileURL: nil),
                 clientFactory: { _, _, _ in agent }

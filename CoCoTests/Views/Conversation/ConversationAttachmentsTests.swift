@@ -9,27 +9,27 @@ import Testing
 @Suite("Conversation attachments")
 final class ConversationAttachmentsTests {
 
-    private actor RecordingClient: ACPClientProtocol {
+    private actor RecordingClient: ProviderClientProtocol {
 
         nonisolated let provider = ModelProvider.codex
-        nonisolated let updates  = AsyncStream<ACPSessionUpdate> { $0.finish() }
-        private(set) var blocks: [ACPContentBlock] = []
-        let capabilities: ACPAgentCapabilities
+        nonisolated let updates  = AsyncStream<ProviderSessionUpdate> { $0.finish() }
+        private(set) var blocks: [ProviderContentBlock] = []
+        let capabilities: ProviderCapabilities
         private var failures: Int
 
-        init(_ capabilities: ACPAgentCapabilities, failures: Int = 0) {
+        init(_ capabilities: ProviderCapabilities, failures: Int = 0) {
             self.capabilities = capabilities
             self.failures     = failures
         }
 
-        func connectionState() async -> ACPConnectionState { .ready(agentName: nil, capabilities: capabilities) }
-        func connect() async throws(ACPError) {}
+        func connectionState() async -> ProviderConnectionState { .ready(agentName: nil, capabilities: capabilities) }
+        func connect() async throws(ProviderError) {}
         func disconnect() async {}
-        func newSession(cwd: String, mcpServers: [MCPServerConfig]) async throws(ACPError) -> String { "s" }
-        func cancel(sessionID: String) async throws(ACPError) {}
-        func respondToPermission(requestID: ACPRequestID, optionID: String?) async throws(ACPError) {}
+        func newSession(cwd: String, mcpServers: [MCPServerConfig]) async throws(ProviderError) -> String { "s" }
+        func cancel(sessionID: String) async throws(ProviderError) {}
+        func respondToPermission(requestID: ACPRequestID, optionID: String?) async throws(ProviderError) {}
 
-        func prompt(sessionID: String, blocks: [ACPContentBlock]) async throws(ACPError) -> String {
+        func prompt(sessionID: String, blocks: [ProviderContentBlock]) async throws(ProviderError) -> String {
             if failures > 0 {
                 failures -= 1
                 throw .transportFailed("offline")
@@ -51,20 +51,20 @@ final class ConversationAttachmentsTests {
     }
 
     private func conversation(
-        _ client : RecordingClient = RecordingClient(ACPAgentCapabilities(imageInput: true)),
+        _ client : RecordingClient = RecordingClient(ProviderCapabilities(imageInput: true)),
         _ source : InMemoryConversationSource = InMemoryConversationSource()
     ) -> ConversationViewModel {
         let conversation = ConversationViewModel(
             conversationID  : UUID(),
             source          : source,
             workspace       : SystemWorkspaceOpening(),
-            acpRegistry     : ACPProviderRegistry(
-                profiles     : [.codex: ACPAgentProfile(provider: .codex, executable: "codex")],
+            acpRegistry     : ProviderRegistry(
+                profiles     : [.codex: ProviderProfile(provider: .codex, executable: "codex")],
                 profileStore : ProviderProfileStore(fileURL: nil),
                 mcpStore     : MCPServerStore(fileURL: nil),
                 clientFactory: { _, _, _ in client }
             ),
-            permissionPolicy: ACPPermissionPolicy(storageURL: nil),
+            permissionPolicy: ProviderPermissionPolicy(storageURL: nil),
             attachmentStore : store
         )
         conversation.composer.selectModel(ModelSelection(provider: .codex, model: "m", effort: .low))
@@ -103,7 +103,7 @@ final class ConversationAttachmentsTests {
 
     @Test("A message does not leave without the file still being read, nor while another chat reads one")
     func waitsForItsFiles() async throws {
-        let client = RecordingClient(ACPAgentCapabilities(imageInput: true))
+        let client = RecordingClient(ProviderCapabilities(imageInput: true))
         let conversation = conversation(client)
         let composer     = conversation.composer
         conversation.workingDirectoryProvider = { [folder] _ in folder }
@@ -166,7 +166,7 @@ final class ConversationAttachmentsTests {
 
     @Test("The agent receives the picture itself, and then CoCo forgets it")
     func delivers() async throws {
-        let client = RecordingClient(ACPAgentCapabilities(imageInput: true))
+        let client = RecordingClient(ProviderCapabilities(imageInput: true))
         let conversation = conversation(client)
         conversation.workingDirectoryProvider = { [folder] _ in folder }
         conversation.attach([.pasted(try image(), name: "Pasted Image.png")])
@@ -187,7 +187,7 @@ final class ConversationAttachmentsTests {
 
     @Test("A message that did not reach the agent keeps its pasted image, to be asked again", arguments: [false, true])
     func keepsWhatFailed(failsAtTheAgent: Bool) async throws {
-        let client = RecordingClient(ACPAgentCapabilities(imageInput: true), failures: failsAtTheAgent ? 1 : 0)
+        let client = RecordingClient(ProviderCapabilities(imageInput: true), failures: failsAtTheAgent ? 1 : 0)
         let source = InMemoryConversationSource()
         let first  = conversation(client, source)
         // Without a folder the message fails before any agent is asked.
@@ -236,7 +236,7 @@ final class ConversationAttachmentsTests {
 
     @Test("Quotes go ahead of the message and of its files: sent, queued, steered or sent now", arguments: 0 ..< 4)
     func deliversQuotes(way: Int) async throws {
-        let client = RecordingClient(ACPAgentCapabilities(imageInput: true))
+        let client = RecordingClient(ProviderCapabilities(imageInput: true))
         let source = InMemoryConversationSource()
         let conversation = conversation(client, source)
         conversation.workingDirectoryProvider = { [folder] _ in folder }
@@ -281,7 +281,7 @@ final class ConversationAttachmentsTests {
     func tellsAboutLinks() async throws {
         let archive = folder.appending(path: "backup.zip")
         try Data([0x50, 0x4B, 0x00]).write(to: archive)
-        let client = RecordingClient(ACPAgentCapabilities())
+        let client = RecordingClient(ProviderCapabilities())
         let conversation = conversation(client)
         conversation.workingDirectoryProvider = { [folder] _ in folder }
         conversation.attach([.file(archive)])
@@ -296,7 +296,7 @@ final class ConversationAttachmentsTests {
     @Test("Without a folder the message fails in plain words")
     func explainsAMissingFolder() async throws {
         let source = InMemoryConversationSource()
-        let conversation = conversation(RecordingClient(ACPAgentCapabilities()), source)
+        let conversation = conversation(RecordingClient(ProviderCapabilities()), source)
         conversation.composer.draft = "Hello"
         conversation.sendOrQueue()
 

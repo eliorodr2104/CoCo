@@ -6,8 +6,8 @@ extension ACPClient {
     static func parseSessionOptions(
         from json               : JSONValue,
         advertisesDynamicOptions: Bool,
-        fallback                : ACPSessionOptions? = nil
-    ) -> ACPSessionOptions? {
+        fallback                : ProviderSessionOptions? = nil
+    ) -> ProviderSessionOptions? {
         var modelID         : String?
         var reasoningEffort : ReasoningEffort?
         var models          : [ModelInfo] = []
@@ -119,7 +119,7 @@ extension ACPClient {
             }
         }
 
-        return ACPSessionOptions(
+        return ProviderSessionOptions(
             modelID                 : modelID ?? fallback?.modelID,
             reasoningEffort         : reasoningEffort ?? fallback?.reasoningEffort,
             availableModels         : resolvedModels,

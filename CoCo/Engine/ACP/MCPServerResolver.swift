@@ -32,8 +32,8 @@ nonisolated enum MCPServerResolver {
     static func resolve(
         global      : [MCPServerConfig],
         project     : [MCPServerConfig],
-        bridge      : ACPAgentProfile.BridgeKind,
-        capabilities: ACPAgentCapabilities? = nil
+        bridge      : ProviderProfile.BridgeKind,
+        capabilities: ProviderCapabilities? = nil
     ) -> [EffectiveServer] {
         var merged: [UUID: (config: MCPServerConfig, source: EffectiveServer.Source)] = [:]
         for server in global {

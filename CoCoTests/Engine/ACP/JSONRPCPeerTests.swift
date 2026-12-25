@@ -15,7 +15,7 @@ struct JSONRPCPeerTests {
     }
 
     private func open(
-        recognize: @escaping @Sendable (JSONValue) -> ACPError? = { _ in nil },
+        recognize: @escaping @Sendable (JSONValue) -> ProviderError? = { _ in nil },
         onSend   : ScriptedACPTransport.SendHandler? = nil
     ) async throws -> (peer: JSONRPCPeer, transport: ScriptedACPTransport, heard: Heard) {
         let transport = ScriptedACPTransport(onSend: onSend)
@@ -55,10 +55,10 @@ struct JSONRPCPeerTests {
     }
 
     @Test("A refusal keeps its code and words, unless more is seen in it", arguments: [
-        ("{}", ACPError.rpcError(code: -32000, message: "No")),
+        ("{}", ProviderError.rpcError(code: -32000, message: "No")),
         (#"{"known":true}"#, .signInRequired(.codex)),
     ])
-    func recognizesErrors(data: String, expected: ACPError) async throws {
+    func recognizesErrors(data: String, expected: ProviderError) async throws {
         let (peer, _, _) = try await open(recognize: { $0["data"]?["known"] == nil ? nil : .signInRequired(.codex) }) { message, transport in
             guard let id = message["id"]?.intValue else { return }
             await transport.emitRaw(Data(#"{"id":\#(id),"error":{"code":-32000,"message":"No","data":\#(data)}}"#.utf8))
@@ -72,14 +72,14 @@ struct JSONRPCPeerTests {
         let (peer, transport, _) = try await open()
         let patient = Task { try await peer.ask("patient", within: nil) }
         await transport.waitForSentCount(1)
-        await #expect(throws: ACPError.timeout(method: "hasty")) { try await peer.ask("hasty", within: .milliseconds(20)) }
+        await #expect(throws: ProviderError.timeout(method: "hasty")) { try await peer.ask("hasty", within: .milliseconds(20)) }
         await transport.emitRaw(Data(#"{"id":1,"result":true}"#.utf8))
         #expect(try await patient.value == .bool(true))
         await peer.stop()
     }
 
-    @Test("Stopping settles what is open, with the reason it is given", arguments: [ACPError.cancelled, nil])
-    func stops(reason: ACPError?) async throws {
+    @Test("Stopping settles what is open, with the reason it is given", arguments: [ProviderError.cancelled, nil])
+    func stops(reason: ProviderError?) async throws {
         let (peer, transport, _) = try await open()
         let question = Task { try await peer.ask("go", within: nil) }
         await transport.waitForSentCount(1)
@@ -97,10 +97,10 @@ struct JSONRPCPeerTests {
         }
         await transport.waitForSentCount(1)
         await transport.closeIncoming()
-        await #expect(throws: ACPError.processNotRunning) { try await question.value }
+        await #expect(throws: ProviderError.processNotRunning) { try await question.value }
         #expect(heard.all == ["gone", "failed"])
         // This transport would still take it, and nobody would ever answer.
-        await #expect(throws: ACPError.processNotRunning) { try await peer.ask("late", within: nil) }
+        await #expect(throws: ProviderError.processNotRunning) { try await peer.ask("late", within: nil) }
         #expect(await transport.sentCount() == 1)
     }
 }

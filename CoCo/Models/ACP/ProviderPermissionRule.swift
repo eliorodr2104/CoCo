@@ -2,7 +2,7 @@ import Foundation
 
 /// Explicit user-approved permission rule strictly scoped to a single provider, project folder,
 /// tool kind, action title and target (`COCO-006`).
-nonisolated struct ACPPermissionRule: Sendable, Hashable, Identifiable, Codable {
+nonisolated struct ProviderPermissionRule: Sendable, Hashable, Identifiable, Codable {
 
     enum Decision: String, Sendable, Hashable, Codable {
         case allow
@@ -12,7 +12,7 @@ nonisolated struct ACPPermissionRule: Sendable, Hashable, Identifiable, Codable 
     let id         : UUID
     let provider   : ModelProvider
     let projectPath: String
-    let toolKind   : ACPToolCallUpdate.Kind?
+    let toolKind   : ProviderToolCallUpdate.Kind?
     let matchTitle : String
     /// The resolved paths and the command it covers. Empty only in rules saved before targets were.
     let targets    : [String]
@@ -23,7 +23,7 @@ nonisolated struct ACPPermissionRule: Sendable, Hashable, Identifiable, Codable 
         id         : UUID = UUID(),
         provider   : ModelProvider,
         projectPath: String,
-        toolKind   : ACPToolCallUpdate.Kind?,
+        toolKind   : ProviderToolCallUpdate.Kind?,
         matchTitle : String,
         targets    : [String],
         decision   : Decision,
@@ -44,7 +44,7 @@ nonisolated struct ACPPermissionRule: Sendable, Hashable, Identifiable, Codable 
         id          = try container.decode(UUID.self, forKey: .id)
         provider    = try container.decode(ModelProvider.self, forKey: .provider)
         projectPath = try container.decode(String.self, forKey: .projectPath)
-        toolKind    = try container.decodeIfPresent(ACPToolCallUpdate.Kind.self, forKey: .toolKind)
+        toolKind    = try container.decodeIfPresent(ProviderToolCallUpdate.Kind.self, forKey: .toolKind)
         matchTitle  = try container.decode(String.self, forKey: .matchTitle)
         targets     = try container.decodeIfPresent([String].self, forKey: .targets) ?? []
         decision    = try container.decode(Decision.self, forKey: .decision)
@@ -54,7 +54,7 @@ nonisolated struct ACPPermissionRule: Sendable, Hashable, Identifiable, Codable 
     func matches(
         provider   : ModelProvider,
         projectPath: String,
-        toolKind   : ACPToolCallUpdate.Kind?,
+        toolKind   : ProviderToolCallUpdate.Kind?,
         title      : String,
         targets    : [String]
     ) -> Bool {

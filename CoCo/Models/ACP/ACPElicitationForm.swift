@@ -127,7 +127,7 @@ nonisolated struct ACPElicitationForm: Sendable {
 
     /// Asks all of it, and returns the result the agent waits for. One question skipped or withdrawn cancels the form.
     func result(
-        asking handler: any ACPPermissionHandling,
+        asking handler: any ProviderPermissionHandling,
         in sessionID  : String,
         of provider   : ModelProvider
     ) async -> JSONValue {

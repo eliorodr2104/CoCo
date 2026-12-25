@@ -8,36 +8,36 @@ import Testing
 extension ConversationTurnIsolationTests {
 
     /// Says yes to all it is asked, unless told to fail or to wait.
-    private actor Agent: ACPClientProtocol {
+    private actor Agent: ProviderClientProtocol {
 
         let provider: ModelProvider
-        let updates : AsyncStream<ACPSessionUpdate>
+        let updates : AsyncStream<ProviderSessionUpdate>
 
-        private let continuation: AsyncStream<ACPSessionUpdate>.Continuation
+        private let continuation: AsyncStream<ProviderSessionUpdate>.Continuation
         private let gate        : AsyncGate?
-        private let failure     : ACPError?
-        private var state       = ACPConnectionState.disconnected
+        private let failure     : ProviderError?
+        private var state       = ProviderConnectionState.disconnected
 
         private(set) var folders: [String] = []
         private(set) var prompts: [(session: String, text: String)] = []
 
-        init(_ provider: ModelProvider, gate: AsyncGate?, failure: ACPError?) {
+        init(_ provider: ModelProvider, gate: AsyncGate?, failure: ProviderError?) {
             self.provider = provider
             self.gate     = gate
             self.failure  = failure
             (updates, continuation) = AsyncStream.makeStream()
         }
 
-        func connectionState() async -> ACPConnectionState { state }
-        func connect() async throws(ACPError) { state = .ready(agentName: "Agent", capabilities: ACPAgentCapabilities()) }
+        func connectionState() async -> ProviderConnectionState { state }
+        func connect() async throws(ProviderError) { state = .ready(agentName: "Agent", capabilities: ProviderCapabilities()) }
         func disconnect() async {
             state = .disconnected
             continuation.finish()
         }
-        func cancel(sessionID: String) async throws(ACPError) {}
+        func cancel(sessionID: String) async throws(ProviderError) {}
         func remoteSessionID(for sessionID: String) async -> String? { sessionID }
 
-        func newSession(cwd: String, mcpServers: [MCPServerConfig]) async throws(ACPError) -> String {
+        func newSession(cwd: String, mcpServers: [MCPServerConfig]) async throws(ProviderError) -> String {
             folders.append(cwd)
             let id = "\(provider.rawValue)-\(folders.count)"
             await gate?.enterAndWait()
@@ -46,7 +46,7 @@ extension ConversationTurnIsolationTests {
             return id
         }
 
-        func prompt(sessionID: String, blocks: [ACPContentBlock]) async throws(ACPError) -> String {
+        func prompt(sessionID: String, blocks: [ProviderContentBlock]) async throws(ProviderError) -> String {
             prompts.append((sessionID, blocks.compactMap(\.plainText).joined()))
             continuation.yield(.turnCompleted(sessionID: sessionID, stopReason: "end_turn"))
             return "end_turn"
@@ -58,11 +58,11 @@ extension ConversationTurnIsolationTests {
 
         private let started = Mutex<[Agent]>([])
         let gate   : AsyncGate?
-        let failure: ACPError?
+        let failure: ProviderError?
 
         var all: [Agent] { started.withLock { $0 } }
 
-        init(gate: AsyncGate? = nil, failure: ACPError? = nil) {
+        init(gate: AsyncGate? = nil, failure: ProviderError? = nil) {
             self.gate    = gate
             self.failure = failure
         }
@@ -92,10 +92,10 @@ extension ConversationTurnIsolationTests {
             conversationID: UUID(),
             source        : source,
             workspace     : NoopWorkspaceOpening(),
-            acpRegistry   : ACPProviderRegistry(
+            acpRegistry   : ProviderRegistry(
                 profiles     : [
-                    .codex     : ACPAgentProfile(provider: .codex, bridge: .acp, executable: "codex", loginHint: "codex login"),
-                    .claudeCode: ACPAgentProfile(provider: .claudeCode, bridge: .acp, executable: "claude"),
+                    .codex     : ProviderProfile(provider: .codex, bridge: .acp, executable: "codex", loginHint: "codex login"),
+                    .claudeCode: ProviderProfile(provider: .claudeCode, bridge: .acp, executable: "claude"),
                 ],
                 profileStore : ProviderProfileStore(fileURL: nil),
                 mcpStore     : MCPServerStore(fileURL: nil),
@@ -269,7 +269,7 @@ extension ConversationTurnIsolationTests {
 
     @Test("A server of the person's is opened ahead only when it is on, and its key is its own")
     func leavesUnsettledServersAlone() async {
-        let registry = ACPProviderRegistry(profileStore: ProviderProfileStore(fileURL: nil), mcpStore: MCPServerStore(fileURL: nil))
+        let registry = ProviderRegistry(profileStore: ProviderProfileStore(fileURL: nil), mcpStore: MCPServerStore(fileURL: nil))
         func canPreopen(_ kind: APIProfileKind, _ change: (inout CLIProxyConfiguration) -> Void) async -> Bool {
             var settings = CLIProxyConfiguration()
             settings.isEnabled     = true
@@ -294,7 +294,7 @@ extension ConversationTurnIsolationTests {
     func offersASteerAgain(isKept: Bool) async throws {
         let folder    = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: folder) }
-        let bridge    = ACPPermissionBridge()
+        let bridge    = ProviderPermissionBridge()
         let source    = InMemoryConversationSource()
         let transport = ScriptedACPTransport { message, transport in
             func reply(_ id: Int, _ result: String) async {
@@ -323,8 +323,8 @@ extension ConversationTurnIsolationTests {
             conversationID  : UUID(),
             source          : source,
             workspace       : NoopWorkspaceOpening(),
-            acpRegistry     : ACPProviderRegistry(
-                profiles         : [.antigravity: ACPAgentProfile(provider: .antigravity, bridge: .acp, executable: "agy")],
+            acpRegistry     : ProviderRegistry(
+                profiles         : [.antigravity: ProviderProfile(provider: .antigravity, bridge: .acp, executable: "agy")],
                 permissionHandler: bridge,
                 profileStore     : ProviderProfileStore(fileURL: nil),
                 mcpStore         : MCPServerStore(fileURL: nil),
@@ -333,7 +333,7 @@ extension ConversationTurnIsolationTests {
                 }
             ),
             permissionBridge: bridge,
-            permissionPolicy: ACPPermissionPolicy(storageURL: nil)
+            permissionPolicy: ProviderPermissionPolicy(storageURL: nil)
         )
         vm.workingDirectoryProvider = { _ in folder }
         vm.takePermissionRequests()

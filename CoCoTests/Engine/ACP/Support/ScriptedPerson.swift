@@ -6,7 +6,7 @@ import Foundation
 @MainActor
 final class ScriptedPerson {
 
-    let bridge = ACPPermissionBridge()
+    let bridge = ProviderPermissionBridge()
     private(set) var questions: [AgentInteraction] = []
     private(set) var sessions : [String] = []
     private(set) var settled  : [UUID: AgentInteraction.Resolution] = [:]

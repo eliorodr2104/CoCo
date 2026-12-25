@@ -5,7 +5,7 @@ actor ProviderDiagnosticsStore {
 
     private let maxEvents: Int
     private let maxAge   : TimeInterval
-    private var events   : [ACPDiagnosticEvent] = []
+    private var events   : [ProviderDiagnosticEvent] = []
 
     init(
         maxEvents: Int = 200,
@@ -15,12 +15,12 @@ actor ProviderDiagnosticsStore {
         self.maxAge    = max(1, maxAge)
     }
 
-    func record(_ event: ACPDiagnosticEvent) {
+    func record(_ event: ProviderDiagnosticEvent) {
         events.append(event)
         prune(now: event.timestamp)
     }
 
-    func snapshot(for provider: ModelProvider? = nil) -> [ACPDiagnosticEvent] {
+    func snapshot(for provider: ModelProvider? = nil) -> [ProviderDiagnosticEvent] {
         prune(now: Date())
         if let provider {
             return events.filter { $0.provider == provider }

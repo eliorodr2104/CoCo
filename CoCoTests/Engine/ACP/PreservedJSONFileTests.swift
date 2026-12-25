@@ -33,12 +33,12 @@ struct PreservedJSONFileTests {
     @Test("Permission rules")
     func permissionRules() async throws {
         try await keepsGarbage(named: "permission-rules.json") { url in
-            let policy = ACPPermissionPolicy(storageURL: url)
+            let policy = ProviderPermissionPolicy(storageURL: url)
             await policy.load()
             await policy.recordRule(
-                ACPPermissionRule(provider: .codex, projectPath: "/p", toolKind: .execute, matchTitle: "ls", targets: ["ls"], decision: .deny)
+                ProviderPermissionRule(provider: .codex, projectPath: "/p", toolKind: .execute, matchTitle: "ls", targets: ["ls"], decision: .deny)
             )
-            let reloaded = ACPPermissionPolicy(storageURL: url)
+            let reloaded = ProviderPermissionPolicy(storageURL: url)
             await reloaded.load()
             #expect(await reloaded.allRules().map(\.decision) == [.deny])
         }
@@ -66,7 +66,7 @@ struct PreservedJSONFileTests {
     func appearance() async throws {
         try await keepsGarbage(named: "onboarding-state.json") { url in
             let services = AppServices(
-                permissionPolicy : ACPPermissionPolicy(storageURL: nil),
+                permissionPolicy : ProviderPermissionPolicy(storageURL: nil),
                 profileStore     : ProviderProfileStore(fileURL: nil),
                 mcpStore         : MCPServerStore(fileURL: nil),
                 preferencesStore : PreferencesStore(fileURL: nil),
@@ -104,7 +104,7 @@ struct PreservedJSONFileTests {
     func profiles() async throws {
         try await keepsGarbage(named: "provider-profiles.json") { url in
             let store   = ProviderProfileStore(fileURL: url)
-            let profile = ACPAgentProfile(provider: .codex, bridge: .acp, executable: "mine")
+            let profile = ProviderProfile(provider: .codex, bridge: .acp, executable: "mine")
             #expect(await store.loadOverrides().isEmpty)
             try await store.saveOverrides([.codex: profile])
             #expect(await ProviderProfileStore(fileURL: url).loadOverrides() == [.codex: profile])

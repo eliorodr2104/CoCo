@@ -36,7 +36,7 @@ Distinguish local thread, profile, provider session, connection generation and t
 
 ## Files
 
-- Inspect [ACPClientProtocol.swift](../../CoCo/Core/ACP/ACPClientProtocol.swift), [ACPAgentCapabilities.swift](../../CoCo/Models/ACP/ACPAgentCapabilities.swift), [ACPClient.swift](../../CoCo/Engine/ACP/ACPClient.swift), [ClaudeSessionClient.swift](../../CoCo/Engine/ACP/ClaudeSessionClient.swift), [CodexAppServerClient.swift](../../CoCo/Engine/ACP/CodexAppServerClient.swift), [ConversationViewModel.swift](../../CoCo/Views/Conversation/ConversationViewModel.swift), [SidebarThread.swift](../../CoCo/Models/Sidebar/SidebarThread.swift), [ACPTurnAdapter.swift](../../CoCo/Engine/ACP/ACPTurnAdapter.swift).
+- Inspect [ProviderClientProtocol.swift](../../CoCo/Core/ACP/ProviderClientProtocol.swift), [ProviderCapabilities.swift](../../CoCo/Models/ACP/ProviderCapabilities.swift), [ACPClient.swift](../../CoCo/Engine/ACP/ACPClient.swift), [ClaudeSessionClient.swift](../../CoCo/Engine/ACP/ClaudeSessionClient.swift), [CodexAppServerClient.swift](../../CoCo/Engine/ACP/CodexAppServerClient.swift), [ConversationViewModel.swift](../../CoCo/Views/Conversation/ConversationViewModel.swift), [SidebarThread.swift](../../CoCo/Models/Sidebar/SidebarThread.swift), [ProviderTurnAdapter.swift](../../CoCo/Engine/ACP/ProviderTurnAdapter.swift).
 - Proposed additions include `CoCo/Models/Conversation/SessionBinding.swift`.
 
 ## Verification

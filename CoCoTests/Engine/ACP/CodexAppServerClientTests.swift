@@ -8,7 +8,7 @@ import Testing
 struct CodexAppServerClientTests {
 
     /// Answers every request, but leaves the turns to the test.
-    private func open(asking handler: (any ACPPermissionHandling)? = nil) async throws -> (CodexAppServerClient, ScriptedACPTransport) {
+    private func open(asking handler: (any ProviderPermissionHandling)? = nil) async throws -> (CodexAppServerClient, ScriptedACPTransport) {
         let transport = ScriptedACPTransport { message, transport in
             guard let id = message["id"]?.intValue, message["method"] != nil else { return }
             await transport.emitRaw(Data(#"{"id":\#(id),"result":{"thread":{"id":"t"}}}"#.utf8))
@@ -101,7 +101,7 @@ struct CodexAppServerClientTests {
 
         // Disconnecting ends the turn under way.
         await client.disconnect()
-        await #expect(throws: ACPError.processNotRunning) { try await outcome(of: turn)?.get() }
+        await #expect(throws: ProviderError.processNotRunning) { try await outcome(of: turn)?.get() }
     }
 
     /// Through the protocol, as the registry hands it out: a method that only looks like the one asked for would give
@@ -111,7 +111,7 @@ struct CodexAppServerClientTests {
     ])
     func answersThroughTheProtocol(origin: SessionOrigin, method: String, remembers: Bool) async throws {
         let (codex, transport) = try await open()
-        let client: any ACPClientProtocol = codex
+        let client: any ProviderClientProtocol = codex
         let known = await transport.sentCount()
         let servers = [
             MCPServerConfig(name: "My Server", transport: .stdio(command: "mcp", args: ["-v"], env: ["K": "1"])),
@@ -168,7 +168,7 @@ struct CodexAppServerClientTests {
         // The sandbox and the reviewer stay those of the thread.
         #expect(turns.allSatisfy { $0["params"]?["sandboxPolicy"] == nil && $0["params"]?["approvalsReviewer"] == nil })
 
-        await #expect(throws: ACPError.self) {
+        await #expect(throws: ProviderError.self) {
             try await client.configureSession(sessionID: "t", selection: ModelSelection(provider: .codex, model: "", permissionMode: "never"))
         }
         await client.disconnect()
@@ -266,7 +266,7 @@ struct CodexAppServerClientTests {
         await say(transport, "error", #""turnId":"1","willRetry":false,"error":{"message":"Told by the end of the turn"}"#)
         await say(transport, "model/rerouted", #""turnId":"1","fromModel":"a","toModel":"b","reason":"highRiskCyberActivity""#)
 
-        var told: [ACPSessionUpdate] = []
+        var told: [ProviderSessionUpdate] = []
         while told.count < 6, let update = await updates.next() { told.append(update) }
         #expect(told[0] == .notice(sessionID: "t", .serverFailed("db", reason: "login \(SecretRedaction.mark) refused", hiding: [])))
         #expect(told[1] == .plan(sessionID: "t", entries: [PlanStep("Look", .completed), PlanStep("Fix", .inProgress), PlanStep("Test")]))

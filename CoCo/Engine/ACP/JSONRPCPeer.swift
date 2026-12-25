@@ -13,15 +13,15 @@ actor JSONRPCPeer {
     }
 
     private let transport: any ACPTransport
-    private let recognize: @Sendable (JSONValue) -> ACPError?
-    private var waiting  : [Int: AsyncStream<Result<JSONValue, ACPError>>.Continuation] = [:]
+    private let recognize: @Sendable (JSONValue) -> ProviderError?
+    private var waiting  : [Int: AsyncStream<Result<JSONValue, ProviderError>>.Continuation] = [:]
     private var nextID   = 1
     private var isOver   = false
 
     /// `recognize` may see more in the `error` of an answer than its code and its words.
     init(
         transport: any ACPTransport,
-        recognize: @escaping @Sendable (JSONValue) -> ACPError? = { _ in nil }
+        recognize: @escaping @Sendable (JSONValue) -> ProviderError? = { _ in nil }
     ) {
         self.transport = transport
         self.recognize = recognize
@@ -32,7 +32,7 @@ actor JSONRPCPeer {
     func start(
         onUnreadable: @escaping @Sendable (Int) async -> Void = { _ in },
         onMessage   : @escaping @Sendable (Message?) async -> Void
-    ) async throws(ACPError) {
+    ) async throws(ProviderError) {
         try await transport.start()
         let lines = transport.incomingLines
         Task { [weak self] in
@@ -50,7 +50,7 @@ actor JSONRPCPeer {
     }
 
     /// Questions still open fail with `error` at once, or else when the other side is gone.
-    func stop(failing error: ACPError? = nil) async {
+    func stop(failing error: ProviderError? = nil) async {
         if let error {
             for answer in waiting.values { answer.yield(.failure(error)) }
         }
@@ -65,12 +65,12 @@ actor JSONRPCPeer {
         _ params    : [String: JSONValue] = [:],
         within limit: Duration? = .seconds(20),
         onSent      : @Sendable (Int) async -> Void = { _ in }
-    ) async throws(ACPError) -> JSONValue {
+    ) async throws(ProviderError) -> JSONValue {
         guard !isOver else { throw .processNotRunning }
 
         let id = nextID
         nextID += 1
-        let (answers, answer) = AsyncStream<Result<JSONValue, ACPError>>.makeStream()
+        let (answers, answer) = AsyncStream<Result<JSONValue, ProviderError>>.makeStream()
         waiting[id] = answer
         defer { waiting[id] = nil }
         let timer = limit.map { limit in
@@ -94,7 +94,7 @@ actor JSONRPCPeer {
     func tell(
         _ method: String,
         _ params: [String: JSONValue]? = nil
-    ) async throws(ACPError) {
+    ) async throws(ProviderError) {
         var fields = ["method": JSONValue.string(method)]
         fields["params"] = params.map(JSONValue.object)
         try await send(fields)
@@ -114,7 +114,7 @@ actor JSONRPCPeer {
         try? await send(["id": id.jsonValue, "error": error])
     }
 
-    private func send(_ fields: [String: JSONValue]) async throws(ACPError) {
+    private func send(_ fields: [String: JSONValue]) async throws(ProviderError) {
         let data: Data
         do {
             data = try JSONEncoder().encode(JSONValue.object(fields.merging(["jsonrpc": .string("2.0")]) { $1 }))

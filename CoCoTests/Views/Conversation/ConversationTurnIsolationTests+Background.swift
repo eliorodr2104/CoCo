@@ -9,9 +9,9 @@ extension ConversationTurnIsolationTests {
     struct Pair {
         let vm      : ConversationViewModel
         let sidebar : SidebarViewModel
-        let bridge  : ACPPermissionBridge
+        let bridge  : ProviderPermissionBridge
         let source  : InMemoryConversationSource
-        let client  : ScriptedFakeACPClient
+        let client  : ScriptedFakeProviderClient
         let gateA   : AsyncGate
         let gateB   : AsyncGate
         let folder  : URL
@@ -24,7 +24,7 @@ extension ConversationTurnIsolationTests {
         let folder = try makeTempDir()
         let gateA  = AsyncGate()
         let gateB  = AsyncGate()
-        let client = ScriptedFakeACPClient(
+        let client = ScriptedFakeProviderClient(
             provider     : .codex,
             sessionID    : "sess",
             promptHandler: { sessionID, blocks in
@@ -35,22 +35,22 @@ extension ConversationTurnIsolationTests {
                     : .success("end_turn")
             }
         )
-        let bridge = ACPPermissionBridge()
+        let bridge = ProviderPermissionBridge()
         let source = InMemoryConversationSource()
         let threadA = UUID()
         let vm = ConversationViewModel(
             conversationID  : threadA,
             source          : source,
             workspace       : NoopWorkspaceOpening(),
-            acpRegistry     : ACPProviderRegistry(
-                profiles         : [.codex: ACPAgentProfile(provider: .codex, bridge: .acp, executable: "codex")],
+            acpRegistry     : ProviderRegistry(
+                profiles         : [.codex: ProviderProfile(provider: .codex, bridge: .acp, executable: "codex")],
                 permissionHandler: bridge,
                 profileStore     : ProviderProfileStore(fileURL: nil),
                 mcpStore         : MCPServerStore(fileURL: nil),
                 clientFactory    : { _, _, _ in client }
             ),
             permissionBridge: bridge,
-            permissionPolicy: ACPPermissionPolicy(storageURL: nil)
+            permissionPolicy: ProviderPermissionPolicy(storageURL: nil)
         )
         vm.workingDirectoryProvider = { _ in folder }
         vm.takePermissionRequests()
@@ -178,9 +178,9 @@ extension ConversationTurnIsolationTests {
     func permissionsStayWithTheirThread() async throws {
         let pair = try await makePair()
         let vm   = pair.vm
-        let options = [ACPPermissionOption(optionID: "yes", name: "Allow", kind: .allowOnce)]
+        let options = [ProviderPermissionOption(optionID: "yes", name: "Allow", kind: .allowOnce)]
         func ask(_ sessionID: String, _ requestID: Int) -> Task<String?, Never> {
-            let request = ACPPermissionRequest(
+            let request = ProviderPermissionRequest(
                 requestID: .int(requestID),
                 sessionID: sessionID,
                 toolCall : nil,
@@ -241,7 +241,7 @@ extension ConversationTurnIsolationTests {
         let folder = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: folder) }
         let gate   = AsyncGate()
-        let client = ScriptedFakeACPClient(
+        let client = ScriptedFakeProviderClient(
             provider     : .codex,
             promptHandler: { _, _ in
                 await gate.enterAndWait()
@@ -253,11 +253,11 @@ extension ConversationTurnIsolationTests {
             conversationID  : UUID(),
             source          : source,
             workspace       : NoopWorkspaceOpening(),
-            acpRegistry     : ACPProviderRegistry(
-                profiles     : [.codex: ACPAgentProfile(provider: .codex, bridge: .acp, executable: "codex")],
+            acpRegistry     : ProviderRegistry(
+                profiles     : [.codex: ProviderProfile(provider: .codex, bridge: .acp, executable: "codex")],
                 clientFactory: { _, _, _ in client }
             ),
-            permissionPolicy: ACPPermissionPolicy(storageURL: nil)
+            permissionPolicy: ProviderPermissionPolicy(storageURL: nil)
         )
         vm.workingDirectoryProvider = { _ in folder }
         vm.composer.selectModel(ModelSelection(provider: .codex, model: "gpt-5.4", effort: .medium))
@@ -282,11 +282,11 @@ extension ConversationTurnIsolationTests {
     @Test("A second model on the same bridge takes no request from the first, and cancels none as it goes")
     func bridgeHasOneOwner() async throws {
         let pair = try await makePair()
-        let request = ACPPermissionRequest(
+        let request = ProviderPermissionRequest(
             requestID: 1,
             sessionID: "sess-2",
             toolCall : nil,
-            options  : [ACPPermissionOption(optionID: "yes", name: "Allow", kind: .allowOnce)],
+            options  : [ProviderPermissionOption(optionID: "yes", name: "Allow", kind: .allowOnce)],
             provider : .codex
         )
         func makeOther() -> ConversationViewModel {
@@ -295,7 +295,7 @@ extension ConversationTurnIsolationTests {
                 source          : InMemoryConversationSource(),
                 workspace       : NoopWorkspaceOpening(),
                 permissionBridge: pair.bridge,
-                permissionPolicy: ACPPermissionPolicy(storageURL: nil)
+                permissionPolicy: ProviderPermissionPolicy(storageURL: nil)
             )
         }
         var other: ConversationViewModel? = makeOther()
@@ -377,11 +377,11 @@ extension ConversationTurnIsolationTests {
 
     @Test("Two turns that connect at once share one client")
     func concurrentConnectsShareOneClient() async throws {
-        let registry = ACPProviderRegistry(
-            profiles     : [.codex: ACPAgentProfile(provider: .codex, bridge: .acp, executable: "codex")],
+        let registry = ProviderRegistry(
+            profiles     : [.codex: ProviderProfile(provider: .codex, bridge: .acp, executable: "codex")],
             profileStore : ProviderProfileStore(fileURL: nil),
             mcpStore     : MCPServerStore(fileURL: nil),
-            clientFactory: { _, _, _ in ScriptedFakeACPClient(provider: .codex) }
+            clientFactory: { _, _, _ in ScriptedFakeProviderClient(provider: .codex) }
         )
         async let first  = registry.connect(provider: .codex)
         async let second = registry.connect(provider: .codex)

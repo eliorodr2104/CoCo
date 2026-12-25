@@ -2,7 +2,7 @@ import Foundation
 
 /// ACP client managing handshake, sessions, MCP server injection, streaming updates, and agent-initiated permission
 /// requests over a `JSONRPCPeer`.
-actor ACPClient: ACPClientProtocol {
+actor ACPClient: ProviderClientProtocol {
 
     /// More words for the turn under way, sent as a prompt of their own.
     private struct FollowUp {
@@ -14,10 +14,10 @@ actor ACPClient: ACPClientProtocol {
     }
 
     let provider: ModelProvider
-    let updates : AsyncStream<ACPSessionUpdate>
+    let updates : AsyncStream<ProviderSessionUpdate>
 
     private let peer             : JSONRPCPeer
-    private let permissionHandler: (any ACPPermissionHandling)?
+    private let permissionHandler: (any ProviderPermissionHandling)?
     private let diagnostics      : ProviderDiagnosticsStore?
     private let clientName       : String
     private let clientVersion    : String
@@ -26,11 +26,11 @@ actor ACPClient: ACPClientProtocol {
     private let steersByPrompting: Bool
     /// The mode a session begins in where the agent has it, as some begin in one that asks for no approval.
     private let startingMode     : String?
-    private let updatesYield     : AsyncStream<ACPSessionUpdate>.Continuation
+    private let updatesYield     : AsyncStream<ProviderSessionUpdate>.Continuation
 
-    private var state                     : ACPConnectionState = .disconnected
+    private var state                     : ProviderConnectionState = .disconnected
     private var transportGeneration       : Int = 0
-    private var advertisedOptionsBySession: [String: ACPSessionOptions] = [:]
+    private var advertisedOptionsBySession: [String: ProviderSessionOptions] = [:]
     private var permissionModesBySession  : [String: PermissionModes] = [:]
     /// What each agent calls the two options CoCo sets.
     private var optionIDsBySession        : [String: (model: String?, effort: String?)] = [:]
@@ -45,14 +45,14 @@ actor ACPClient: ACPClientProtocol {
     /// The agent named ways to sign in, so what it refuses with `authRequired` is for want of that.
     private var offersSignIn              = false
     /// The tool calls under way, by session and ID: a permission request may name one and say nothing else.
-    private var callsBySession            : [String: [String: ACPToolCallUpdate]] = [:]
+    private var callsBySession            : [String: [String: ProviderToolCallUpdate]] = [:]
     /// What the agent asked the person and still waits for.
     private var asking                    : [ACPRequestID: (sessionID: String, task: Task<Void, Never>)] = [:]
 
     init(
         provider         : ModelProvider,
         transport        : any ACPTransport,
-        permissionHandler: (any ACPPermissionHandling)? = nil,
+        permissionHandler: (any ProviderPermissionHandling)? = nil,
         diagnostics      : ProviderDiagnosticsStore? = nil,
         clientName       : String = "CoCo",
         clientVersion    : String = "0.1.0",
@@ -63,7 +63,7 @@ actor ACPClient: ACPClientProtocol {
         self.provider          = provider
         self.peer              = JSONRPCPeer(transport: transport) { error in
             // An agent may name its ways to sign in only as it refuses.
-            let isSignedOut = error["code"]?.intValue == ACPError.authRequired
+            let isSignedOut = error["code"]?.intValue == ProviderError.authRequired
                 && error["data"]?["authMethods"]?.arrayValue?.isEmpty == false
             return isSignedOut ? .signInRequired(provider) : nil
         }
@@ -75,8 +75,8 @@ actor ACPClient: ACPClientProtocol {
         self.steersByPrompting = steersByPrompting
         self.startingMode      = startingMode
 
-        var capturedContinuation: AsyncStream<ACPSessionUpdate>.Continuation?
-        self.updates = AsyncStream<ACPSessionUpdate> { continuation in
+        var capturedContinuation: AsyncStream<ProviderSessionUpdate>.Continuation?
+        self.updates = AsyncStream<ProviderSessionUpdate> { continuation in
             capturedContinuation = continuation
         }
         guard let continuation = capturedContinuation else {
@@ -85,11 +85,11 @@ actor ACPClient: ACPClientProtocol {
         self.updatesYield = continuation
     }
 
-    func connectionState() async -> ACPConnectionState {
+    func connectionState() async -> ProviderConnectionState {
         state
     }
 
-    func connect() async throws(ACPError) {
+    func connect() async throws(ProviderError) {
         if state.isReady { return }
 
         setState(.starting)
@@ -127,11 +127,11 @@ actor ACPClient: ACPClientProtocol {
             )
             if let serverVersion = result["protocolVersion"]?.intValue,
                serverVersion > ACPProtocolVersion.current {
-                throw ACPError.invalidResponse(
+                throw ProviderError.invalidResponse(
                     "Unsupported ACP protocol version \(serverVersion) (client supports \(ACPProtocolVersion.current))."
                 )
             }
-            var capabilities = ACPAgentCapabilities(json: result["agentCapabilities"])
+            var capabilities = ProviderCapabilities(json: result["agentCapabilities"])
             capabilities.steering = steersByPrompting || result["_meta"]?["steering"]?["supported"]?.boolValue == true
             offersSignIn = result["authMethods"]?.arrayValue?.isEmpty == false
             let agentName    = result["agentInfo"]?["name"]?.stringValue
@@ -148,7 +148,7 @@ actor ACPClient: ACPClientProtocol {
                     capabilities: capabilities
                 )
             )
-        } catch let error as ACPError {
+        } catch let error as ProviderError {
             transportGeneration += 1
             await peer.stop()
             await recordDiagnostic(
@@ -162,7 +162,7 @@ actor ACPClient: ACPClientProtocol {
             updatesYield.finish()
             throw error
         } catch {
-            let wrapped = ACPError.transportFailed(error.localizedDescription)
+            let wrapped = ProviderError.transportFailed(error.localizedDescription)
             transportGeneration += 1
             await peer.stop()
             await recordDiagnostic(
@@ -195,7 +195,7 @@ actor ACPClient: ACPClientProtocol {
     func newSession(
         cwd       : String,
         mcpServers: [MCPServerConfig]
-    ) async throws(ACPError) -> String {
+    ) async throws(ProviderError) -> String {
         guard state.isReady else {
             throw .processNotRunning
         }
@@ -247,7 +247,7 @@ actor ACPClient: ACPClientProtocol {
         cwd        : String,
         mcpServers : [MCPServerConfig],
         from origin: SessionOrigin
-    ) async throws(ACPError) -> OpenedSession {
+    ) async throws(ProviderError) -> OpenedSession {
         if let (method, id) = reopening(origin) {
             // Only the one picked up: a turn may be under way in the one a fork leaves behind.
             if case .resume = origin { loadingSessions.insert(id) }
@@ -272,7 +272,7 @@ actor ACPClient: ACPClientProtocol {
         return OpenedSession(id: try await newSession(cwd: cwd, mcpServers: mcpServers), remembers: false)
     }
 
-    private func begin(in modes: JSONValue?, of sessionID: String) async throws(ACPError) {
+    private func begin(in modes: JSONValue?, of sessionID: String) async throws(ProviderError) {
         let told = PermissionModes(acp: modes)
         permissionModesBySession[sessionID] = told
         guard let startingMode, modes?["currentModeId"]?.stringValue != startingMode,
@@ -283,7 +283,7 @@ actor ACPClient: ACPClientProtocol {
         permissionModesBySession[sessionID] = told.map { PermissionModes(offered: $0.offered, initial: startingMode) }
     }
 
-    private func setMode(_ mode: String, in sessionID: String) async throws(ACPError) {
+    private func setMode(_ mode: String, in sessionID: String) async throws(ProviderError) {
         _ = try await sendRequest(
             method : "session/set_mode",
             params : ["sessionId": .string(sessionID), "modeId": .string(mode)],
@@ -303,7 +303,7 @@ actor ACPClient: ACPClientProtocol {
         }
     }
 
-    func sessionOptions(sessionID: String) async -> ACPSessionOptions {
+    func sessionOptions(sessionID: String) async -> ProviderSessionOptions {
         var options = advertisedOptionsBySession[sessionID] ?? .providerDefault
         options.permissionModes = permissionModesBySession[sessionID]
         return options
@@ -313,7 +313,7 @@ actor ACPClient: ACPClientProtocol {
     func configureSession(
         sessionID: String,
         selection: ModelSelection
-    ) async throws(ACPError) {
+    ) async throws(ProviderError) {
         guard state.isReady else {
             throw .processNotRunning
         }
@@ -351,7 +351,7 @@ actor ACPClient: ACPClientProtocol {
         _ option    : String,
         to value    : String,
         in sessionID: String
-    ) async throws(ACPError) {
+    ) async throws(ProviderError) {
         let result = try await sendRequest(
             method : "session/set_config_option",
             params : [
@@ -391,7 +391,7 @@ actor ACPClient: ACPClientProtocol {
 
     func steer(
         sessionID: String,
-        blocks   : [ACPContentBlock]
+        blocks   : [ProviderContentBlock]
     ) async -> Bool {
         guard case .ready(_, let can) = state, can.steering, turns[sessionID] != nil else { return false }
 
@@ -432,9 +432,9 @@ actor ACPClient: ACPClientProtocol {
     @discardableResult
     func prompt(
         sessionID: String,
-        blocks   : [ACPContentBlock]
-    ) async throws(ACPError) -> String {
-        do throws(ACPError) {
+        blocks   : [ProviderContentBlock]
+    ) async throws(ProviderError) -> String {
+        do throws(ProviderError) {
             let stopReason = try await answer(sessionID: sessionID, blocks: blocks)
             updatesYield.yield(.turnCompleted(sessionID: sessionID, stopReason: stopReason))
             return stopReason
@@ -446,8 +446,8 @@ actor ACPClient: ACPClientProtocol {
 
     private func answer(
         sessionID: String,
-        blocks   : [ACPContentBlock]
-    ) async throws(ACPError) -> String {
+        blocks   : [ProviderContentBlock]
+    ) async throws(ProviderError) -> String {
         guard state.isReady else {
             throw .processNotRunning
         }
@@ -474,7 +474,7 @@ actor ACPClient: ACPClientProtocol {
             do {
                 result = try await next.answer.value
             } catch {
-                throw error as? ACPError ?? .cancelled
+                throw error as? ProviderError ?? .cancelled
             }
         }
         if let spent = result["usage"] {
@@ -483,7 +483,7 @@ actor ACPClient: ACPClientProtocol {
         return result["stopReason"]?.stringValue ?? "end_turn"
     }
 
-    func cancel(sessionID: String) async throws(ACPError) {
+    func cancel(sessionID: String) async throws(ProviderError) {
         let params: [String: JSONValue] = ["sessionId": .string(sessionID)]
         try await peer.tell("session/cancel", params)
         withdrawQuestions(in: sessionID)
@@ -521,8 +521,8 @@ actor ACPClient: ACPClientProtocol {
         method : String,
         params : [String: JSONValue],
         timeout: Duration? = nil
-    ) async throws(ACPError) -> JSONValue {
-        do throws(ACPError) {
+    ) async throws(ProviderError) -> JSONValue {
+        do throws(ProviderError) {
             return try await peer.ask(method, params, within: timeout) { id in
                 await recordDiagnostic(
                     phase        : method == "initialize" ? .initialize : .request,
@@ -532,12 +532,12 @@ actor ACPClient: ACPClientProtocol {
                     outcome      : "sent"
                 )
             }
-        } catch .rpcError(ACPError.authRequired, _) where offersSignIn {
+        } catch .rpcError(ProviderError.authRequired, _) where offersSignIn {
             throw .signInRequired(provider)
         }
     }
 
-    private func setState(_ next: ACPConnectionState) {
+    private func setState(_ next: ProviderConnectionState) {
         guard state != next else { return }
         state = next
         updatesYield.yield(
@@ -621,7 +621,7 @@ actor ACPClient: ACPClientProtocol {
             }
 
         case "tool_call":
-            if let toolCall = ACPToolCallUpdate(json: update) {
+            if let toolCall = ProviderToolCallUpdate(json: update) {
                 note(toolCall, in: sessionID)
                 updatesYield.yield(
                     .toolCall(
@@ -632,7 +632,7 @@ actor ACPClient: ACPClientProtocol {
             }
 
         case "tool_call_update":
-            if let toolCall = ACPToolCallUpdate(json: update) {
+            if let toolCall = ProviderToolCallUpdate(json: update) {
                 note(toolCall, in: sessionID)
                 updatesYield.yield(
                     .toolCallUpdate(
@@ -681,7 +681,7 @@ actor ACPClient: ACPClientProtocol {
     /// Keeps the newest state of a call until it ends, and returns it. Done here, where messages are read in the
     /// order they came, so a request always finds the call announced before it.
     @discardableResult
-    private func note(_ update: ACPToolCallUpdate, in sessionID: String) -> ACPToolCallUpdate {
+    private func note(_ update: ProviderToolCallUpdate, in sessionID: String) -> ProviderToolCallUpdate {
         let call    = update.merged(into: callsBySession[sessionID]?[update.toolCallID])
         let isEnded = call.status == .completed || call.status == .failed
         callsBySession[sessionID, default: [:]][call.toolCallID] = isEnded ? nil : call
@@ -695,9 +695,9 @@ actor ACPClient: ACPClientProtocol {
         let params = message.params
         if message.method == "session/request_permission" {
             let sessionID = params["sessionId"]?.stringValue ?? ""
-            let toolCall  = params["toolCall"].flatMap(ACPToolCallUpdate.init(json:)).map { note($0, in: sessionID) }
-            let options   = params["options"]?.arrayValue?.compactMap(ACPPermissionOption.init(json:)) ?? []
-            let request   = ACPPermissionRequest(
+            let toolCall  = params["toolCall"].flatMap(ProviderToolCallUpdate.init(json:)).map { note($0, in: sessionID) }
+            let options   = params["options"]?.arrayValue?.compactMap(ProviderPermissionOption.init(json:)) ?? []
+            let request   = ProviderPermissionRequest(
                 requestID: id,
                 sessionID: sessionID,
                 toolCall : toolCall,
@@ -781,8 +781,8 @@ actor ACPClient: ACPClientProtocol {
     }
 
     private func recordDiagnostic(
-        phase        : ACPDiagnosticEvent.Phase,
-        direction    : ACPDiagnosticEvent.Direction,
+        phase        : ProviderDiagnosticEvent.Phase,
+        direction    : ProviderDiagnosticEvent.Direction,
         kind         : String,
         correlationID: String? = nil,
         outcome      : String,
@@ -795,7 +795,7 @@ actor ACPClient: ACPClientProtocol {
             return Double(components.seconds) * 1000.0 + Double(components.attoseconds) / 1e15
         }
         await diagnostics.record(
-            ACPDiagnosticEvent(
+            ProviderDiagnosticEvent(
                 provider       : provider,
                 phase          : phase,
                 direction      : direction,

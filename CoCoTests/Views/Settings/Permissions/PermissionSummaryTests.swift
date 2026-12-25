@@ -7,11 +7,11 @@ struct PermissionSummaryTests {
 
     private func rule(
         _ title  : String,
-        kind     : ACPToolCallUpdate.Kind,
+        kind     : ProviderToolCallUpdate.Kind,
         targets  : [String],
-        decision : ACPPermissionRule.Decision = .allow
-    ) -> ACPPermissionRule {
-        ACPPermissionRule(
+        decision : ProviderPermissionRule.Decision = .allow
+    ) -> ProviderPermissionRule {
+        ProviderPermissionRule(
             provider   : .codex,
             projectPath: "/Users/me/Projects/Docs",
             toolKind   : kind,
@@ -53,14 +53,14 @@ struct PermissionSummaryTests {
         ("session/set_mode", "sent", "Set mode", "Sent"),
     ])
     func events(kind: String, outcome: String, title: String, outcomeTitle: String) {
-        let event = ACPDiagnosticEvent(provider: .codex, phase: .request, direction: .outgoing, kind: kind, outcome: outcome)
+        let event = ProviderDiagnosticEvent(provider: .codex, phase: .request, direction: .outgoing, kind: kind, outcome: outcome)
         #expect(event.title == title)
         #expect(event.outcomeTitle == outcomeTitle)
     }
 
     @Test("Durations are short", arguments: [(nil, "—"), (0.4, "0 ms"), (214, "214 ms"), (1840, "1.8 s")] as [(Double?, String)])
     func durations(milliseconds: Double?, expected: String) {
-        let event = ACPDiagnosticEvent(
+        let event = ProviderDiagnosticEvent(
             provider: .codex, phase: .request, direction: .outgoing, kind: "x", durationMs: milliseconds, outcome: "ok"
         )
         #expect(event.durationTitle == expected)

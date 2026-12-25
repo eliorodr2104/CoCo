@@ -87,7 +87,7 @@ struct OnboardingMCPServerRow: View {
         }
     }
 
-    private static let bridges: [(label: String, kind: ACPAgentProfile.BridgeKind)] = [
+    private static let bridges: [(label: String, kind: ProviderProfile.BridgeKind)] = [
         ("ACP", .acp),
         ("Claude", .claudeCLI),
         ("Codex", .codexCLI),
@@ -96,7 +96,7 @@ struct OnboardingMCPServerRow: View {
     /// Whether an agent could use the server at all, so a switched off one keeps its badges.
     private func compatibilityBadge(
         _ label: String,
-        bridge : ACPAgentProfile.BridgeKind
+        bridge : ProviderProfile.BridgeKind
     ) -> some View {
         var enabled = server
         enabled.isEnabled = true

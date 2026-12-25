@@ -2,7 +2,7 @@
 import Foundation
 
 /// An event in plain words. The protocol's own names are in what opens under it, and in the report.
-nonisolated extension ACPDiagnosticEvent {
+nonisolated extension ProviderDiagnosticEvent {
 
     var title: String {
         switch kind {

@@ -14,20 +14,20 @@ struct ConversationTurnIsolationTests {
         var reducesMotion: Bool { true }
     }
 
-    actor ScriptedFakeACPClient: ACPClientProtocol {
+    actor ScriptedFakeProviderClient: ProviderClientProtocol {
 
         let provider: ModelProvider
-        let updates : AsyncStream<ACPSessionUpdate>
+        let updates : AsyncStream<ProviderSessionUpdate>
 
-        private let continuation   : AsyncStream<ACPSessionUpdate>.Continuation
-        private var state          : ACPConnectionState = .disconnected
+        private let continuation   : AsyncStream<ProviderSessionUpdate>.Continuation
+        private var state          : ProviderConnectionState = .disconnected
         private var nextSessionID  : String
         private var remoteIDBySess : [String: String]
-        private var promptHandler  : @Sendable (String, [ACPContentBlock]) async -> Result<String, ACPError>
+        private var promptHandler  : @Sendable (String, [ProviderContentBlock]) async -> Result<String, ProviderError>
         private var cancelHandler  : @Sendable (String) async -> Void
         private var newSessionCount: Int = 0
         private(set) var givenServers: [MCPServerConfig] = []
-        private var sessionError   : ACPError?
+        private var sessionError   : ProviderError?
         private var cancelledIDs   : [String] = []
         private var promptCalls    : [(sessionID: String, text: String)] = []
 
@@ -35,7 +35,7 @@ struct ConversationTurnIsolationTests {
             provider      : ModelProvider,
             sessionID     : String = "sess-1",
             remoteID      : String? = nil,
-            promptHandler : (@Sendable (String, [ACPContentBlock]) async -> Result<String, ACPError>)? = nil,
+            promptHandler : (@Sendable (String, [ProviderContentBlock]) async -> Result<String, ProviderError>)? = nil,
             cancelHandler : (@Sendable (String) async -> Void)? = nil
         ) {
             self.provider       = provider
@@ -44,19 +44,19 @@ struct ConversationTurnIsolationTests {
             self.promptHandler  = promptHandler ?? { _, _ in .success("end_turn") }
             self.cancelHandler  = cancelHandler ?? { _ in }
 
-            var captured: AsyncStream<ACPSessionUpdate>.Continuation?
-            self.updates = AsyncStream<ACPSessionUpdate> { continuation in
+            var captured: AsyncStream<ProviderSessionUpdate>.Continuation?
+            self.updates = AsyncStream<ProviderSessionUpdate> { continuation in
                 captured = continuation
             }
             self.continuation = captured!
         }
 
-        func connectionState() async -> ACPConnectionState { state }
+        func connectionState() async -> ProviderConnectionState { state }
 
-        func connect() async throws(ACPError) {
+        func connect() async throws(ProviderError) {
             state = .ready(
                 agentName   : "Fake-\(provider.rawValue)",
-                capabilities: ACPAgentCapabilities(loadSession: false)
+                capabilities: ProviderCapabilities(loadSession: false)
             )
         }
 
@@ -68,14 +68,14 @@ struct ConversationTurnIsolationTests {
         func newSession(
             cwd       : String,
             mcpServers: [MCPServerConfig]
-        ) async throws(ACPError) -> String {
+        ) async throws(ProviderError) -> String {
             if let sessionError { throw sessionError }
             newSessionCount += 1
             givenServers = mcpServers
             return newSessionCount == 1 ? nextSessionID : "\(nextSessionID)-\(newSessionCount)"
         }
 
-        func failNewSessions(with error: ACPError?) {
+        func failNewSessions(with error: ProviderError?) {
             sessionError = error
         }
 
@@ -89,8 +89,8 @@ struct ConversationTurnIsolationTests {
 
         func prompt(
             sessionID: String,
-            blocks   : [ACPContentBlock]
-        ) async throws(ACPError) -> String {
+            blocks   : [ProviderContentBlock]
+        ) async throws(ProviderError) -> String {
             let text = blocks.compactMap { block -> String? in
                 if case .text(let value) = block { value } else { nil }
             }.joined()
@@ -100,14 +100,14 @@ struct ConversationTurnIsolationTests {
             return try result.get()
         }
 
-        func cancel(sessionID: String) async throws(ACPError) {
+        func cancel(sessionID: String) async throws(ProviderError) {
             cancelledIDs.append(sessionID)
             await cancelHandler(sessionID)
         }
 
-        func respondToPermission(requestID: ACPRequestID, optionID: String?) async throws(ACPError) {}
+        func respondToPermission(requestID: ACPRequestID, optionID: String?) async throws(ProviderError) {}
 
-        func emit(_ update: ACPSessionUpdate) {
+        func emit(_ update: ProviderSessionUpdate) {
             continuation.yield(update)
         }
 
@@ -176,7 +176,7 @@ struct ConversationTurnIsolationTests {
             conversationID: threadA,
             source        : InMemoryConversationSource(),
             workspace     : NoopWorkspaceOpening(),
-            acpRegistry   : ACPProviderRegistry(
+            acpRegistry   : ProviderRegistry(
                 profileStore: ProviderProfileStore(fileURL: nil),
                 mcpStore    : MCPServerStore(fileURL: nil)
             )
@@ -202,7 +202,7 @@ struct ConversationTurnIsolationTests {
         vm.composer.catalogueErrorByProvider[.codex] = "Rejected"
         vm.composer.waitingProviders.insert(.codex)
         vm.composer.applyLiveSessionOptions(
-            ACPSessionOptions(
+            ProviderSessionOptions(
                 modelID: "live",
                 availableModels: [ModelInfo(id: "live", title: "Live", efforts: [.high])],
                 advertisesDynamicOptions: true
@@ -264,7 +264,7 @@ struct ConversationTurnIsolationTests {
         let threadA = UUID()
         let threadB = UUID()
         let promptGate = AsyncGate()
-        let originalClient = ScriptedFakeACPClient(
+        let originalClient = ScriptedFakeProviderClient(
             provider     : .codex,
             sessionID    : "sess-a",
             remoteID     : "remote-a",
@@ -273,8 +273,8 @@ struct ConversationTurnIsolationTests {
                 return .success("end_turn")
             }
         )
-        let registry = ACPProviderRegistry(
-            profiles     : [.codex: ACPAgentProfile(provider: .codex, bridge: .acp, executable: "codex")],
+        let registry = ProviderRegistry(
+            profiles     : [.codex: ProviderProfile(provider: .codex, bridge: .acp, executable: "codex")],
             profileStore : ProviderProfileStore(fileURL: nil),
             mcpStore     : MCPServerStore(fileURL: nil),
             clientFactory: { _, _, _ in originalClient }
@@ -334,7 +334,7 @@ struct ConversationTurnIsolationTests {
         let threadB = UUID()
         let promptGate = AsyncGate()
         let cancelGate = AsyncGate()
-        let client = ScriptedFakeACPClient(
+        let client = ScriptedFakeProviderClient(
             provider     : .codex,
             sessionID    : "sess-sn",
             promptHandler: { _, _ in
@@ -345,8 +345,8 @@ struct ConversationTurnIsolationTests {
                 await cancelGate.enterAndWait()
             }
         )
-        let registry = ACPProviderRegistry(
-            profiles     : [.codex: ACPAgentProfile(provider: .codex, bridge: .acp, executable: "codex")],
+        let registry = ProviderRegistry(
+            profiles     : [.codex: ProviderProfile(provider: .codex, bridge: .acp, executable: "codex")],
             profileStore : ProviderProfileStore(fileURL: nil),
             mcpStore     : MCPServerStore(fileURL: nil),
             clientFactory: { _, _, _ in client }
@@ -394,7 +394,7 @@ struct ConversationTurnIsolationTests {
 
         let threadA = UUID()
         let promptGate = AsyncGate()
-        let client = ScriptedFakeACPClient(
+        let client = ScriptedFakeProviderClient(
             provider     : .codex,
             sessionID    : "sess-fail",
             promptHandler: { _, _ in
@@ -402,8 +402,8 @@ struct ConversationTurnIsolationTests {
                 return .failure(.rpcError(code: -1, message: "Boom"))
             }
         )
-        let registry = ACPProviderRegistry(
-            profiles     : [.codex: ACPAgentProfile(provider: .codex, bridge: .acp, executable: "codex")],
+        let registry = ProviderRegistry(
+            profiles     : [.codex: ProviderProfile(provider: .codex, bridge: .acp, executable: "codex")],
             profileStore : ProviderProfileStore(fileURL: nil),
             mcpStore     : MCPServerStore(fileURL: nil),
             clientFactory: { _, _, _ in client }
@@ -440,13 +440,13 @@ struct ConversationTurnIsolationTests {
     func workspaceValidationRunsOnEveryReuse() async throws {
         let workspaceDir = try makeTempDir()
         let threadA = UUID()
-        let client = ScriptedFakeACPClient(
+        let client = ScriptedFakeProviderClient(
             provider : .codex,
             sessionID: "sess-ws",
             remoteID : "remote-ws"
         )
-        let registry = ACPProviderRegistry(
-            profiles     : [.codex: ACPAgentProfile(provider: .codex, bridge: .acp, executable: "codex")],
+        let registry = ProviderRegistry(
+            profiles     : [.codex: ProviderProfile(provider: .codex, bridge: .acp, executable: "codex")],
             profileStore : ProviderProfileStore(fileURL: nil),
             mcpStore     : MCPServerStore(fileURL: nil),
             clientFactory: { _, _, _ in client }
@@ -486,7 +486,7 @@ struct ConversationTurnIsolationTests {
 
         let threadA = UUID()
         let codexGate = AsyncGate()
-        let codexClient = ScriptedFakeACPClient(
+        let codexClient = ScriptedFakeProviderClient(
             provider     : .codex,
             sessionID    : "shared-sess",
             remoteID     : "remote-codex",
@@ -495,15 +495,15 @@ struct ConversationTurnIsolationTests {
                 return .success("end_turn")
             }
         )
-        let claudeClient = ScriptedFakeACPClient(
+        let claudeClient = ScriptedFakeProviderClient(
             provider : .claudeCode,
             sessionID: "shared-sess",
             remoteID : "remote-claude"
         )
-        let registry = ACPProviderRegistry(
+        let registry = ProviderRegistry(
             profiles: [
-                .codex: ACPAgentProfile(provider: .codex, bridge: .acp, executable: "codex"),
-                .claudeCode: ACPAgentProfile(provider: .claudeCode, bridge: .acp, executable: "claude"),
+                .codex: ProviderProfile(provider: .codex, bridge: .acp, executable: "codex"),
+                .claudeCode: ProviderProfile(provider: .claudeCode, bridge: .acp, executable: "claude"),
             ],
             profileStore : ProviderProfileStore(fileURL: nil),
             mcpStore     : MCPServerStore(fileURL: nil),
@@ -557,13 +557,13 @@ struct ConversationTurnIsolationTests {
         defer { try? FileManager.default.removeItem(at: workspaceDir) }
 
         let threadA = UUID()
-        let client = ScriptedFakeACPClient(
+        let client = ScriptedFakeProviderClient(
             provider : .codex,
             sessionID: "fresh-live-sess",
             remoteID : "fresh-remote-sess"
         )
-        let registry = ACPProviderRegistry(
-            profiles     : [.codex: ACPAgentProfile(provider: .codex, bridge: .acp, executable: "codex")],
+        let registry = ProviderRegistry(
+            profiles     : [.codex: ProviderProfile(provider: .codex, bridge: .acp, executable: "codex")],
             profileStore : ProviderProfileStore(fileURL: nil),
             mcpStore     : MCPServerStore(fileURL: nil),
             clientFactory: { _, _, _ in client }
@@ -614,7 +614,7 @@ struct ConversationTurnIsolationTests {
             conversationID: threadA,
             source        : InMemoryConversationSource(),
             workspace     : NoopWorkspaceOpening(),
-            acpRegistry   : ACPProviderRegistry(
+            acpRegistry   : ProviderRegistry(
                 profileStore: ProviderProfileStore(fileURL: nil),
                 mcpStore    : MCPServerStore(fileURL: nil)
             )
@@ -638,7 +638,7 @@ struct ConversationTurnIsolationTests {
         defer { try? FileManager.default.removeItem(at: workspaceDir) }
 
         let gate   = AsyncGate()
-        let client = ScriptedFakeACPClient(provider: .codex, promptHandler: { _, blocks in
+        let client = ScriptedFakeProviderClient(provider: .codex, promptHandler: { _, blocks in
             switch blocks.first {
             case .text("fail"): return .failure(.rpcError(code: -1, message: "No"))
             case .text("wait"): await gate.enterAndWait()
@@ -650,8 +650,8 @@ struct ConversationTurnIsolationTests {
             conversationID: UUID(),
             source        : InMemoryConversationSource(),
             workspace     : NoopWorkspaceOpening(),
-            acpRegistry   : ACPProviderRegistry(
-                profiles     : [.codex: ACPAgentProfile(provider: .codex, bridge: .acp, executable: "codex")],
+            acpRegistry   : ProviderRegistry(
+                profiles     : [.codex: ProviderProfile(provider: .codex, bridge: .acp, executable: "codex")],
                 profileStore : ProviderProfileStore(fileURL: nil),
                 mcpStore     : MCPServerStore(fileURL: nil),
                 clientFactory: { _, _, _ in client }
@@ -695,7 +695,7 @@ struct ConversationTurnIsolationTests {
 
         let work   = AsyncGate()
         let ending = AsyncGate()
-        let client = ScriptedFakeACPClient(
+        let client = ScriptedFakeProviderClient(
             provider     : .codex,
             promptHandler: { _, blocks in
                 if blocks.first == .text("long") { await work.enterAndWait() }
@@ -709,8 +709,8 @@ struct ConversationTurnIsolationTests {
             conversationID: conversationID,
             source        : source,
             workspace     : NoopWorkspaceOpening(),
-            acpRegistry   : ACPProviderRegistry(
-                profiles     : [.codex: ACPAgentProfile(provider: .codex, bridge: .acp, executable: "codex")],
+            acpRegistry   : ProviderRegistry(
+                profiles     : [.codex: ProviderProfile(provider: .codex, bridge: .acp, executable: "codex")],
                 profileStore : ProviderProfileStore(fileURL: nil),
                 mcpStore     : MCPServerStore(fileURL: nil),
                 clientFactory: { _, _, _ in client }

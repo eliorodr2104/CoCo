@@ -5,7 +5,7 @@ import SwiftUI
 nonisolated enum AgentInteractionAction: Sendable, Equatable {
     case choosePermission(interactionID: UUID, optionID: String?)
     /// Answers this once and saves a rule of CoCo's own for the next time.
-    case rememberPermission(interactionID: UUID, decision: ACPPermissionRule.Decision)
+    case rememberPermission(interactionID: UUID, decision: ProviderPermissionRule.Decision)
     case submitQuestion(interactionID: UUID, optionIDs: [String], otherText: String?)
     case cancel(interactionID: UUID)
     case toggleCollapse(interactionID: UUID)
@@ -194,7 +194,7 @@ struct AgentInteractionBubbleView: View {
     }
 
     /// CoCo's own rule, apart from what the agent offers to remember by itself.
-    private func rememberMenu(options: [ACPPermissionOption]) -> some View {
+    private func rememberMenu(options: [ProviderPermissionOption]) -> some View {
         Menu("Remember for this project…") {
             if options.narrowest(for: .allow) != nil {
                 Button("Always Allow This Action") {
@@ -303,7 +303,7 @@ struct AgentInteractionBubbleView: View {
         .padding(.top, 2)
     }
 
-    private func permissionSection(options: [ACPPermissionOption]) -> some View {
+    private func permissionSection(options: [ProviderPermissionOption]) -> some View {
         answerBar(outcome: interaction.outcomeSummary) {
             Button("Cancel") {
                 onAction(

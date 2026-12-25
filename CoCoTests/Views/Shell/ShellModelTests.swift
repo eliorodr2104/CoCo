@@ -8,7 +8,7 @@ import Testing
 @Suite("Shell")
 struct ShellModelTests {
 
-    private typealias Client = ConversationTurnIsolationTests.ScriptedFakeACPClient
+    private typealias Client = ConversationTurnIsolationTests.ScriptedFakeProviderClient
     private typealias Gate   = ConversationTurnIsolationTests.AsyncGate
 
     private let folder: URL
@@ -27,13 +27,13 @@ struct ShellModelTests {
 
     /// A launch of the app on this test's own files.
     private func launch(client: Client = Client(provider: .codex)) async -> ShellModel {
-        let bridge = ACPPermissionBridge()
+        let bridge = ProviderPermissionBridge()
         let model  = ShellModel(
             services: AppServices(
-                permissionPolicy : ACPPermissionPolicy(storageURL: nil),
+                permissionPolicy : ProviderPermissionPolicy(storageURL: nil),
                 permissionBridge : bridge,
-                acpRegistry      : ACPProviderRegistry(
-                    profiles         : [.codex: ACPAgentProfile(provider: .codex, bridge: .acp, executable: "codex")],
+                acpRegistry      : ProviderRegistry(
+                    profiles         : [.codex: ProviderProfile(provider: .codex, bridge: .acp, executable: "codex")],
                     permissionHandler: bridge,
                     clientFactory    : { _, _, _ in client }
                 ),
@@ -122,7 +122,7 @@ struct ShellModelTests {
         let bytes  = try Data(contentsOf: file)
         let unread = ShellModel(
             services: AppServices(
-                permissionPolicy : ACPPermissionPolicy(storageURL: nil),
+                permissionPolicy : ProviderPermissionPolicy(storageURL: nil),
                 profileStore     : ProviderProfileStore(fileURL: nil),
                 mcpStore         : MCPServerStore(fileURL: nil),
                 preferencesStore : PreferencesStore(fileURL: nil),
@@ -161,7 +161,7 @@ struct ShellModelTests {
         #expect(await waitUntil { await saved().messages.contains { $0.text == "The answer" } })
 
         // While the turn is still running, permission requests still belong to the one model across window reopen.
-        let request = ACPPermissionRequest(requestID: 7, sessionID: "sess-1", toolCall: nil, options: [], provider: .codex)
+        let request = ProviderPermissionRequest(requestID: 7, sessionID: "sess-1", toolCall: nil, options: [], provider: .codex)
         let answer  = Task { await model.services.permissionBridge.chooseOption(for: request) }
         #expect(await waitUntil { model.conversation.pendingPermission != nil })
         let again = makeWindow(on: model)

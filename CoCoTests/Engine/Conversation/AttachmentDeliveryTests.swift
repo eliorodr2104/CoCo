@@ -8,7 +8,7 @@ import Testing
 nonisolated final class AttachmentDeliveryTests {
 
     private let folder = FileManager.default.temporaryDirectory.appending(path: "coco-delivery-\(UUID().uuidString)")
-    private let everything = ACPAgentCapabilities(imageInput: true, embeddedText: true, pdfInput: true)
+    private let everything = ProviderCapabilities(imageInput: true, embeddedText: true, pdfInput: true)
 
     init() throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -35,7 +35,7 @@ nonisolated final class AttachmentDeliveryTests {
     private func deliver(
         _ attachments : [MessageAttachment],
         text          : String = "",
-        _ capabilities: ACPAgentCapabilities? = nil
+        _ capabilities: ProviderCapabilities? = nil
     ) async throws -> AttachmentDelivery {
         try await AttachmentDelivery.prepare(
             text        : text,
@@ -75,7 +75,7 @@ nonisolated final class AttachmentDeliveryTests {
             try file("b.png", try picture(4, 4, as: .png)),
             try file("c.pdf", Data("%PDF-1.4".utf8)),
         ]
-        let delivery = try await deliver(files, ACPAgentCapabilities())
+        let delivery = try await deliver(files, ProviderCapabilities())
         #expect(delivery.links == ["a.swift", "b.png", "c.pdf"])
         #expect(delivery.blocks.allSatisfy { if case .resourceLink(let uri, _, _) = $0 { uri.hasPrefix("file:///") } else { false } })
     }
@@ -124,7 +124,7 @@ nonisolated final class AttachmentDeliveryTests {
 
     @Test("ACP blocks have the shape of the protocol")
     func matchesTheProtocol() {
-        let text = ACPContentBlock.resource(uri: "file:///a.txt", name: "a.txt", mimeType: "text/plain", contents: .text("hi"))
+        let text = ProviderContentBlock.resource(uri: "file:///a.txt", name: "a.txt", mimeType: "text/plain", contents: .text("hi"))
         #expect(text.jsonValue() == .object([
             "type"    : .string("resource"),
             "resource": .object([
@@ -133,7 +133,7 @@ nonisolated final class AttachmentDeliveryTests {
                 "text"    : .string("hi"),
             ]),
         ]))
-        let advertised = ACPAgentCapabilities(json: .object([
+        let advertised = ProviderCapabilities(json: .object([
             "promptCapabilities": .object(["image": .bool(true), "embeddedContext": .bool(true)]),
         ]))
         #expect(advertised.imageInput && advertised.embeddedText && !advertised.pdfInput)

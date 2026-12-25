@@ -34,7 +34,7 @@ struct ACPClientTests {
         #expect(
             state == .ready(
                 agentName: "FakeAgent",
-                capabilities: ACPAgentCapabilities(
+                capabilities: ProviderCapabilities(
                     loadSession: true,
                     imageInput: true,
                     supportsMCPHTTP: true,
@@ -68,8 +68,8 @@ struct ACPClientTests {
 
         let client = ACPClient(provider: .antigravity, transport: transport)
         let updates = await client.updates
-        let collector = Task<[ACPSessionUpdate], Never> {
-            var events: [ACPSessionUpdate] = []
+        let collector = Task<[ProviderSessionUpdate], Never> {
+            var events: [ProviderSessionUpdate] = []
             for await event in updates {
                 events.append(event)
             }
@@ -83,7 +83,7 @@ struct ACPClientTests {
             if case .invalidResponse(let detail) = error {
                 #expect(detail.contains("Unsupported ACP protocol version"))
             } else {
-                Issue.record("Unexpected ACPError: \(error)")
+                Issue.record("Unexpected ProviderError: \(error)")
             }
         }
 
@@ -167,8 +167,8 @@ struct ACPClientTests {
 
         let client = ACPClient(provider: .antigravity, transport: transport)
         let updates = await client.updates
-        let collector = Task<[ACPSessionUpdate], Never> {
-            var events: [ACPSessionUpdate] = []
+        let collector = Task<[ProviderSessionUpdate], Never> {
+            var events: [ProviderSessionUpdate] = []
             for await event in updates {
                 events.append(event)
             }
@@ -404,7 +404,7 @@ struct ACPClientTests {
         #expect(try await client.prompt(sessionID: "s", blocks: [.text("hi")]) == "refusal")
         await client.disconnect()
 
-        var last: ACPSessionUpdate?
+        var last: ProviderSessionUpdate?
         for await update in await client.updates {
             if case .turnCompleted = update { last = update }
         }
@@ -433,8 +433,8 @@ struct ACPClientTests {
 
         let client = ACPClient(provider: .antigravity, transport: transport)
         let updates = await client.updates
-        let collector = Task<[ACPSessionUpdate], Never> {
-            var events: [ACPSessionUpdate] = []
+        let collector = Task<[ProviderSessionUpdate], Never> {
+            var events: [ProviderSessionUpdate] = []
             for await event in updates {
                 events.append(event)
             }

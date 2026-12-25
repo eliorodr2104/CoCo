@@ -36,8 +36,8 @@ Keep the existing provider rail, search and effort navigation. Use opaque provid
 
 ## Files
 
-- Inspect [ComposerViewModel.swift](../../CoCo/Views/Conversation/Composer/ComposerViewModel.swift), [ComposerModelBrowser.swift](../../CoCo/Views/Conversation/Composer/ModelPicker/ComposerModelBrowser.swift), [ModelInfo.swift](../../CoCo/Models/Conversation/Models/ModelInfo.swift), [ModelSelection.swift](../../CoCo/Models/Conversation/Models/ModelSelection.swift), [ReasoningEffort.swift](../../CoCo/Models/Conversation/Models/ReasoningEffort.swift), [ACPClientProtocol.swift](../../CoCo/Core/ACP/ACPClientProtocol.swift), [ACPClient.swift](../../CoCo/Engine/ACP/ACPClient.swift), [ConversationViewModel.swift](../../CoCo/Views/Conversation/ConversationViewModel.swift), [QueuedDraft.swift](../../CoCo/Models/Conversation/QueuedDraft.swift).
-- Proposed additions include `CoCo/Models/ACP/ACPSessionOptions.swift`.
+- Inspect [ComposerViewModel.swift](../../CoCo/Views/Conversation/Composer/ComposerViewModel.swift), [ComposerModelBrowser.swift](../../CoCo/Views/Conversation/Composer/ModelPicker/ComposerModelBrowser.swift), [ModelInfo.swift](../../CoCo/Models/Conversation/Models/ModelInfo.swift), [ModelSelection.swift](../../CoCo/Models/Conversation/Models/ModelSelection.swift), [ReasoningEffort.swift](../../CoCo/Models/Conversation/Models/ReasoningEffort.swift), [ProviderClientProtocol.swift](../../CoCo/Core/ACP/ProviderClientProtocol.swift), [ACPClient.swift](../../CoCo/Engine/ACP/ACPClient.swift), [ConversationViewModel.swift](../../CoCo/Views/Conversation/ConversationViewModel.swift), [QueuedDraft.swift](../../CoCo/Models/Conversation/QueuedDraft.swift).
+- Proposed additions include `CoCo/Models/ACP/ProviderSessionOptions.swift`.
 
 ## Verification
 

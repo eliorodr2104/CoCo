@@ -6,7 +6,7 @@ import Testing
 
 struct CodexLimitsReaderTests {
 
-    private static let profile = ACPAgentProfile(provider: .codex, bridge: .codexCLI, executable: "codex")
+    private static let profile = ProviderProfile(provider: .codex, bridge: .codexCLI, executable: "codex")
 
     nonisolated private static func answering(percent: Double) -> ScriptedACPTransport {
         ScriptedACPTransport { message, transport in

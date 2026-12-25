@@ -6,7 +6,7 @@ nonisolated enum ProviderDiscoveryService {
 
     @concurrent
     static func discover(
-        profiles: [ModelProvider: ACPAgentProfile]
+        profiles: [ModelProvider: ProviderProfile]
     ) async -> [ProviderDiscoveryResult] {
         ModelProvider.allCases.map { provider in
             guard let profile = profiles[provider] else {
@@ -23,7 +23,7 @@ nonisolated enum ProviderDiscoveryService {
         }
     }
 
-    static func probe(profile: ACPAgentProfile) -> ProviderDiscoveryResult {
+    static func probe(profile: ProviderProfile) -> ProviderDiscoveryResult {
         #if os(macOS)
         let executable = profile.executable.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !executable.isEmpty else {

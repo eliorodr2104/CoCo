@@ -26,7 +26,7 @@ extension ACPClientTests {
         ] {
             await transport.emitRaw(Data(#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":\#(update)}}"#.utf8))
         }
-        var told: [ACPSessionUpdate] = []
+        var told: [ProviderSessionUpdate] = []
         for await update in await client.updates {
             if case .connectionStateChanged = update { continue }
             told.append(update)

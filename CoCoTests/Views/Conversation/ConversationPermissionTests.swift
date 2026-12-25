@@ -9,16 +9,16 @@ struct ConversationPermissionTests {
 
     private typealias Turns = ConversationTurnIsolationTests
 
-    nonisolated private static let always = ACPPermissionOption(optionID: "always", name: "Allow for this session", kind: .allowAlways)
-    nonisolated private static let once   = ACPPermissionOption(optionID: "once", name: "Allow", kind: .allowOnce)
-    nonisolated private static let reject = ACPPermissionOption(optionID: "reject", name: "Reject", kind: .rejectOnce)
+    nonisolated private static let always = ProviderPermissionOption(optionID: "always", name: "Allow for this session", kind: .allowAlways)
+    nonisolated private static let once   = ProviderPermissionOption(optionID: "once", name: "Allow", kind: .allowOnce)
+    nonisolated private static let reject = ProviderPermissionOption(optionID: "reject", name: "Reject", kind: .rejectOnce)
 
     /// A chat whose agent is answering in session `sess`, in a folder of its own.
     @MainActor
     private struct Chat {
         let vm         : ConversationViewModel
-        let bridge      = ACPPermissionBridge()
-        let policy      = ACPPermissionPolicy(storageURL: nil)
+        let bridge      = ProviderPermissionBridge()
+        let policy      = ProviderPermissionPolicy(storageURL: nil)
         let diagnostics = ProviderDiagnosticsStore()
         let source      = InMemoryConversationSource()
         let gate        = Turns.AsyncGate()
@@ -29,7 +29,7 @@ struct ConversationPermissionTests {
             folder = FileManager.default.temporaryDirectory.appending(path: "coco-permissions-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let gate   = gate
-            let client = Turns.ScriptedFakeACPClient(provider: .codex, sessionID: "sess", promptHandler: { _, _ in
+            let client = Turns.ScriptedFakeProviderClient(provider: .codex, sessionID: "sess", promptHandler: { _, _ in
                 await gate.enterAndWait()
                 return .success("end_turn")
             })
@@ -37,8 +37,8 @@ struct ConversationPermissionTests {
                 conversationID  : id,
                 source          : source,
                 workspace       : Turns.NoopWorkspaceOpening(),
-                acpRegistry     : ACPProviderRegistry(
-                    profiles         : [.codex: ACPAgentProfile(provider: .codex, bridge: .acp, executable: "codex")],
+                acpRegistry     : ProviderRegistry(
+                    profiles         : [.codex: ProviderProfile(provider: .codex, bridge: .acp, executable: "codex")],
                     permissionHandler: bridge,
                     diagnostics      : diagnostics,
                     profileStore     : ProviderProfileStore(fileURL: nil),
@@ -61,12 +61,12 @@ struct ConversationPermissionTests {
             _ requestID: Int,
             session    : String = "sess",
             file       : String = "a.txt",
-            options    : [ACPPermissionOption] = [always, once, reject]
+            options    : [ProviderPermissionOption] = [always, once, reject]
         ) -> Task<String?, Never> {
-            let request = ACPPermissionRequest(
+            let request = ProviderPermissionRequest(
                 requestID: .int(requestID),
                 sessionID: session,
-                toolCall : ACPToolCallUpdate(toolCallID: "call-\(requestID)", title: "Edit file", kind: .edit, locations: [file, "b.txt"]),
+                toolCall : ProviderToolCallUpdate(toolCallID: "call-\(requestID)", title: "Edit file", kind: .edit, locations: [file, "b.txt"]),
                 options  : options,
                 provider : .codex
             )
@@ -127,7 +127,7 @@ struct ConversationPermissionTests {
         #expect(!chat.vm.composer.isAwaitingPermission)
         #expect(await chat.cards().count == 1)
 
-        var noted: [ACPDiagnosticEvent] = []
+        var noted: [ProviderDiagnosticEvent] = []
         for _ in 0 ..< 100 where noted.count < 2 {
             try await Task.sleep(for: .milliseconds(10))
             noted = await chat.diagnostics.snapshot(for: .codex).filter { $0.phase == .permission }

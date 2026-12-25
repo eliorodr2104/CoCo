@@ -14,16 +14,16 @@ enum DebugShowcase {
 
     static func makeConversation() -> ConversationViewModel {
         let source = InMemoryConversationSource()
-        let bridge = ACPPermissionBridge()
+        let bridge = ProviderPermissionBridge()
         let model  = ConversationViewModel(
             conversationID  : UUID(),
             source          : source,
             workspace       : SystemWorkspaceOpening(),
-            acpRegistry     : ACPProviderRegistry(permissionHandler: bridge) { profile, _, _ in
+            acpRegistry     : ProviderRegistry(permissionHandler: bridge) { profile, _, _ in
                 DebugAgent(provider: profile.provider)
             },
             permissionBridge: bridge,
-            permissionPolicy: ACPPermissionPolicy(storageURL: nil)
+            permissionPolicy: ProviderPermissionPolicy(storageURL: nil)
         )
         model.takePermissionRequests()
         model.transcript.usesExternalScrollPill = true
@@ -227,9 +227,9 @@ enum DebugShowcase {
                 toolTitle: command,
                 detail   : "Runs in the project's folder.",
                 options  : [
-                    ACPPermissionOption(optionID: "deny", name: "Deny", kind: .rejectOnce),
-                    ACPPermissionOption(optionID: "once", name: "Allow Once", kind: .allowOnce),
-                    ACPPermissionOption(optionID: "always", name: "Allow Always", kind: .allowAlways),
+                    ProviderPermissionOption(optionID: "deny", name: "Deny", kind: .rejectOnce),
+                    ProviderPermissionOption(optionID: "once", name: "Allow Once", kind: .allowOnce),
+                    ProviderPermissionOption(optionID: "always", name: "Allow Always", kind: .allowAlways),
                 ]
             ),
             resolution : resolution,

@@ -12,7 +12,7 @@ struct LiveChatTests {
     struct Wire: Sendable, CustomTestStringConvertible {
         let name     : String
         let provider : ModelProvider
-        let bridge   : ACPAgentProfile.BridgeKind
+        let bridge   : ProviderProfile.BridgeKind
         var arguments: [String] = []
         let model    : String
         var testDescription: String { name }
@@ -35,8 +35,8 @@ struct LiveChatTests {
 
     private struct App {
         let vm      : ConversationViewModel
-        let registry: ACPProviderRegistry
-        let bridge  : ACPPermissionBridge
+        let registry: ProviderRegistry
+        let bridge  : ProviderPermissionBridge
         let source  : InMemoryConversationSource
     }
 
@@ -72,14 +72,14 @@ struct LiveChatTests {
     }
 
     private func launch(_ wire: Wire, source: InMemoryConversationSource, id: UUID) -> App {
-        let bridge      = ACPPermissionBridge()
+        let bridge      = ProviderPermissionBridge()
         // The agents keep their own home, also when the tests have another, where CoCo would not find `claude`.
         let home        = ProcessInfo.processInfo.environment["HOME"] ?? "", own = "\(home)/.local/bin/\(wire.name)"
         let executable  = FileManager.default.isExecutableFile(atPath: own) ? own : wire.name
         var environment = ["CFFIXED_USER_HOME": home]
         for key in ["CLAUDE_CODE_EXECUTABLE", "CODEX_PATH"] { environment[key] = ProcessInfo.processInfo.environment[key] }
-        let registry = ACPProviderRegistry(
-            profiles         : [wire.provider: ACPAgentProfile(provider: wire.provider, bridge: wire.bridge, executable: executable, arguments: wire.arguments, environment: environment)],
+        let registry = ProviderRegistry(
+            profiles         : [wire.provider: ProviderProfile(provider: wire.provider, bridge: wire.bridge, executable: executable, arguments: wire.arguments, environment: environment)],
             permissionHandler: bridge,
             profileStore     : ProviderProfileStore(fileURL: nil),
             mcpStore         : MCPServerStore(fileURL: nil)
@@ -90,7 +90,7 @@ struct LiveChatTests {
             workspace       : ConversationTurnIsolationTests.NoopWorkspaceOpening(),
             acpRegistry     : registry,
             permissionBridge: bridge,
-            permissionPolicy: ACPPermissionPolicy(storageURL: nil)
+            permissionPolicy: ProviderPermissionPolicy(storageURL: nil)
         )
         vm.takePermissionRequests()
         vm.onLimitsUpdated = { print("LIVE \($0): limits \($1)") }

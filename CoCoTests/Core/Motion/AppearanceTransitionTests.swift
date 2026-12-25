@@ -35,7 +35,7 @@ struct AppearanceTransitionTests {
         }
 
         let services = AppServices(
-            permissionPolicy : ACPPermissionPolicy(storageURL: nil),
+            permissionPolicy : ProviderPermissionPolicy(storageURL: nil),
             mcpStore         : MCPServerStore(fileURL: nil),
             preferencesStore : PreferencesStore(fileURL: nil),
             shortcutStore    : ShortcutBindingsStore(fileURL: nil),

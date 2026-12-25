@@ -21,8 +21,8 @@ nonisolated struct ACPAdapterRecommendation: Sendable, Hashable, Identifiable {
         ["install", "-g", packageName]
     }
 
-    func makeACPProfile() -> ACPAgentProfile {
-        ACPAgentProfile(
+    func makeACPProfile() -> ProviderProfile {
+        ProviderProfile(
             provider   : provider,
             bridge     : .acp,
             displayName: displayName,

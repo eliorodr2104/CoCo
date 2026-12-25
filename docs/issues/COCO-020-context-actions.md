@@ -35,7 +35,7 @@ Expose actions in the thread menu with an explanation of what the agent will ret
 
 ## Files
 
-- Inspect [ConversationEvent.swift](../../CoCo/Models/Conversation/ConversationEvent.swift), [ConversationProjection.swift](../../CoCo/Views/Conversation/Transcript/Source/ConversationProjection.swift), [TranscriptItem.swift](../../CoCo/Views/Conversation/Transcript/Source/TranscriptItem.swift), [TranscriptWording.swift](../../CoCo/Views/Conversation/Transcript/Style/TranscriptWording.swift), [ACPClientProtocol.swift](../../CoCo/Core/ACP/ACPClientProtocol.swift), [ACPTurnAdapter.swift](../../CoCo/Engine/ACP/ACPTurnAdapter.swift), [ConversationViewModel.swift](../../CoCo/Views/Conversation/ConversationViewModel.swift).
+- Inspect [ConversationEvent.swift](../../CoCo/Models/Conversation/ConversationEvent.swift), [ConversationProjection.swift](../../CoCo/Views/Conversation/Transcript/Source/ConversationProjection.swift), [TranscriptItem.swift](../../CoCo/Views/Conversation/Transcript/Source/TranscriptItem.swift), [TranscriptWording.swift](../../CoCo/Views/Conversation/Transcript/Style/TranscriptWording.swift), [ProviderClientProtocol.swift](../../CoCo/Core/ACP/ProviderClientProtocol.swift), [ProviderTurnAdapter.swift](../../CoCo/Engine/ACP/ProviderTurnAdapter.swift), [ConversationViewModel.swift](../../CoCo/Views/Conversation/ConversationViewModel.swift).
 
 ## Verification
 

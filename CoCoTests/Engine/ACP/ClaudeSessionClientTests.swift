@@ -23,7 +23,7 @@ struct ClaudeSessionClientTests {
         }
 
         /// As the app knows it: a method the protocol has a default for would else hide a wrong signature.
-        func client(asking handler: (any ACPPermissionHandling)? = nil) -> any ACPClientProtocol {
+        func client(asking handler: (any ProviderPermissionHandling)? = nil) -> any ProviderClientProtocol {
             ClaudeSessionClient(executable: "/bin/sh", permissionHandler: handler) { arguments, _ in
                 let answer    = self.forgets && arguments.contains("--resume") ? #""subtype":"error","error":"No conversation found""# : #""subtype":"success","response":{}"#
                 let transport = ScriptedACPTransport { message, transport in
@@ -72,7 +72,7 @@ struct ClaudeSessionClientTests {
         }
     }
 
-    private func open(_ claude: Claude, asking handler: (any ACPPermissionHandling)? = nil) async throws -> (any ACPClientProtocol, String) {
+    private func open(_ claude: Claude, asking handler: (any ProviderPermissionHandling)? = nil) async throws -> (any ProviderClientProtocol, String) {
         let client = claude.client(asking: handler)
         try await client.connect()
         return (client, try await client.openSession(cwd: "/tmp", mcpServers: [], from: .new).id)
@@ -126,9 +126,9 @@ struct ClaudeSessionClientTests {
         let turn = Task { try await client.prompt(sessionID: id, blocks: [.text("one")]) }
         _ = await claude.message("one")
         await client.disconnect()
-        await #expect(throws: ACPError.cancelled) { try await outcome(of: turn)?.get() }
+        await #expect(throws: ProviderError.cancelled) { try await outcome(of: turn)?.get() }
         #expect(await claude.process.didStop())
-        await #expect(throws: ACPError.processNotRunning) { try await client.newSession(cwd: "/tmp", mcpServers: []) }
+        await #expect(throws: ProviderError.processNotRunning) { try await client.newSession(cwd: "/tmp", mcpServers: []) }
     }
 
     @Test("What Claude has no more begins anew, and the process that looked for it is gone")
@@ -279,7 +279,7 @@ struct ClaudeSessionClientTests {
         try await choose(nil)
         #expect(await asked(of: claude.process) == ["plan", "plan", "default"])
 
-        await #expect(throws: ACPError.self) { try await choose("bypassPermissions") }
+        await #expect(throws: ProviderError.self) { try await choose("bypassPermissions") }
         #expect(await asked(of: claude.process).count == 3)
 
         // A new process begins by asking, and is told again.
@@ -440,7 +440,7 @@ struct ClaudeSessionClientTests {
             #"{"type":"assistant","message":{"content":[{"type":"text","text":"whole"}]}}"#,
             #"{"type":"assistant","error":"rate_limit","message":{"content":[{"type":"text","text":"told as an error"}]}}"#
         )
-        var told: [ACPSessionUpdate] = []
+        var told: [ProviderSessionUpdate] = []
         for await update in client.updates {
             if case .connectionStateChanged = update { continue }
             told.append(update)
@@ -500,8 +500,8 @@ struct ClaudeSessionClientTests {
 
     @Test("The registry answers for Claude's own command line with this client")
     func isWhatTheRegistryBuilds() async throws {
-        let profile = ACPAgentProfile(provider: .claudeCode, bridge: .claudeCLI, executable: "/bin/sh")
-        let client  = try await ACPProviderRegistry(profiles: [.claudeCode: profile]).client(for: .claudeCode)
+        let profile = ProviderProfile(provider: .claudeCode, bridge: .claudeCLI, executable: "/bin/sh")
+        let client  = try await ProviderRegistry(profiles: [.claudeCode: profile]).client(for: .claudeCode)
         #expect(client is ClaudeSessionClient)
     }
 }

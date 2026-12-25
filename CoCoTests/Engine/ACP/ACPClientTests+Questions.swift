@@ -10,12 +10,12 @@ extension ACPClientTests {
     nonisolated private static let many = #""type":"array","title":"Sizes","items":{"anyOf":[{"const":"s","title":"Small"},{"const":"l","title":"Large"}]}"#
 
     /// Connects to an agent whose prompts wait for the test. The client is used as the app knows it.
-    private func open(asking handler: (any ACPPermissionHandling)?) async throws -> (client: any ACPClientProtocol, transport: ScriptedACPTransport) {
+    private func open(asking handler: (any ProviderPermissionHandling)?) async throws -> (client: any ProviderClientProtocol, transport: ScriptedACPTransport) {
         let transport = ScriptedACPTransport { message, transport in
             guard message["method"]?.stringValue == "initialize", let id = message["id"]?.intValue else { return }
             await transport.emitRaw(Data(#"{"jsonrpc":"2.0","id":\#(id),"result":{"protocolVersion":1}}"#.utf8))
         }
-        let client: any ACPClientProtocol = ACPClient(provider: .antigravity, transport: transport, permissionHandler: handler)
+        let client: any ProviderClientProtocol = ACPClient(provider: .antigravity, transport: transport, permissionHandler: handler)
         try await client.connect()
         return (client, transport)
     }

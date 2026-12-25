@@ -10,7 +10,7 @@ extension ConversationTurnIsolationTests {
         AgentInteraction(kind: .question(prompt: prompt, detail: nil, options: options, allowsMultipleSelection: false, allowsOther: true))
     }
 
-    private func ask(_ question: AgentInteraction, in session: String, on bridge: ACPPermissionBridge) -> Task<AgentInteraction.Resolution, Never> {
+    private func ask(_ question: AgentInteraction, in session: String, on bridge: ProviderPermissionBridge) -> Task<AgentInteraction.Resolution, Never> {
         Task { await bridge.answer(question, in: session, of: .codex) }
     }
 
@@ -79,7 +79,7 @@ extension ConversationTurnIsolationTests {
         // The turn is over: its session is nobody's now.
         #expect(await ask(Self.question("Late"), in: "sess", on: pair.bridge).value == .cancelled)
 
-        #expect(await ACPPermissionBridge().answer(Self.question("Nobody"), in: "sess", of: .codex) == .cancelled)
+        #expect(await ProviderPermissionBridge().answer(Self.question("Nobody"), in: "sess", of: .codex) == .cancelled)
     }
 
     /// Everything but an answer after which a card is only history.
@@ -133,7 +133,7 @@ extension ConversationTurnIsolationTests {
     func answersTheAgentsForm() async throws {
         let folder    = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: folder) }
-        let bridge    = ACPPermissionBridge()
+        let bridge    = ProviderPermissionBridge()
         let source    = InMemoryConversationSource()
         let chat      = UUID()
         let transport = ScriptedACPTransport { message, transport in
@@ -160,8 +160,8 @@ extension ConversationTurnIsolationTests {
             conversationID  : chat,
             source          : source,
             workspace       : NoopWorkspaceOpening(),
-            acpRegistry     : ACPProviderRegistry(
-                profiles         : [.antigravity: ACPAgentProfile(provider: .antigravity, bridge: .acp, executable: "agy")],
+            acpRegistry     : ProviderRegistry(
+                profiles         : [.antigravity: ProviderProfile(provider: .antigravity, bridge: .acp, executable: "agy")],
                 permissionHandler: bridge,
                 profileStore     : ProviderProfileStore(fileURL: nil),
                 mcpStore         : MCPServerStore(fileURL: nil),
@@ -170,7 +170,7 @@ extension ConversationTurnIsolationTests {
                 }
             ),
             permissionBridge: bridge,
-            permissionPolicy: ACPPermissionPolicy(storageURL: nil)
+            permissionPolicy: ProviderPermissionPolicy(storageURL: nil)
         )
         vm.workingDirectoryProvider = { _ in folder }
         vm.takePermissionRequests()

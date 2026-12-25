@@ -36,7 +36,7 @@ struct OnboardingProviderDetailView: View {
         OnboardingViewModel.setupMode(for: provider)
     }
 
-    var profile: ACPAgentProfile? {
+    var profile: ProviderProfile? {
         viewModel.profiles[provider]
     }
 

@@ -57,9 +57,9 @@ struct ToolDiffTests {
         #expect(ToolDiff.patch(acpContent: .array([change(from: "same\n", to: "same\n")])) == nil)
         #expect(ToolDiff.patch(acpContent: .array([.object(["type": .string("content")])])) == nil)
 
-        let call = try #require(ACPToolCallUpdate(json: .object(["toolCallId": .string("1"), "content": .array([change(from: "a", to: "b")])])))
+        let call = try #require(ProviderToolCallUpdate(json: .object(["toolCallId": .string("1"), "content": .array([change(from: "a", to: "b")])])))
         // An end that says nothing of it does not lose it.
-        #expect(ACPToolCallUpdate(toolCallID: "1", status: .completed).merged(into: call).diff == call.diff && call.diff != nil)
+        #expect(ProviderToolCallUpdate(toolCallID: "1", status: .completed).merged(into: call).diff == call.diff && call.diff != nil)
     }
 
     @Test("A giant edit is cut to what is kept, and still counted whole", .timeLimit(.minutes(1)))

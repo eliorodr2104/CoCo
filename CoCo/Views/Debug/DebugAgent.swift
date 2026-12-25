@@ -3,12 +3,12 @@ import Foundation
 
 /// Answers a message sent in the sample chat, so it can be watched live: a thought, a word on what it is about to
 /// do, two tools, a reply that streams in. It reaches no agent, no network and no disk.
-actor DebugAgent: ACPClientProtocol {
+actor DebugAgent: ProviderClientProtocol {
 
     let provider: ModelProvider
-    let updates : AsyncStream<ACPSessionUpdate>
+    let updates : AsyncStream<ProviderSessionUpdate>
 
-    private let continuation: AsyncStream<ACPSessionUpdate>.Continuation
+    private let continuation: AsyncStream<ProviderSessionUpdate>.Continuation
     private var stopped     : Set<String> = []
 
     init(provider: ModelProvider) {
@@ -16,8 +16,8 @@ actor DebugAgent: ACPClientProtocol {
         (updates, continuation) = AsyncStream.makeStream()
     }
 
-    func connectionState() -> ACPConnectionState {
-        .ready(agentName: "Sample", capabilities: ACPAgentCapabilities(loadSession: false))
+    func connectionState() -> ProviderConnectionState {
+        .ready(agentName: "Sample", capabilities: ProviderCapabilities(loadSession: false))
     }
 
     func connect() {}
@@ -30,19 +30,19 @@ actor DebugAgent: ACPClientProtocol {
         UUID().uuidString
     }
 
-    func prompt(sessionID: String, blocks: [ACPContentBlock]) async throws(ACPError) -> String {
+    func prompt(sessionID: String, blocks: [ProviderContentBlock]) async throws(ProviderError) -> String {
         stopped.remove(sessionID)
         defer { continuation.yield(.turnCompleted(sessionID: sessionID, stopReason: "end_turn")) }
-        var steps: [(after: Double, update: ACPSessionUpdate)] = [
+        var steps: [(after: Double, update: ProviderSessionUpdate)] = [
             (0.9, .agentThoughtChunk(sessionID: sessionID, text: "The store drops expired tokens as they are read.")),
             (0.8, .agentMessageChunk(sessionID: sessionID, text: "I will check the store and run its tests.")),
         ]
         for (kind, title, seconds) in [
-            (ACPToolCallUpdate.Kind.read, "CoCo/Engine/Conversation/AttachmentStore.swift", 1.4),
+            (ProviderToolCallUpdate.Kind.read, "CoCo/Engine/Conversation/AttachmentStore.swift", 1.4),
             (.execute, "swift test --filter TokenStoreTests", 3.2),
         ] {
-            for (after, status) in [(0.5, ACPToolCallUpdate.Status.inProgress), (seconds, .completed)] {
-                let call = ACPToolCallUpdate(toolCallID: title, title: title, kind: kind, status: status, output: status == .completed ? "All tests passed." : nil)
+            for (after, status) in [(0.5, ProviderToolCallUpdate.Status.inProgress), (seconds, .completed)] {
+                let call = ProviderToolCallUpdate(toolCallID: title, title: title, kind: kind, status: status, output: status == .completed ? "All tests passed." : nil)
                 steps.append((after, .toolCall(sessionID: sessionID, update: call)))
             }
         }

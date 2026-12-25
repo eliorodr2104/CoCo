@@ -522,7 +522,7 @@ private extension OnboardingViewModel {
         model.phase              = phase
         model.preservesSeededMCP = true
         model.appearanceChoice   = appearance
-        model.profiles           = ACPAgentProfile.defaultProfiles
+        model.profiles           = ProviderProfile.defaultProfiles
         model.discoveryByProvider = [
             .claudeCode: ProviderDiscoveryResult(
                 provider    : .claudeCode,

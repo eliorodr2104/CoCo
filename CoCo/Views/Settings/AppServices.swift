@@ -11,9 +11,9 @@ import SwiftUI
 final class AppServices {
 
     let diagnostics     : ProviderDiagnosticsStore
-    let permissionPolicy: ACPPermissionPolicy
-    let permissionBridge: ACPPermissionBridge
-    let acpRegistry     : ACPProviderRegistry
+    let permissionPolicy: ProviderPermissionPolicy
+    let permissionBridge: ProviderPermissionBridge
+    let acpRegistry     : ProviderRegistry
     let preferencesStore : PreferencesStore
     let shortcutStore    : ShortcutBindingsStore
     let conversationStore: DurableConversationStore
@@ -98,11 +98,11 @@ final class AppServices {
 
     init(
         diagnostics     : ProviderDiagnosticsStore = ProviderDiagnosticsStore(),
-        permissionPolicy: ACPPermissionPolicy = ACPPermissionPolicy(
+        permissionPolicy: ProviderPermissionPolicy = ProviderPermissionPolicy(
             storageURL: CoCoAppSupport.fileURL(named: "permission-rules.json")
         ),
-        permissionBridge: ACPPermissionBridge? = nil,
-        acpRegistry     : ACPProviderRegistry? = nil,
+        permissionBridge: ProviderPermissionBridge? = nil,
+        acpRegistry     : ProviderRegistry? = nil,
         profileStore    : ProviderProfileStore = ProviderProfileStore(),
         mcpStore        : MCPServerStore = MCPServerStore(),
         preferencesStore : PreferencesStore = PreferencesStore(),
@@ -116,8 +116,8 @@ final class AppServices {
         updates          : UpdateModel? = nil,
         stateURL         : URL? = CoCoAppSupport.fileURL(named: "onboarding-state.json")
     ) {
-        let bridge = permissionBridge ?? ACPPermissionBridge()
-        let registry = acpRegistry ?? ACPProviderRegistry(
+        let bridge = permissionBridge ?? ProviderPermissionBridge()
+        let registry = acpRegistry ?? ProviderRegistry(
             permissionHandler: bridge,
             diagnostics      : diagnostics,
             profileStore     : profileStore,
@@ -344,7 +344,7 @@ final class AppServices {
 
     static func makePreviewServices() -> AppServices {
         let services = AppServices(
-            permissionPolicy : ACPPermissionPolicy(storageURL: nil),
+            permissionPolicy : ProviderPermissionPolicy(storageURL: nil),
             profileStore     : ProviderProfileStore(fileURL: nil),
             mcpStore         : MCPServerStore(fileURL: nil),
             preferencesStore : PreferencesStore(fileURL: nil),

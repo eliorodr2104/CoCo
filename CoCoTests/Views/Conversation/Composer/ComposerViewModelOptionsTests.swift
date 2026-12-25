@@ -42,7 +42,7 @@ struct ComposerViewModelOptionsTests {
     @Test("Dynamic options with no listed models show empty catalogue without inventing IDs")
     func emptyDynamicOptionsDoNotInventModels() {
         let vm = ComposerViewModel(recipient: "CoCo")
-        vm.applyLiveSessionOptions(ACPSessionOptions(advertisesDynamicOptions: true), for: .antigravity)
+        vm.applyLiveSessionOptions(ProviderSessionOptions(advertisesDynamicOptions: true), for: .antigravity)
 
         let sources = vm.modelBrowserSources
         #expect(sources.catalogues[.antigravity]?.isEmpty == true)
@@ -61,11 +61,11 @@ struct ComposerViewModelOptionsTests {
         #expect(ComposerModelChoice.selection(choosing: model, of: .claudeCode, from: vm.modelSelection).permissionMode == nil)
 
         // An agent without modes cannot keep it, and it can be taken back.
-        vm.applyLiveSessionOptions(ACPSessionOptions(), for: .codex)
+        vm.applyLiveSessionOptions(ProviderSessionOptions(), for: .codex)
         vm.selectPermissionMode(vm.permissionModes?.offered.first?.id ?? "?")
         #expect(vm.modelSelection.permissionMode == nil && vm.permissionModes == nil)
 
-        vm.applyLiveSessionOptions(ACPSessionOptions(permissionModes: .codex), for: .codex)
+        vm.applyLiveSessionOptions(ProviderSessionOptions(permissionModes: .codex), for: .codex)
         vm.selectPermissionMode("untrusted")
         vm.selectPermissionMode("on-request")
         #expect(vm.modelSelection.permissionMode == nil)
@@ -77,8 +77,8 @@ struct ComposerViewModelOptionsTests {
             conversationID  : UUID(),
             source          : InMemoryConversationSource(),
             workspace       : SystemWorkspaceOpening(),
-            acpRegistry     : ACPProviderRegistry(),
-            permissionPolicy: ACPPermissionPolicy(storageURL: nil)
+            acpRegistry     : ProviderRegistry(),
+            permissionPolicy: ProviderPermissionPolicy(storageURL: nil)
         )
         for (provider, modes) in [(ModelProvider.claudeCode, PermissionModes.claude), (.codex, .codex), (.antigravity, nil)] {
             chat.composer.selectModel(ModelSelection(provider: provider, model: ""))
@@ -86,7 +86,7 @@ struct ComposerViewModelOptionsTests {
             #expect(chat.composer.permissionModes == modes)
         }
         let told = PermissionModes(offered: [PermissionMode(id: "x", title: "X")], initial: "x")
-        chat.composer.applyLiveSessionOptions(ACPSessionOptions(permissionModes: told), for: .antigravity)
+        chat.composer.applyLiveSessionOptions(ProviderSessionOptions(permissionModes: told), for: .antigravity)
         await chat.offerPermissionModes()
         #expect(chat.composer.permissionModes == told)
     }
@@ -98,7 +98,7 @@ struct ComposerViewModelOptionsTests {
         vm.activeSessionSelection = selection
         vm.catalogueErrorByProvider[.antigravity] = "Rejected"
         vm.applyLiveSessionOptions(
-            ACPSessionOptions(
+            ProviderSessionOptions(
                 modelID: "live-model",
                 availableModels: [ModelInfo(id: "live-model", title: "Live Model", efforts: [.high])],
                 advertisesDynamicOptions: true

@@ -1,7 +1,7 @@
 import Foundation
 
 /// Structured content block carried in `session/prompt` requests and `session/update` chunks.
-nonisolated enum ACPContentBlock: Sendable, Hashable {
+nonisolated enum ProviderContentBlock: Sendable, Hashable {
 
     case text(String)
     case image(base64Data: String, mimeType: String)

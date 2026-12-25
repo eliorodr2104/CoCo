@@ -1,7 +1,7 @@
 import Foundation
 
 /// One selectable answer offered by an agent in `session/request_permission`.
-nonisolated struct ACPPermissionOption: Sendable, Hashable, Identifiable {
+nonisolated struct ProviderPermissionOption: Sendable, Hashable, Identifiable {
 
     enum Kind: String, Sendable, Hashable {
         case allowOnce    = "allow_once"
@@ -42,11 +42,11 @@ nonisolated struct ACPPermissionOption: Sendable, Hashable, Identifiable {
     }
 }
 
-nonisolated extension [ACPPermissionOption] {
+nonisolated extension [ProviderPermissionOption] {
 
     /// The option that says `decision` and commits to the least. "Allow always" is never it: only the person
     /// may pick that.
-    func narrowest(for decision: ACPPermissionRule.Decision) -> ACPPermissionOption? {
+    func narrowest(for decision: ProviderPermissionRule.Decision) -> ProviderPermissionOption? {
         switch decision {
         case .allow: first { $0.kind == .allowOnce }
         case .deny:  first { $0.kind == .rejectOnce } ?? first { $0.kind == .rejectAlways }

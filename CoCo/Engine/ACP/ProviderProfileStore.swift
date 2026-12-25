@@ -9,12 +9,12 @@ actor ProviderProfileStore {
         self.file = PreservedJSONFile(url: fileURL)
     }
 
-    func loadOverrides() -> [ModelProvider: ACPAgentProfile] {
-        let list = file.read([ACPAgentProfile].self) ?? []
+    func loadOverrides() -> [ModelProvider: ProviderProfile] {
+        let list = file.read([ProviderProfile].self) ?? []
         return Dictionary(list.map { ($0.provider, $0) }) { _, last in last }
     }
 
-    func saveOverrides(_ overrides: [ModelProvider: ACPAgentProfile]) throws(PreservedJSONFileError) {
+    func saveOverrides(_ overrides: [ModelProvider: ProviderProfile]) throws(PreservedJSONFileError) {
         try file.write(ModelProvider.allCases.compactMap { overrides[$0] })
     }
 }

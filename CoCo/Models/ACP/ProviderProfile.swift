@@ -1,7 +1,7 @@
 import Foundation
 
 /// Launch profile describing how to spawn an ACP-compatible agent binary for a `ModelProvider`.
-nonisolated struct ACPAgentProfile: Sendable, Hashable, Codable, Identifiable {
+nonisolated struct ProviderProfile: Sendable, Hashable, Codable, Identifiable {
 
     enum BridgeKind: String, Sendable, Hashable, Codable {
         case acp
@@ -40,8 +40,8 @@ nonisolated struct ACPAgentProfile: Sendable, Hashable, Codable, Identifiable {
     }
 
     /// Default CLI presets that users can override with custom binaries, flags, or env vars.
-    static let defaultProfiles: [ModelProvider: ACPAgentProfile] = [
-        .antigravity: ACPAgentProfile(
+    static let defaultProfiles: [ModelProvider: ProviderProfile] = [
+        .antigravity: ProviderProfile(
             provider   : .antigravity,
             bridge     : .acp,
             displayName: "Antigravity (ACP)",
@@ -49,7 +49,7 @@ nonisolated struct ACPAgentProfile: Sendable, Hashable, Codable, Identifiable {
             arguments  : ["acp"],
             loginHint  : "agy acp --login"
         ),
-        .claudeCode: ACPAgentProfile(
+        .claudeCode: ProviderProfile(
             provider   : .claudeCode,
             bridge     : .claudeCLI,
             displayName: "Claude Code CLI",
@@ -57,7 +57,7 @@ nonisolated struct ACPAgentProfile: Sendable, Hashable, Codable, Identifiable {
             arguments  : [],
             loginHint  : "claude"
         ),
-        .codex: ACPAgentProfile(
+        .codex: ProviderProfile(
             provider   : .codex,
             bridge     : .codexCLI,
             displayName: "Codex CLI",
@@ -65,7 +65,7 @@ nonisolated struct ACPAgentProfile: Sendable, Hashable, Codable, Identifiable {
             arguments  : [],
             loginHint  : "codex login"
         ),
-        .openCode: ACPAgentProfile(
+        .openCode: ProviderProfile(
             provider   : .openCode,
             bridge     : .acp,
             displayName: "OpenCode (ACP)",
@@ -73,7 +73,7 @@ nonisolated struct ACPAgentProfile: Sendable, Hashable, Codable, Identifiable {
             arguments  : ["acp"],
             loginHint  : "opencode auth login"
         ),
-        .mistral: ACPAgentProfile(
+        .mistral: ProviderProfile(
             provider   : .mistral,
             bridge     : .acp,
             displayName: "Mistral Vibe (ACP)",
@@ -81,7 +81,7 @@ nonisolated struct ACPAgentProfile: Sendable, Hashable, Codable, Identifiable {
             arguments  : [],
             loginHint  : "vibe"
         ),
-        .kimi: ACPAgentProfile(
+        .kimi: ProviderProfile(
             provider   : .kimi,
             bridge     : .acp,
             displayName: "Kimi Code (ACP)",
@@ -89,7 +89,7 @@ nonisolated struct ACPAgentProfile: Sendable, Hashable, Codable, Identifiable {
             arguments  : ["acp"],
             loginHint  : "kimi"
         ),
-        .gemini: ACPAgentProfile(
+        .gemini: ProviderProfile(
             provider   : .gemini,
             bridge     : .acp,
             displayName: "Gemini (ACP)",

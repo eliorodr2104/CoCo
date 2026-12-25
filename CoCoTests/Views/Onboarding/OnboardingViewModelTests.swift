@@ -47,7 +47,7 @@ struct OnboardingViewModelTests {
 
     @Test("Safe reads turned off in Settings stay off when the onboarding comes back and the theme changes")
     func revokedSafeReadsStayRevoked() async {
-        let policy   = ACPPermissionPolicy(storageURL: nil)
+        let policy   = ProviderPermissionPolicy(storageURL: nil)
         let services = AppServices(
             permissionPolicy : policy,
             mcpStore         : MCPServerStore(fileURL: nil),
@@ -208,7 +208,7 @@ struct OnboardingViewModelTests {
     @Test("ACP is offered for an installed CLI that has an adapter, until it is set up on ACP")
     func acpOffer() {
         let model = makeModel()
-        model.profiles = ACPAgentProfile.defaultProfiles
+        model.profiles = ProviderProfile.defaultProfiles
         #expect(model.offeredACPAdapter(for: .codex) == nil)
 
         model.discoveryByProvider[.codex] = discovery(.codex)

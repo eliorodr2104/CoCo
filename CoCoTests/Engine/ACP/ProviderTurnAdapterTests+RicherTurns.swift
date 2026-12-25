@@ -4,7 +4,7 @@ import Testing
 @testable import CoCo
 
 /// What a turn tells besides its words: edits, a plan, notices, and what a command prints while it runs.
-extension ACPTurnAdapterTests {
+extension ProviderTurnAdapterTests {
 
     private func events(_ type: ConversationEventType, in chat: UUID, of source: InMemoryConversationSource) async -> [ConversationEvent] {
         await source.exportState().events[chat, default: []].filter { $0.type == type }
@@ -14,9 +14,9 @@ extension ACPTurnAdapterTests {
     func liveOutput() async throws {
         let source  = InMemoryConversationSource()
         let chat    = UUID()
-        let adapter = ACPTurnAdapter(store: source, conversationID: chat, writeInterval: .milliseconds(1), onRefresh: {})
-        func tell(_ status: ACPToolCallUpdate.Status, _ output: String?) async {
-            await adapter.consume(.toolCallUpdate(sessionID: "s", update: ACPToolCallUpdate(toolCallID: "a", title: "make", kind: .execute, status: status, output: output)))
+        let adapter = ProviderTurnAdapter(store: source, conversationID: chat, writeInterval: .milliseconds(1), onRefresh: {})
+        func tell(_ status: ProviderToolCallUpdate.Status, _ output: String?) async {
+            await adapter.consume(.toolCallUpdate(sessionID: "s", update: ProviderToolCallUpdate(toolCallID: "a", title: "make", kind: .execute, status: status, output: output)))
         }
         await tell(.inProgress, nil)
         await tell(.inProgress, "one")
@@ -35,9 +35,9 @@ extension ACPTurnAdapterTests {
     func onlyCommandsShowOutput() async throws {
         let source  = InMemoryConversationSource()
         let chat    = UUID()
-        let adapter = ACPTurnAdapter(store: source, conversationID: chat, writeInterval: .zero, onRefresh: {})
+        let adapter = ProviderTurnAdapter(store: source, conversationID: chat, writeInterval: .zero, onRefresh: {})
         for output in [nil, "secret"] {
-            await adapter.consume(.toolCall(sessionID: "s", update: ACPToolCallUpdate(toolCallID: "a", title: "a", kind: .read, status: .inProgress, output: output)))
+            await adapter.consume(.toolCall(sessionID: "s", update: ProviderToolCallUpdate(toolCallID: "a", title: "a", kind: .read, status: .inProgress, output: output)))
         }
         try await Task.sleep(for: .milliseconds(20))
         #expect(await events(.toolStarted, in: chat, of: source).map(\.detail) == [nil])
@@ -47,7 +47,7 @@ extension ACPTurnAdapterTests {
     func plansNoticesAndEdits() async throws {
         let source  = InMemoryConversationSource()
         let chat    = UUID()
-        let adapter = ACPTurnAdapter(store: source, conversationID: chat, onRefresh: {})
+        let adapter = ProviderTurnAdapter(store: source, conversationID: chat, onRefresh: {})
         await adapter.consume(.agentMessageChunk(sessionID: "s", text: "Half"))
         for state in [PlanStep.State.inProgress, .completed] { await adapter.consume(.plan(sessionID: "s", entries: [PlanStep("Fix", state)])) }
         for attempt in 1...3 { await adapter.consume(.notice(sessionID: "s", .retrying("busy", attempt: attempt, of: 3))) }
@@ -55,8 +55,8 @@ extension ACPTurnAdapterTests {
         await adapter.consume(.agentMessageChunk(sessionID: "s", text: " and half"))
         let patch = ToolDiff.patch(codexChanges: [.object(["path": .string("a"), "diff": .string("x"), "kind": .object(["type": .string("add")])])])
         // The end does not repeat the patch.
-        for (status, diff) in [(.inProgress, patch), (.completed, nil)] as [(ACPToolCallUpdate.Status, String?)] {
-            await adapter.consume(.toolCallUpdate(sessionID: "s", update: ACPToolCallUpdate(toolCallID: "e", title: "a", kind: .edit, status: status, output: "done", diff: diff)))
+        for (status, diff) in [(.inProgress, patch), (.completed, nil)] as [(ProviderToolCallUpdate.Status, String?)] {
+            await adapter.consume(.toolCallUpdate(sessionID: "s", update: ProviderToolCallUpdate(toolCallID: "e", title: "a", kind: .edit, status: status, output: "done", diff: diff)))
         }
         await adapter.finishIfNeeded()
 

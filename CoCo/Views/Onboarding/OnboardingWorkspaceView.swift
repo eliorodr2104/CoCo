@@ -445,7 +445,7 @@ struct OnboardingWorkspaceView: View {
         }
     }
 
-    /// What the selected option means for each kind of request, as `ACPPermissionPolicy` applies it.
+    /// What the selected option means for each kind of request, as `ProviderPermissionPolicy` applies it.
     private var outcomeRows: some View {
         let allowsReads = viewModel.defaultPermissionMode == .allowSafeReads
 

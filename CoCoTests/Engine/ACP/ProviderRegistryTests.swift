@@ -4,17 +4,17 @@ import Testing
 @testable import CoCo
 
 @MainActor
-struct ACPProviderRegistryTests {
+struct ProviderRegistryTests {
 
-    private typealias Client = ConversationTurnIsolationTests.ScriptedFakeACPClient
+    private typealias Client = ConversationTurnIsolationTests.ScriptedFakeProviderClient
 
     private func registry(
         servers: [MCPServerConfig] = [],
         store  : MCPServerStore = MCPServerStore(fileURL: nil),
         secret : @escaping @Sendable (String) throws -> String = { $0 }
-    ) -> ACPProviderRegistry {
-        ACPProviderRegistry(
-            profiles     : [.codex: ACPAgentProfile(provider: .codex, bridge: .acp, executable: "old")],
+    ) -> ProviderRegistry {
+        ProviderRegistry(
+            profiles     : [.codex: ProviderProfile(provider: .codex, bridge: .acp, executable: "old")],
             mcpServers   : servers,
             profileStore : ProviderProfileStore(fileURL: nil),
             mcpStore     : store,
@@ -30,12 +30,12 @@ struct ACPProviderRegistryTests {
         let first    = try await registry.connect(provider: .codex, for: turns[0])
         _ = try await registry.connect(provider: .codex, for: turns[1])
 
-        try await registry.setProfile(ACPAgentProfile(provider: .codex, bridge: .acp, executable: "new"))
+        try await registry.setProfile(ProviderProfile(provider: .codex, bridge: .acp, executable: "new"))
         #expect(await first.connectionState().isReady)
         #expect(await registry.profile(for: .codex)?.executable == "new")
         #expect(await registry.connectedProfile(for: .codex)?.executable == "old")
         // Trying the new settings would only reach the old agent.
-        await #expect(throws: ACPError.self) { try await registry.connect(provider: .codex) }
+        await #expect(throws: ProviderError.self) { try await registry.connect(provider: .codex) }
 
         await registry.endTurn(turns[0])
         #expect(await first.connectionState().isReady)
@@ -56,10 +56,10 @@ struct ACPProviderRegistryTests {
         let id     = UUID()
         let ref    = KeychainSecretStore.referenceKey(for: id, field: "TOKEN")
         let server = MCPServerConfig(id: id, name: "Tracker", transport: .stdio(command: "x", args: [], env: ["TOKEN": ref, "MODE": "a"]))
-        let all    = ACPAgentCapabilities(supportsMCPHTTP: true, supportsMCPSSE: true)
+        let all    = ProviderCapabilities(supportsMCPHTTP: true, supportsMCPSSE: true)
 
         let locked = registry(servers: [server]) { _ in throw KeychainSecretError.missing }
-        let error  = await #expect(throws: ACPError.self) {
+        let error  = await #expect(throws: ProviderError.self) {
             try await locked.effectiveMCPServers(for: .codex, projectID: nil, capabilities: all)
         }
         #expect(error?.localizedDescription.contains("Tracker") == true && error?.localizedDescription.contains("TOKEN") == true)

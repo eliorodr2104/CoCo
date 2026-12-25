@@ -4,15 +4,15 @@ import Testing
 @testable import CoCo
 
 @MainActor
-struct ACPTurnAdapterTests {
+struct ProviderTurnAdapterTests {
 
     @Test("What the agent says before and after a tool are two messages, and a late end splits none")
     func messages() async throws {
         let source  = InMemoryConversationSource()
         let chat    = UUID()
-        let adapter = ACPTurnAdapter(store: source, conversationID: chat, onRefresh: {})
-        func call(_ id: String, _ status: ACPToolCallUpdate.Status, output: String? = nil) -> ACPSessionUpdate {
-            .toolCall(sessionID: "s", update: ACPToolCallUpdate(
+        let adapter = ProviderTurnAdapter(store: source, conversationID: chat, onRefresh: {})
+        func call(_ id: String, _ status: ProviderToolCallUpdate.Status, output: String? = nil) -> ProviderSessionUpdate {
+            .toolCall(sessionID: "s", update: ProviderToolCallUpdate(
                 toolCallID: id, title: status == .inProgress ? "git status" : nil, kind: status == .inProgress ? .execute : nil,
                 status: status, output: output
             ))
@@ -38,14 +38,14 @@ struct ACPTurnAdapterTests {
     func thoughts() async throws {
         let source  = InMemoryConversationSource()
         let chat    = UUID()
-        let adapter = ACPTurnAdapter(store: source, conversationID: chat, onRefresh: {})
+        let adapter = ProviderTurnAdapter(store: source, conversationID: chat, onRefresh: {})
         func think(_ text: String) async { await adapter.consume(.agentThoughtChunk(sessionID: "s", text: text)) }
 
         let long = String(repeating: "word ", count: 60) + "end"
         await think(" ")
         await think("First ")
         await think(long)
-        await adapter.consume(.toolCall(sessionID: "s", update: ACPToolCallUpdate(toolCallID: "a", title: "a.swift", kind: .read, status: .completed)))
+        await adapter.consume(.toolCall(sessionID: "s", update: ProviderToolCallUpdate(toolCallID: "a", title: "a.swift", kind: .read, status: .completed)))
         await think("Second.\n\n")
         await think("Still second.\n\n")
         await adapter.consume(.agentMessageChunk(sessionID: "s", text: "Done"))
@@ -59,17 +59,17 @@ struct ACPTurnAdapterTests {
     }
 
     @Test("What was deleted or moved does not read as edited", arguments: [
-        (ACPToolCallUpdate.Kind.delete, "Delete a.swift", "Deleted a.swift", "Delete"),
+        (ProviderToolCallUpdate.Kind.delete, "Delete a.swift", "Deleted a.swift", "Delete"),
         (.delete, "a.swift", "Deleted a.swift", "Delete"),
         (.move, "Move a.swift to b.swift", "Moved a.swift to b.swift", "Move"),
     ])
-    func deletions(kind: ACPToolCallUpdate.Kind, title: String, expected: String, order: String) async throws {
-        for status in [ACPToolCallUpdate.Status.completed, .failed] {
+    func deletions(kind: ProviderToolCallUpdate.Kind, title: String, expected: String, order: String) async throws {
+        for status in [ProviderToolCallUpdate.Status.completed, .failed] {
             let source  = InMemoryConversationSource()
             let chat    = UUID()
-            let adapter = ACPTurnAdapter(store: source, conversationID: chat, onRefresh: {})
+            let adapter = ProviderTurnAdapter(store: source, conversationID: chat, onRefresh: {})
             for state in [.inProgress, status] {
-                await adapter.consume(.toolCall(sessionID: "s", update: ACPToolCallUpdate(toolCallID: "a", title: title, kind: kind, status: state)))
+                await adapter.consume(.toolCall(sessionID: "s", update: ProviderToolCallUpdate(toolCallID: "a", title: title, kind: kind, status: state)))
             }
             var steps: [ToolStep] = []
             for event in await source.exportState().events[chat, default: []] { ToolStep.record(event, in: &steps) }
@@ -84,7 +84,7 @@ struct ACPTurnAdapterTests {
     func interrupts() async {
         let source  = InMemoryConversationSource()
         let chat    = UUID()
-        let adapter = ACPTurnAdapter(store: source, conversationID: chat, onRefresh: {})
+        let adapter = ProviderTurnAdapter(store: source, conversationID: chat, onRefresh: {})
         await adapter.consume(.agentMessageChunk(sessionID: "s", text: "Whole."))
         await adapter.consume(.agentMessageEnded(sessionID: "s"))
         // The last words are still being written as it is interrupted.
@@ -105,7 +105,7 @@ struct ACPTurnAdapterTests {
     func detaches() async throws {
         let source  = InMemoryConversationSource()
         let chat    = UUID()
-        let adapter = ACPTurnAdapter(store: source, conversationID: chat, onRefresh: {})
+        let adapter = ProviderTurnAdapter(store: source, conversationID: chat, onRefresh: {})
         adapter.detach()
         await adapter.consume(.agentMessageChunk(sessionID: "s", text: "late"))
         #expect(await source.exportState().messages[chat] == nil)
@@ -119,12 +119,12 @@ struct ACPTurnAdapterTests {
     func outputs() async throws {
         let source  = InMemoryConversationSource()
         let chat    = UUID()
-        let adapter = ACPTurnAdapter(store: source, conversationID: chat, onRefresh: {})
+        let adapter = ProviderTurnAdapter(store: source, conversationID: chat, onRefresh: {})
         let long    = "start" + String(repeating: "x", count: 50_000) + "end"
         for (id, kind, status, output, code) in [
             ("a", .execute, .completed, long, nil), ("b", .execute, .failed, "no", 2), ("c", .read, .completed, "secret", nil),
-        ] as [(String, ACPToolCallUpdate.Kind, ACPToolCallUpdate.Status, String, Int?)] {
-            await adapter.consume(.toolCall(sessionID: "s", update: ACPToolCallUpdate(
+        ] as [(String, ProviderToolCallUpdate.Kind, ProviderToolCallUpdate.Status, String, Int?)] {
+            await adapter.consume(.toolCall(sessionID: "s", update: ProviderToolCallUpdate(
                 toolCallID: id, title: id, kind: kind, status: status, output: output, exitCode: code
             )))
         }
@@ -136,10 +136,10 @@ struct ACPTurnAdapterTests {
 
     @Test("A tool's result is read in each of the forms agents write it")
     func results() {
-        #expect(ACPToolCallUpdate.text(of: .string("a")) == "a")
-        #expect(ACPToolCallUpdate.text(of: .array([.object(["type": .string("content"), "content": .object(["text": .string("b")])])])) == "b")
-        #expect(ACPToolCallUpdate.text(of: .object(["stdout": .string("c"), "stderr": .string("d")])) == "c\nd")
-        #expect(ACPToolCallUpdate.text(of: .null) == nil)
+        #expect(ProviderToolCallUpdate.text(of: .string("a")) == "a")
+        #expect(ProviderToolCallUpdate.text(of: .array([.object(["type": .string("content"), "content": .object(["text": .string("b")])])])) == "b")
+        #expect(ProviderToolCallUpdate.text(of: .object(["stdout": .string("c"), "stderr": .string("d")])) == "c\nd")
+        #expect(ProviderToolCallUpdate.text(of: .null) == nil)
     }
 }
 #endif

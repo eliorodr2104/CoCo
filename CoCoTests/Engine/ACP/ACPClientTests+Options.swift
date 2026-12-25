@@ -116,7 +116,7 @@ extension ACPClientTests {
         #expect(await asked(of: transport) == [["session/set_mode", nil, "code"], ["session/set_mode", nil, "ask"]])
 
         // Nothing runs in another mode than the one that was chosen.
-        await #expect(throws: ACPError.self) { try await choose("yolo") }
+        await #expect(throws: ProviderError.self) { try await choose("yolo") }
         #expect(await asked(of: transport).count == 2)
 
         // The agent's own change stays while nothing is chosen.
@@ -130,7 +130,7 @@ extension ACPClientTests {
 
         let silent = try await open([:])
         #expect(await silent.client.sessionOptions(sessionID: "s").permissionModes == nil)
-        await #expect(throws: ACPError.self) {
+        await #expect(throws: ProviderError.self) {
             try await silent.client.configureSession(sessionID: "s", selection: ModelSelection(provider: .gemini, model: "", permissionMode: "code"))
         }
     }

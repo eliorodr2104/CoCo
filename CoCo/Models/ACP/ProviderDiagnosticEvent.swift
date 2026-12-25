@@ -2,7 +2,7 @@ import Foundation
 
 /// Privacy-safe diagnostic entry capturing ACP/CLI connection metadata without storing prompt
 /// bodies, argv, headers, environment values, file paths, or raw stderr output.
-nonisolated struct ACPDiagnosticEvent: Sendable, Hashable, Identifiable {
+nonisolated struct ProviderDiagnosticEvent: Sendable, Hashable, Identifiable {
 
     enum Phase: String, Sendable, Hashable {
         case discovery

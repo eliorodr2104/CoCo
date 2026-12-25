@@ -154,7 +154,7 @@ final class OnboardingViewModel {
 
     var phase               : Phase = .switcher
     var focusedProvider     : ModelProvider = .claudeCode
-    var profiles            : [ModelProvider: ACPAgentProfile] = [:]
+    var profiles            : [ModelProvider: ProviderProfile] = [:]
     var discoveryByProvider : [ModelProvider: ProviderDiscoveryResult] = [:]
     var handshakeByProvider : [ModelProvider: HandshakeState] = [:]
     var adapterStateByProvider: [ModelProvider: AdapterInstallState] = [:]
@@ -708,10 +708,10 @@ final class OnboardingViewModel {
                 guard !Task.isCancelled else { return }
 
                 self.handshakeByProvider[provider] = .ready(agentName: agentName)
-            } catch let error as ACPError {
+            } catch let error as ProviderError {
                 guard !Task.isCancelled else { return }
 
-                if case .rpcError(let code, let message) = error, code == ACPError.authRequired {
+                if case .rpcError(let code, let message) = error, code == ProviderError.authRequired {
                     self.handshakeByProvider[provider] = .needsLogin(message: message)
                 } else if case .signInRequired = error {
                     self.handshakeByProvider[provider] = .needsLogin(message: error.localizedDescription)

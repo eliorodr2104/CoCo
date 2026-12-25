@@ -25,10 +25,10 @@ nonisolated struct AgentInteraction: Sendable, Hashable, Identifiable {
     enum Kind: Sendable, Hashable {
         case permission(
             requestID: ACPRequestID,
-            toolKind : ACPToolCallUpdate.Kind?,
+            toolKind : ProviderToolCallUpdate.Kind?,
             toolTitle: String,
             detail   : String?,
-            options  : [ACPPermissionOption]
+            options  : [ProviderPermissionOption]
         )
         case question(
             prompt                 : String,
@@ -125,7 +125,7 @@ nonisolated struct AgentInteraction: Sendable, Hashable, Identifiable {
     }
 
     /// The main button of a permission: never what allows more than this one time.
-    var primaryOption: ACPPermissionOption? {
+    var primaryOption: ProviderPermissionOption? {
         if case .permission(_, _, _, _, let options) = kind { options.narrowest(for: .allow) } else { nil }
     }
 

@@ -126,7 +126,7 @@ struct QuoteCardModelTests {
             conversationID  : UUID(),
             source          : InMemoryConversationSource(),
             workspace       : SystemWorkspaceOpening(),
-            permissionPolicy: ACPPermissionPolicy(storageURL: nil)
+            permissionPolicy: ProviderPermissionPolicy(storageURL: nil)
         )
         let first = conversation.conversationID
         conversation.quoteCard.open(quote, from: nil, in: conversation.composer) { nil }

@@ -1,7 +1,7 @@
 import Foundation
 
 /// Snapshot or incremental update describing one tool call emitted by an ACP agent.
-nonisolated struct ACPToolCallUpdate: Sendable, Hashable {
+nonisolated struct ProviderToolCallUpdate: Sendable, Hashable {
 
     enum Kind: String, Sendable, Hashable, Codable {
         case read
@@ -88,10 +88,10 @@ nonisolated struct ACPToolCallUpdate: Sendable, Hashable {
     }
 
     /// This update over what the same call said before: agents only repeat what changed.
-    func merged(into known: ACPToolCallUpdate?) -> ACPToolCallUpdate {
+    func merged(into known: ProviderToolCallUpdate?) -> ProviderToolCallUpdate {
         guard let known else { return self }
 
-        return ACPToolCallUpdate(
+        return ProviderToolCallUpdate(
             toolCallID: toolCallID,
             title     : title ?? known.title,
             kind      : kind ?? known.kind,

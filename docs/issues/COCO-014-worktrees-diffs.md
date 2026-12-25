@@ -36,7 +36,7 @@ Show branch and worktree in the breadcrumb with a trailing inspector. Keep Git I
 
 ## Files
 
-- Inspect [SidebarProject.swift](../../CoCo/Models/Sidebar/SidebarProject.swift), [SidebarThread.swift](../../CoCo/Models/Sidebar/SidebarThread.swift), [ShellView.swift](../../CoCo/Views/Shell/ShellView.swift), [ConversationViewModel.swift](../../CoCo/Views/Conversation/ConversationViewModel.swift), [ACPToolCallUpdate.swift](../../CoCo/Models/ACP/ACPToolCallUpdate.swift), [WorkspaceOpening.swift](../../CoCo/Core/System/WorkspaceOpening.swift), [project.xcproj](../../CoCo.xcodeproj/project.xcproj).
+- Inspect [SidebarProject.swift](../../CoCo/Models/Sidebar/SidebarProject.swift), [SidebarThread.swift](../../CoCo/Models/Sidebar/SidebarThread.swift), [ShellView.swift](../../CoCo/Views/Shell/ShellView.swift), [ConversationViewModel.swift](../../CoCo/Views/Conversation/ConversationViewModel.swift), [ProviderToolCallUpdate.swift](../../CoCo/Models/ACP/ProviderToolCallUpdate.swift), [WorkspaceOpening.swift](../../CoCo/Core/System/WorkspaceOpening.swift), [project.xcproj](../../CoCo.xcodeproj/project.xcproj).
 - Proposed additions include `CoCo/Engine/Git/GitWorkspace.swift`, `CoCo/Views/Conversation/Inspector/DiffInspector.swift`.
 
 ## Verification

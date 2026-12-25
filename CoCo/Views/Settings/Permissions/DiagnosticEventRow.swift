@@ -4,7 +4,7 @@ import SwiftUI
 /// One thing a connection did, in plain words, and the protocol's own under it once open.
 struct DiagnosticEventRow: View {
 
-    let event : ACPDiagnosticEvent
+    let event : ProviderDiagnosticEvent
     let isOpen: Bool
     let onOpen: () -> Void
 

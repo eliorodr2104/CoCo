@@ -5,15 +5,15 @@ import Testing
 
 struct NativeSessionContinuityTests {
 
-    @Test("ACPAgentCapabilities defaults resumeSession and forkSession to false and backward-decodes legacy JSON")
+    @Test("ProviderCapabilities defaults resumeSession and forkSession to false and backward-decodes legacy JSON")
     func capabilitiesBackwardDecoding() throws {
-        let defaults = ACPAgentCapabilities()
+        let defaults = ProviderCapabilities()
         #expect(defaults.loadSession == false)
         #expect(defaults.resumeSession == false)
         #expect(defaults.forkSession == false)
 
         let legacyJSON = #"{"loadSession":true,"imageInput":true,"supportsMCPHTTP":false,"supportsMCPSSE":true}"#
-        let decoded = try JSONDecoder().decode(ACPAgentCapabilities.self, from: Data(legacyJSON.utf8))
+        let decoded = try JSONDecoder().decode(ProviderCapabilities.self, from: Data(legacyJSON.utf8))
         #expect(decoded.loadSession == true)
         #expect(decoded.resumeSession == false)
         #expect(decoded.forkSession == false)
@@ -27,7 +27,7 @@ struct NativeSessionContinuityTests {
                 "fork": .bool(true),
             ]),
         ])
-        let parsed = ACPAgentCapabilities(json: jsonWithResume)
+        let parsed = ProviderCapabilities(json: jsonWithResume)
         #expect(parsed.loadSession == false)
         #expect(parsed.resumeSession == true)
         #expect(parsed.forkSession == true)
