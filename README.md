@@ -5,7 +5,7 @@
 <p align="center">A lightweight, native macOS workspace built with Swift, SwiftUI, AppKit, and Metal. One fast interface for Claude Code, Codex, Antigravity, Gemini, or any ACP-compatible agent, with live code context, explicit approvals, and zero lock-in.</p>
 
 <p align="center">
-  <a href="https://github.com/eliorodr2104/CoCo/releases/tag/v0.0.1"><img src="https://img.shields.io/badge/Release-v0.0.1-7C3AED?style=flat-square" alt="Download CoCo v0.0.1" /></a>
+  <a href="https://github.com/eliorodr2104/CoCo/releases/tag/v0.0.2"><img src="https://img.shields.io/badge/Release-v0.0.2-7C3AED?style=flat-square" alt="Download CoCo v0.0.2" /></a>
   <a href="docs/roadmap/ARCHITECTURE_AUDIT.md"><img src="https://img.shields.io/badge/Docs-Roadmap-0A84FF?style=flat-square" alt="Roadmap and architecture docs" /></a>
   <a href="docs/onboarding/ACP_SETUP.md"><img src="https://img.shields.io/badge/Protocol-ACP%20%7C%20CLI-30D158?style=flat-square" alt="ACP and CLI bridges" /></a>
   <a href="#license"><img src="https://img.shields.io/badge/License-AGPL--3.0-E5484D?style=flat-square" alt="License: AGPL-3.0" /></a>
@@ -14,9 +14,9 @@
 
 ## Download
 
-Download the latest Apple Silicon build directly from the **[v0.0.1 Release](https://github.com/eliorodr2104/CoCo/releases/tag/v0.0.1)**:
+Download the latest Apple Silicon build directly from the **[v0.0.2 Release](https://github.com/eliorodr2104/CoCo/releases/tag/v0.0.2)**:
 
-- **[`CoCo-0.0.1-arm64.dmg`](https://github.com/eliorodr2104/CoCo/releases/download/v0.0.1/CoCo-0.0.1-arm64.dmg)** (`8.83 MiB`) · [SHA-256 checksum](https://github.com/eliorodr2104/CoCo/releases/download/v0.0.1/CoCo-0.0.1-arm64.dmg.sha256)
+- **[`CoCo-0.0.2-arm64.dmg`](https://github.com/eliorodr2104/CoCo/releases/download/v0.0.2/CoCo-0.0.2-arm64.dmg)** · [SHA-256 checksum](https://github.com/eliorodr2104/CoCo/releases/download/v0.0.2/CoCo-0.0.2-arm64.dmg.sha256)
 
 Requires **macOS 26.6 or later** on Apple Silicon. CoCo builds are currently **ad-hoc signed (not notarized)** — drag `CoCo.app` to `Applications`, then run:
 
@@ -27,7 +27,7 @@ xattr -dr com.apple.quarantine /Applications/CoCo.app
 Verify your download with:
 
 ```sh
-shasum -a 256 -c CoCo-0.0.1-arm64.dmg.sha256
+shasum -a 256 -c CoCo-0.0.2-arm64.dmg.sha256
 ```
 
 ## Preview & Video
