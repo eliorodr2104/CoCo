@@ -5,10 +5,21 @@
 <p align="center">A lightweight, native macOS workspace built with Swift, SwiftUI, AppKit, and Metal. One fast interface for Claude Code, Codex, Antigravity, or any ACP-compatible agent, with live code context, explicit approvals, and zero lock-in.</p>
 
 <p align="center">
+  <a href="https://github.com/eliorodr2104/CoCo/releases/tag/v0.0.1"><img src="https://img.shields.io/badge/Release-v0.0.1-7C3AED?style=flat-square" alt="Download CoCo v0.0.1" /></a>
   <a href="docs/roadmap/ARCHITECTURE_AUDIT.md"><img src="https://img.shields.io/badge/Docs-Roadmap-0A84FF?style=flat-square" alt="Roadmap and architecture docs" /></a>
   <a href="docs/onboarding/ACP_SETUP.md"><img src="https://img.shields.io/badge/Protocol-ACP%20%7C%20CLI-30D158?style=flat-square" alt="ACP and CLI bridges" /></a>
   <a href="#license"><img src="https://img.shields.io/badge/License-AGPL--3.0-E5484D?style=flat-square" alt="License: AGPL-3.0" /></a>
   <img src="https://img.shields.io/badge/Platform-macOS-1D1D1F?style=flat-square&logo=apple&logoColor=white" alt="Platform: macOS" />
+</p>
+
+<p align="center">
+  <a href="https://github.com/eliorodr2104/CoCo/releases/download/v0.0.1/coco-showcase-4k120.mp4">
+    <img src="docs/assets/coco-showcase-preview.jpg" width="900" alt="CoCo macOS app walkthrough (4K 120 fps)" />
+  </a>
+</p>
+
+<p align="center">
+  <sub><a href="https://github.com/eliorodr2104/CoCo/releases/download/v0.0.1/coco-showcase-4k120.mp4"><strong>Watch the full walkthrough (4K · 120 fps · HEVC, 95 s)</strong></a> — Onboarding, Transcript &amp; Tools, Git &amp; Ask to Fix, Quote &amp; Composer, Diff &amp; Details, Living Glass Sidebar, Settings &amp; CLIProxyAPI, Dark &amp; Light themes.</sub>
 </p>
 
 ## Why CoCo
