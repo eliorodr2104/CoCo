@@ -19,6 +19,12 @@ nonisolated extension RowPreparation {
                 if index > 0 { summary.append(" · ", role: .toolCaption) }
                 summary.append(clause, role: clause.hasSuffix(" failed") ? .toolAlert : .toolTitle)
             }
+            let diffs = steps.compactMap(\.diff)
+            appendCounts(
+                added  : diffs.reduce(0) { $0 + $1.added },
+                removed: diffs.reduce(0) { $0 + $1.removed },
+                to     : &summary
+            )
             blocks.append(summary)
         }
         guard isExpanded else { return PreparedText(blocks: blocks) }
@@ -56,7 +62,7 @@ nonisolated extension RowPreparation {
         guard step.kind == .command else {
             block.append(step.name, role: step.isCode ? .toolTarget : kind == .toolSummary ? .toolTitle : .toolCaption)
             if let place = step.place { block.append("  \(place)", role: .toolPlace) }
-            if let diff = step.diff { appendCounts(of: diff, to: &block) }
+            if let diff = step.diff { appendCounts(added: diff.added, removed: diff.removed, to: &block) }
             return block
         }
 

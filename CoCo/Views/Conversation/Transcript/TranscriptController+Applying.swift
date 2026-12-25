@@ -101,7 +101,10 @@ extension TranscriptController {
             lastUpdate = update
             guard !update.isEmpty || mode == .relayout else { break }
             var folding: NSImage?
+            /// Whether the person just answered the row, or its agent went on without them.
+            var isAnswered = false
             if case .expansion(let id) = mode {
+                isAnswered = rows.contains { $0.item.id == id && $0.item.isPendingRequest }
                 folding = closingCard(of: id, to: result.rows)
             }
             let focused = focusedIndex.flatMap { rows.indices.contains($0) ? rows[$0].item.id : nil }
@@ -134,8 +137,9 @@ extension TranscriptController {
                 // The rows on screen slide up by what arrived or grew below them, rather than jump. A reader a send
                 // brought back from further up jumps to the end.
                 if wasAtBottom { glide(by: risen(from: drawnFrames, drawnTop: drawnTop)) }
-            } else if isNewWidth, wasAtBottom {
-                // Lines that wrap anew, as when the inspector opens, leave a reader at the end there.
+            } else if wasAtBottom, isNewWidth || mode == .relayout || isAnswered {
+                // Lines that wrap anew, as when the inspector opens, a card that grows as an answer is written in it,
+                // or the line that says the agent goes on once it is answered, leave a reader at the end there.
                 setVisibleTop(.greatestFiniteMagnitude)
             } else if let anchor, let top = anchor.visibleTop(in: frameMap()) {
                 setVisibleTop(top)

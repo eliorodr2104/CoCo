@@ -69,6 +69,8 @@ extension TranscriptController {
         }
         // The composer settling to its new height moves where a sent message lands.
         reportHeld()
+        // A lower composer brings the end nearer with no scroll to report it.
+        noteDistanceFromEnd()
     }
 
     /// The content height, which a snapshot sizes its view to.
@@ -127,8 +129,6 @@ extension TranscriptController {
     func didScroll() {
         guard !isApplying else { return }
         let clip = scrollView.contentView.bounds
-        // Near enough to have what is new before one's eyes.
-        if layout.collectionViewContentSize.height - clip.maxY < Self.backAtEndDistance { newActivity = nil }
         noteDistanceFromEnd()
         if clip.minY < 400, window?.isAtOldest == false { loadOlder() }
         if layout.collectionViewContentSize.height - clip.maxY < 400, window?.isAtNewest == false { loadNewer() }
@@ -201,12 +201,15 @@ extension TranscriptController {
         wasAway ? distance >= backAtEndDistance : distance > scrollToEndDistance
     }
 
-    /// Shows or hides the indicator's way back to the end as the reader leaves it or comes back.
+    /// Shows or hides the indicator's way back to the end as the reader leaves it or comes back, by a scroll or as
+    /// what is under them gets shorter.
     func noteDistanceFromEnd() {
+        let distance = layout.collectionViewContentSize.height - scrollView.contentView.bounds.maxY
+        // Near enough to have what is new before one's eyes, unless it is still to be loaded.
+        if newActivity != nil, distance < Self.backAtEndDistance, window?.isAtNewest != false { newActivity = nil }
         guard !isScrollingToBottom else { return }
 
-        let clip = scrollView.contentView.bounds
-        let away = Self.isAway(at: layout.collectionViewContentSize.height - clip.maxY, wasAway: isAwayFromEnd)
+        let away = Self.isAway(at: distance, wasAway: isAwayFromEnd)
         guard away != isAwayFromEnd else { return }
         isAwayFromEnd = away
         showIndicator()

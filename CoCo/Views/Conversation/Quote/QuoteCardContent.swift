@@ -10,6 +10,8 @@ struct QuoteCardContent: View {
     private static let passageLines: Int = 4
     private static let noteLines   : Int = 5
     private static let reach       : CGFloat = 400
+    /// Under a button that is not the main one: over the card's glass the system may draw none of its own.
+    private static let pill = Color.primary.opacity(0.1)
     /// Far more than anyone scrolls through here, and little enough to lay out at once.
     private static let shownLength : Int = 6_000
 
@@ -144,10 +146,12 @@ struct QuoteCardContent: View {
         HStack(spacing: 8) {
             if !isNew {
                 Button("Remove", role: .destructive, action: onRemove)
+                    .background(Self.pill, in: .capsule)
                     .help("Don’t quote this.")
             }
             Spacer(minLength: 0)
             Button("Cancel", action: onCancel)
+                .background(Self.pill, in: .capsule)
                 .help("Close without saving the note (Esc).")
             Button("Save", action: onSave)
                 .buttonStyle(.borderedProminent)

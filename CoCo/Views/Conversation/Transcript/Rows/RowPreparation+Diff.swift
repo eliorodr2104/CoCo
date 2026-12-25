@@ -7,7 +7,7 @@ nonisolated extension RowPreparation {
     static func diffBlocks(_ diff: ToolDiff, index: Int) -> [PreparedBlock] {
         var header = PreparedBlock(kind: .toolHeader(index: index))
         header.append("Changes", role: .toolTitle)
-        appendCounts(of: diff, to: &header)
+        appendCounts(added: diff.added, removed: diff.removed, to: &header)
 
         var body = PreparedBlock(kind: .toolOutput(index: index))
         // The line over the box names a single file already.
@@ -28,9 +28,13 @@ nonisolated extension RowPreparation {
         return body.length > 0 ? [header, body] : [header]
     }
 
-    static func appendCounts(of diff: ToolDiff, to block: inout PreparedBlock) {
-        if diff.added > 0 { block.append("   +\(diff.added)", role: .gitAdded) }
-        if diff.removed > 0 { block.append("   −\(diff.removed)", role: .gitRemoved) }
+    static func appendCounts(
+        added   : Int,
+        removed : Int,
+        to block: inout PreparedBlock
+    ) {
+        if added > 0 { block.append("   +\(added)", role: .gitAdded) }
+        if removed > 0 { block.append("   −\(removed)", role: .gitRemoved) }
     }
 }
 #endif

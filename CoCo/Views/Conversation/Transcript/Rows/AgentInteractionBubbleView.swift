@@ -455,16 +455,26 @@ struct AgentInteractionBubbleView: View {
         // A capsule while it is one line high, which opens downwards as more is written.
         let shape = CoCoRadii.shape(Self.fieldHeight / 2)
 
-        return TextField(
-            prompt,
-            // What was written and not sent, as an option was chosen after it, is not shown as an answer.
-            text: interaction.isResolved ? .constant(answer ?? "") : $otherText,
-            axis: .vertical
-        )
-        .textFieldStyle(.plain)
+        return Group {
+            // What was answered is read, not written, and a disabled field would fade it.
+            if let answer {
+                Text(answer)
+                    .foregroundStyle(.primary)
+            } else if interaction.isResolved {
+                // What was written and not sent, as an option was chosen after it, is not shown as an answer.
+                Text(prompt)
+                    .foregroundStyle(.tertiary)
+            } else {
+                TextField(prompt, text: $otherText, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .focused($stop, equals: .other)
+                    .onSubmit {
+                        submitQuestionIfValid()
+                    }
+            }
+        }
         .font(.system(size: 12))
         .lineLimit(1...5)
-        .focused($stop, equals: .other)
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .frame(
@@ -479,10 +489,6 @@ struct AgentInteractionBubbleView: View {
         .overlay {
             if stop == .other { shape.strokeBorder(accent) }
         }
-        .onSubmit {
-            submitQuestionIfValid()
-        }
-        .disabled(interaction.isResolved)
         .overlay {
             if let answer {
                 Color.clear

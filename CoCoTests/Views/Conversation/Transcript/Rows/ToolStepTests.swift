@@ -97,6 +97,20 @@ struct ToolStepTests {
         #expect(TranscriptWording.toolSummary([], ending: .stopped) == "Completed · stopped")
     }
 
+    @Test("A folded line of several steps says how many lines they changed")
+    func summaryCounts() {
+        func edit(_ file: String, _ lines: String) -> ConversationEvent {
+            event(.toolCompleted, "Edited \(file)", detail: "diff --git a/\(file) b/\(file)\n--- a/\(file)\n+++ b/\(file)\n@@ -1 +1 @@\n\(lines)")
+        }
+        let read = event(.toolCompleted, "Read a.swift")
+        func line(_ events: ConversationEvent...) -> String {
+            RowPreparation.toolLine(events.map(ToolStep.init), isExpanded: false, ending: .completed).blocks[0].string
+        }
+        #expect(line(read, edit("a.swift", "-old\n+new\n+more")) == "Changed 1 file   +2   −1")
+        #expect(line(edit("a.swift", "+one"), edit("b.swift", "+two")) == "Changed 2 files   +2")
+        #expect(line(read, event(.toolCompleted, "Edited a.swift")) == "Changed 1 file")
+    }
+
     @Test("A failure says its exit code, why, and what to ask, and nothing it does not know")
     func failure() throws {
         let step = ToolStep(event(.toolFailed, "Error: Ran git push", detail: "Exit code 1\nTo x\nerror: failed to push"))

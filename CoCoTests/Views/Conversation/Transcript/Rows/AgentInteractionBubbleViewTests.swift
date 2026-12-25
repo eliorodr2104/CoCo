@@ -48,6 +48,48 @@ struct AgentInteractionBubbleViewTests {
         }
     }
 
+    @Test("What was written is as easy to read once it is sent", arguments: [NSAppearance.Name.aqua, .darkAqua])
+    func readsTheWrittenAnswer(appearance: NSAppearance.Name) async throws {
+        var place = CGRect.null
+        let card  = AgentInteractionBubbleView(
+            interaction: AgentInteraction(
+                kind      : Self.question(multiple: true, other: true),
+                resolution: .answered(optionIDs: ["a"], labels: ["First"], otherText: "On read, and once a week")
+            ),
+            style      : TranscriptStyle(),
+            onAction   : { _ in },
+            onPlacePart: { if $0.id == "other" { place = $0.frame } }
+        )
+        let host   = NSHostingView(rootView: card.frame(width: 500))
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance  = NSAppearance(named: appearance)
+        window.contentView = host
+        defer { window.close() }
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(100))
+
+        let picture = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: picture)
+        let scale = CGFloat(picture.pixelsWide) / host.bounds.width
+        func luminance(_ x: Int, _ y: Int) throws -> CGFloat {
+            let color = try #require(picture.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+            func linear(_ part: CGFloat) -> CGFloat { part <= 0.04045 ? part / 12.92 : pow((part + 0.055) / 1.055, 2.4) }
+            return 0.2126 * linear(color.redComponent) + 0.7152 * linear(color.greenComponent) + 0.0722 * linear(color.blueComponent)
+        }
+        // The words, and a place in the field with none.
+        let ground = try luminance(Int((place.maxX - 20) * scale), Int(place.midY * scale))
+        let words  = CGRect(x: (place.minX + 14) * scale, y: (place.minY + 8) * scale, width: 100 * scale, height: 15 * scale).integral
+        var best: CGFloat = 1
+        for x in Int(words.minX) ..< Int(words.maxX) {
+            for y in Int(words.minY) ..< Int(words.maxY) {
+                let ink = try luminance(x, y)
+                best = max(best, (max(ink, ground) + 0.05) / (min(ink, ground) + 0.05))
+            }
+        }
+        #expect(best >= 4.5)
+    }
+
     @Test("The main button allows once, wherever the agent puts what allows for good")
     func mainButtonAllowsOnce() {
         func main(_ options: [ACPPermissionOption]) -> String? {
