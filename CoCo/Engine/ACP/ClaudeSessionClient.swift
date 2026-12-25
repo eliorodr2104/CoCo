@@ -51,6 +51,8 @@ actor ClaudeSessionClient: ACPClientProtocol {
     private var state   : ACPConnectionState = .disconnected
     private var chats   : [String: Chat] = [:]
     private var waiting : [String: Answer] = [:]
+    /// What Claude asked the person and still waits for, by chat and request.
+    private var asking  : [String: Task<Void, Never>] = [:]
     /// Processes being started, shared by the turns that need the same one meanwhile.
     private var starting: [String: Task<Result<Void, ACPError>, Never>] = [:]
     private var models  : [ModelInfo] = []
@@ -107,6 +109,7 @@ actor ClaudeSessionClient: ACPClientProtocol {
         updatesYield.finish()
         // Nobody else ends what still waits here.
         for answer in waiting.values { answer.yield(.failure(.cancelled)) }
+        for question in asking.values { question.cancel() }
         for chat in left { chat.end?.yield(.failure(.cancelled)) }
         // Side by side: the app may be quitting, and a slow one must not keep the others running.
         await withTaskGroup { group in
@@ -211,9 +214,9 @@ actor ClaudeSessionClient: ACPClientProtocol {
             "--permission-prompt-tool=stdio",
             // Whatever the settings of the person or of the project say: CoCo has cards to ask with.
             "--permission-mode", "default",
-            // Until the chat has a card for its questions. Without the tool Claude asks in its own words.
-            "--disallowedTools=AskUserQuestion",
         ]
+        // Without the tool Claude asks in its own words, where nobody is there to answer a card.
+        if permissionHandler == nil { arguments.append("--disallowedTools=AskUserQuestion") }
         switch chat.origin {
         case .new:             arguments += ["--session-id", id]
         case .resume(let id):  arguments += ["--resume", id]
@@ -311,6 +314,7 @@ actor ClaudeSessionClient: ACPClientProtocol {
             chats[sessionID]?.end      = nil
             chats[sessionID]?.lastUsed = .now
             chats[sessionID]?.outstanding.removeAll()
+            for (key, question) in asking where key.hasPrefix("\(sessionID)/") { question.cancel() }
         }
         tellMissingServers(in: sessionID)
         try await say(blocks, in: sessionID)
@@ -431,6 +435,10 @@ actor ClaudeSessionClient: ACPClientProtocol {
         case "control_request":
             decide(json, in: id)
 
+        case "control_cancel_request":
+            // Claude waits for this answer no more.
+            if let requestID = json["request_id"]?.stringValue { asking["\(id)/\(requestID)"]?.cancel() }
+
         case "stream_event" where json["parent_tool_use_id"]?.stringValue == nil:
             let delta = json["event"]?["delta"]
             if let text = delta?["text"]?.stringValue, !text.isEmpty {
@@ -542,7 +550,9 @@ actor ClaudeSessionClient: ACPClientProtocol {
             suggestion["type"]?.stringValue != "setMode" || call.kind == .edit && suggestion["mode"]?.stringValue == "acceptEdits"
         }
         let takesEdits  = suggestions.contains { $0["type"]?.stringValue == "setMode" }
-        Task {
+        let key         = "\(id)/\(requestID)"
+        asking[key] = Task {
+            defer { asking[key] = nil }
             guard request["subtype"]?.stringValue == "can_use_tool" else {
                 let refusal: JSONValue = .object([
                     "subtype": .string("error"), "request_id": .string(requestID), "error": .string("CoCo does not support this request."),
@@ -554,6 +564,8 @@ actor ClaudeSessionClient: ACPClientProtocol {
             if name == "AskUserQuestion" {
                 if let answers = await answers(to: input, in: id) {
                     answer = ["behavior": .string("allow"), "updatedInput": answers]
+                } else {
+                    answer["message"] = .string("The person skipped the question.")
                 }
             } else if name == "Read", isAttached(input["file_path"]?.stringValue, in: id) {
                 answer = ["behavior": .string("allow"), "updatedInput": input]
@@ -577,6 +589,8 @@ actor ClaudeSessionClient: ACPClientProtocol {
                 // For this chat only: what Claude proposes may be meant for the settings on disk.
                 if choice == "always" { answer["updatedPermissions"] = .array(suggestions.map(Self.forSession)) }
             }
+            guard !Task.isCancelled else { return }
+
             let response: JSONValue = .object([
                 "subtype": .string("success"), "request_id": .string(requestID), "response": .object(answer),
             ])

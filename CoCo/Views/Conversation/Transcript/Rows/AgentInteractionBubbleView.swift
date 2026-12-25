@@ -17,6 +17,12 @@ nonisolated enum AgentInteractionAction: Sendable, Equatable {
 /// green or red and read-only, until the person folds it into a tool-style row, which opens it again.
 struct AgentInteractionBubbleView: View {
 
+    /// Where the keyboard is in a question.
+    private enum Stop: Hashable {
+        case option(Int)
+        case other
+    }
+
     let interaction   : AgentInteraction
     let style         : TranscriptStyle
     let onAction      : (AgentInteractionAction) -> Void
@@ -55,7 +61,7 @@ struct AgentInteractionBubbleView: View {
     private var answers = 0
 
     @FocusState
-    private var isOtherFocused: Bool
+    private var stop: Stop?
 
     /// `Color.accentColor` ignores the theme, so the accent is read from it.
     private var accent: Color {
@@ -369,45 +375,42 @@ struct AgentInteractionBubbleView: View {
             alignment: .leading,
             spacing  : 6
         ) {
-            ForEach(options) { option in
-                let isSelected = interaction.isResolved
-                    ? resolvedSelection.contains(option.id)
-                    : selectedOptionIDs.contains(option.id)
-
-                InteractionOptionRow(
-                    option        : option,
-                    isSelected    : isSelected,
-                    allowsMultiple: allowsMultiple,
-                    isReadOnly    : interaction.isResolved,
-                    radius        : Self.innerRadius,
-                    accent        : accent
-                ) {
-                    toggleOption(
-                        option.id,
-                        allowsMultiple: allowsMultiple
-                    )
-                }
-                .interactionPart(
-                    part("option.\(option.id)", [option.label, option.detail].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " — ")),
-                    onPlace: onPlacePart,
-                    onAdd  : onAddPart
+            // By place: the agent named them, and may have named two alike.
+            ForEach(options.indices, id: \.self) { index in
+                optionRow(
+                    options[index],
+                    at            : index,
+                    isSelected    : interaction.isResolved
+                        ? resolvedSelection.contains(options[index].id)
+                        : selectedOptionIDs.contains(options[index].id),
+                    allowsMultiple: allowsMultiple
                 )
             }
 
             if allowsOther {
-                otherAnswerField(allowsMultiple: allowsMultiple, answer: resolvedOther)
+                otherAnswerField(prompt: options.count > 1 ? "Other answer…" : "Your answer…", answer: resolvedOther)
             }
         }
+        .onChange(of: trimmedOther) {
+            // One answer is one: what is written takes the place of what was chosen.
+            if !allowsMultiple, !trimmedOther.isEmpty { selectedOptionIDs = [] }
+        }
+        .onKeyPress(.escape) {
+            guard interaction.isPending else { return .ignored }
+
+            skip()
+            return .handled
+        }
+        // How a text field passes the same key on.
+        .onExitCommand(perform: interaction.isPending ? { skip() } : nil)
 
         answerBar(outcome: interaction.isPending ? nil : interaction.resolution == .cancelled ? "Skipped" : "Submitted") {
-            Button("Skip") {
-                onAction(.cancel(interactionID: interaction.id))
-            }
+            Button("Skip", action: skip)
             .buttonStyle(.bordered)
             .tint(.primary)
 
             Button {
-                submitQuestionIfValid(allowsMultiple: allowsMultiple)
+                submitQuestionIfValid()
             } label: {
                 Text("Submit")
                     .foregroundStyle(prominentLabel)
@@ -418,21 +421,50 @@ struct AgentInteractionBubbleView: View {
         }
     }
 
+    private func optionRow(
+        _ option      : AgentInteraction.ChoiceOption,
+        at index      : Int,
+        isSelected    : Bool,
+        allowsMultiple: Bool
+    ) -> some View {
+        InteractionOptionRow(
+            option        : option,
+            isSelected    : isSelected,
+            allowsMultiple: allowsMultiple,
+            isReadOnly    : interaction.isResolved,
+            radius        : Self.innerRadius,
+            accent        : accent
+        ) {
+            toggleOption(option.id, allowsMultiple: allowsMultiple)
+        }
+        .focusable(interaction.isPending)
+        .focused($stop, equals: .option(index))
+        .contentShape(.focusEffect, CoCoRadii.shape(Self.innerRadius))
+        .onKeyPress(keys: [.upArrow, .downArrow, .space, .return]) { press in
+            handle(press.key, at: index)
+        }
+        .interactionPart(
+            part("option.\(index)", [option.label, option.detail].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " — ")),
+            onPlace: onPlacePart,
+            onAdd  : onAddPart
+        )
+    }
+
     /// Stays where it is once answered, with what was written, or faint if nothing was.
-    private func otherAnswerField(allowsMultiple: Bool, answer: String?) -> some View {
+    private func otherAnswerField(prompt: String, answer: String?) -> some View {
         // A capsule while it is one line high, which opens downwards as more is written.
         let shape = CoCoRadii.shape(Self.fieldHeight / 2)
 
         return TextField(
-            "Other answer…",
-            // What was written here keeps its lines; what comes from a saved chat was not written here.
-            text: interaction.isResolved && otherText.isEmpty ? .constant(answer ?? "") : $otherText,
+            prompt,
+            // What was written and not sent, as an option was chosen after it, is not shown as an answer.
+            text: interaction.isResolved ? .constant(answer ?? "") : $otherText,
             axis: .vertical
         )
         .textFieldStyle(.plain)
         .font(.system(size: 12))
         .lineLimit(1...5)
-        .focused($isOtherFocused)
+        .focused($stop, equals: .other)
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .frame(
@@ -441,14 +473,14 @@ struct AgentInteractionBubbleView: View {
             alignment: .leading
         )
         .background(
-            answer == nil ? Color.primary.opacity(interaction.isResolved ? 0.02 : isOtherFocused ? 0.07 : 0.05) : headerIconColor.opacity(0.18),
+            answer == nil ? Color.primary.opacity(interaction.isResolved ? 0.02 : stop == .other ? 0.07 : 0.05) : headerIconColor.opacity(0.18),
             in: shape
         )
         .overlay {
-            if isOtherFocused { shape.strokeBorder(accent) }
+            if stop == .other { shape.strokeBorder(accent) }
         }
         .onSubmit {
-            submitQuestionIfValid(allowsMultiple: allowsMultiple)
+            submitQuestionIfValid()
         }
         .disabled(interaction.isResolved)
         .overlay {
@@ -499,11 +531,43 @@ struct AgentInteractionBubbleView: View {
         }
     }
 
-    private func submitQuestionIfValid(allowsMultiple: Bool) {
-        let chosen = allowsMultiple
-            ? Array(selectedOptionIDs).sorted()
-            : selectedOptionIDs.first.map { [$0] } ?? []
-        let custom = trimmedOther.isEmpty ? nil : trimmedOther
+    /// Up and Down go from answer to answer, and choose it where there is one to choose, as radio buttons do. Space
+    /// chooses, and Return submits.
+    private func handle(_ key: KeyEquivalent, at index: Int) -> KeyPress.Result {
+        guard interaction.isPending,
+              case .question(_, _, let options, let allowsMultiple, let allowsOther) = interaction.kind,
+              options.indices.contains(index) else { return .ignored }
+
+        switch key {
+        case .upArrow, .downArrow:
+            let next = index + (key == .downArrow ? 1 : -1)
+            if options.indices.contains(next) {
+                stop = .option(next)
+                if !allowsMultiple { selectedOptionIDs = [options[next].id] }
+            } else if next == options.count, allowsOther {
+                stop = .other
+            }
+        case .space:
+            toggleOption(options[index].id, allowsMultiple: allowsMultiple)
+        default:
+            if selectedOptionIDs.isEmpty, trimmedOther.isEmpty {
+                toggleOption(options[index].id, allowsMultiple: allowsMultiple)
+            }
+            submitQuestionIfValid()
+        }
+        return .handled
+    }
+
+    private func skip() {
+        onAction(.cancel(interactionID: interaction.id))
+    }
+
+    private func submitQuestionIfValid() {
+        guard interaction.isPending, case .question(_, _, let options, let allowsMultiple, _) = interaction.kind else { return }
+
+        // In the order they were offered.
+        let chosen = options.map(\.id).filter(selectedOptionIDs.contains)
+        let custom = trimmedOther.isEmpty || !allowsMultiple && !chosen.isEmpty ? nil : trimmedOther
         guard !chosen.isEmpty || custom != nil else { return }
 
         onAction(

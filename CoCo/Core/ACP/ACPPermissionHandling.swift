@@ -1,6 +1,8 @@
 import Foundation
 
 /// Policy seam deciding how agent-initiated `session/request_permission` requests are answered.
+///
+/// Cancelling the task that asks withdraws what it asked: nobody waits for the answer any more.
 nonisolated protocol ACPPermissionHandling: Sendable {
 
     /// Returns the chosen `optionID`, or `nil` to cancel the permission request.

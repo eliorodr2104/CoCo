@@ -6,7 +6,7 @@ import Testing
 /// Two threads answered side by side by one agent, with the sidebar wired as `ShellView` wires it.
 extension ConversationTurnIsolationTests {
 
-    private struct Pair {
+    struct Pair {
         let vm      : ConversationViewModel
         let sidebar : SidebarViewModel
         let bridge  : ACPPermissionBridge
@@ -20,7 +20,7 @@ extension ConversationTurnIsolationTests {
     }
 
     /// Starts a turn in A, switches to B and starts another; both wait on their gate. A is `sess`, B `sess-2`.
-    private func makePair(startingB: Bool = true) async throws -> Pair {
+    func makePair(startingB: Bool = true) async throws -> Pair {
         let folder = try makeTempDir()
         let gateA  = AsyncGate()
         let gateB  = AsyncGate()
@@ -63,8 +63,8 @@ extension ConversationTurnIsolationTests {
         vm.onTurnFinished = { sidebar.updateStatus(.finished, for: $0) }
         vm.onAnswered     = { sidebar.noteReply(in: $0) }
         vm.onTurnFailed   = { sidebar.updateStatus(.error, for: $0) }
-        vm.onPermissionChange = { [weak vm] id, request in
-            if request != nil {
+        vm.onAwaitingChange = { [weak vm] id, isAwaiting in
+            if isAwaiting {
                 sidebar.updateStatus(.waiting, for: id)
             } else if vm?.isAnswering(in: id) == true {
                 sidebar.updateStatus(.working, for: id)
@@ -99,16 +99,16 @@ extension ConversationTurnIsolationTests {
         )
     }
 
-    private func status(_ id: UUID, in sidebar: SidebarViewModel) -> SidebarThreadStatus? {
+    func status(_ id: UUID, in sidebar: SidebarViewModel) -> SidebarThreadStatus? {
         sidebar.projects.flatMap(\.threads).first { $0.id == id }?.status
     }
 
-    private func show(_ id: UUID, _ pair: Pair) {
+    func show(_ id: UUID, _ pair: Pair) {
         pair.sidebar.selectThread(id)
         pair.vm.openConversation(id)
     }
 
-    private func finish(_ pair: Pair) async {
+    func finish(_ pair: Pair) async {
         await pair.gateA.release()
         await pair.gateB.release()
         #expect(await waitUntil { pair.vm.runningConversationIDs.isEmpty })

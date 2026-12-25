@@ -11,4 +11,13 @@ struct InteractionCard: View {
         bubble.id(bubble.interaction.id)
     }
 }
+
+extension NSHostingView where Content == InteractionCard {
+
+    /// Gives the keyboard to the first thing in the card that takes it.
+    func takeKeyboard() {
+        window?.makeFirstResponder(self)
+        window?.selectKeyView(following: self)
+    }
+}
 #endif

@@ -48,6 +48,8 @@ actor ACPClient: ACPClientProtocol {
     private var usageBySession            : [String: TurnUsage] = [:]
     /// The tool calls under way, by session and ID: a permission request may name one and say nothing else.
     private var callsBySession            : [String: [String: ACPToolCallUpdate]] = [:]
+    /// What the agent asked the person and still waits for.
+    private var asking                    : [ACPRequestID: (sessionID: String, task: Task<Void, Never>)] = [:]
 
     init(
         provider         : ModelProvider,
@@ -108,10 +110,12 @@ actor ACPClient: ACPClientProtocol {
 
         setState(.initializing)
         do {
-            // Advertise only implemented client capabilities (permission requests only).
+            // Advertise only implemented client capabilities. Told of `elicitation`, an agent asks its questions with a
+            // form, which somebody has to be there to answer.
+            let abilities: [String: JSONValue] = permissionHandler == nil ? [:] : ["elicitation": .object(["form": .object([:])])]
             let params: JSONValue = .object([
                 "protocolVersion"   : .number(Double(ACPProtocolVersion.current)),
-                "clientCapabilities": .object([:]),
+                "clientCapabilities": .object(abilities),
                 "clientInfo": .object([
                     "name"   : .string(clientName),
                     "version": .string(clientVersion),
@@ -182,6 +186,7 @@ actor ACPClient: ACPClientProtocol {
     func disconnect() async {
         readerTask?.cancel()
         readerTask = nil
+        withdrawQuestions()
         failAllPending(with: .cancelled)
         optionIDsBySession.removeAll()
         lastMessageIDs.removeAll()
@@ -449,6 +454,7 @@ actor ACPClient: ACPClientProtocol {
         turns[sessionID] = UUID()
         defer {
             turns[sessionID] = nil
+            withdrawQuestions(in: sessionID)
             for left in followUps.removeValue(forKey: sessionID) ?? [] { left.isTaken.yield(false) }
         }
         var result = try await sendRequest(
@@ -478,6 +484,7 @@ actor ACPClient: ACPClientProtocol {
             method: "session/cancel",
             params: params
         )
+        withdrawQuestions(in: sessionID)
         // An agent that is only beginning the turn may miss it, and would work on unseen.
         guard let turn = turns[sessionID] else { return }
         Task {
@@ -657,6 +664,8 @@ actor ACPClient: ACPClientProtocol {
         // Agent notification (no `id`)
         if method == "session/update" {
             handleSessionUpdate(params)
+        } else if method == "$/cancel_request", let requestID = ACPRequestID(params["requestId"]) {
+            asking[requestID]?.task.cancel()
         }
     }
 
@@ -774,14 +783,32 @@ actor ACPClient: ACPClientProtocol {
             updatesYield.yield(.permissionRequested(request))
 
             if let handler = permissionHandler {
-                Task { [weak self] in
+                let task = Task { [weak self] in
                     let optionID = await handler.chooseOption(for: request)
                     try? await self?.respondToPermission(
                         requestID: id,
                         optionID : optionID
                     )
+                    await self?.forgetQuestion(id)
                 }
+                asking[id] = (sessionID, task)
             }
+            return
+        }
+
+        if method == "elicitation/create", params["mode"]?.stringValue ?? "form" == "form" {
+            let sessionID = params["sessionId"]?.stringValue ?? ""
+            // Beside the reading, which goes on meanwhile.
+            let task = Task { [weak self, permissionHandler, provider] in
+                var result: JSONValue = .object(["action": .string("cancel")])
+                if let permissionHandler, let form = ACPElicitationForm(params) {
+                    result = await form.result(asking: permissionHandler, in: sessionID, of: provider)
+                }
+                // Also when it was withdrawn: JSON-RPC wants an answer to every request.
+                try? await self?.sendJSON(.object(["jsonrpc": .string("2.0"), "id": id.jsonValue, "result": result]))
+                await self?.forgetQuestion(id)
+            }
+            asking[id] = (sessionID, task)
             return
         }
 
@@ -799,8 +826,20 @@ actor ACPClient: ACPClientProtocol {
         }
     }
 
+    /// Takes back what was asked in `sessionID`, or everywhere, so that no card stays which nobody waits for.
+    private func withdrawQuestions(in sessionID: String? = nil) {
+        for question in asking.values where sessionID == nil || question.sessionID == sessionID {
+            question.task.cancel()
+        }
+    }
+
+    private func forgetQuestion(_ id: ACPRequestID) {
+        asking[id] = nil
+    }
+
     private func handleTransportClosed(generation: Int) {
         guard generation == transportGeneration else { return }
+        withdrawQuestions()
         failAllPending(with: .processNotRunning)
         optionIDsBySession.removeAll()
         lastMessageIDs.removeAll()

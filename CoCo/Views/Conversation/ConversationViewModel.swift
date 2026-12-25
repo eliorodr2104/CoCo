@@ -44,8 +44,8 @@ final class ConversationViewModel {
     /// Called once for every turn that reached its agent, however it ended.
     var onTurnMeasured: ((ConversationTurn, TurnMeasure) -> Void)?
 
-    /// Called when an ACP agent requests or resolves user approval for a tool call.
-    var onPermissionChange: ((_ conversationID: UUID, _ request: ACPPermissionRequest?) -> Void)?
+    /// Called when an agent begins or ceases to wait for the person, for an approval or for the answer to a question.
+    var onAwaitingChange: ((_ conversationID: UUID, _ isAwaiting: Bool) -> Void)?
 
     /// Supplies the working directory (`cwd`) passed into ACP `session/new`.
     var workingDirectoryProvider: ((_ conversationID: UUID) -> URL?)?
@@ -158,7 +158,8 @@ final class ConversationViewModel {
     private var awaitingPermission       : [UUID: ACPPermissionRequest] = [:]
     /// Files on their way to a draft, by import. One whose chat was deleted meanwhile is no longer here.
     private var importsByID              : [UUID: (conversationID: UUID, count: Int)] = [:]
-    private var questionContinuations    : [UUID: CheckedContinuation<AgentInteraction.Resolution, Never>] = [:]
+    /// The chat of each question an agent waits for.
+    private var openQuestions            : [UUID: UUID] = [:]
 
     init(
         conversationID  : UUID,
@@ -286,24 +287,31 @@ final class ConversationViewModel {
         for listener in providerListeners.values {
             listener.task.cancel()
         }
-        for continuation in questionContinuations.values {
-            continuation.resume(returning: .cancelled)
-        }
-        questionContinuations.removeAll()
         // Only its own: the bridge is shared.
+        for questionID in openQuestions.keys {
+            permissionBridge.settle(questionID, with: .cancelled)
+        }
         for request in requestsByInteraction.values {
             permissionBridge.respond(to: request, optionID: nil)
         }
     }
 
-    /// Makes this the model that shows what agents ask permission for. The bridge has one, chosen once by whoever
-    /// builds the services: a model that comes later must not take the requests from it.
+    /// Makes this the model that shows what agents ask, for permission or to know. The bridge has one, chosen once
+    /// by whoever builds the services: a model that comes later must not take the requests from it.
     func takePermissionRequests() {
         permissionBridge.onRequest = { [weak self] request in
             self?.handlePermissionRequest(request)
         }
         permissionBridge.onSettled = { [weak self] request, optionID in
             self?.handlePermissionSettled(request, optionID: optionID)
+        }
+        permissionBridge.onQuestion = { [weak self] question, sessionID, provider in
+            guard let self else { return }
+
+            askQuestion(question, in: sessionID, of: provider)
+        }
+        permissionBridge.onQuestionSettled = { [weak self] questionID, resolution in
+            self?.handleQuestionSettled(questionID, resolution: resolution)
         }
     }
 
@@ -318,39 +326,6 @@ final class ConversationViewModel {
             return
         }
         permissionBridge.respond(to: pending, optionID: optionID)
-    }
-
-    /// Presents a multiple-choice question as a tailless agent-side bubble in the transcript and
-    /// awaits the user's compiled answer or skip decision.
-    func askQuestion(
-        prompt                 : String,
-        detail                 : String? = nil,
-        options                : [AgentInteraction.ChoiceOption],
-        allowsMultipleSelection: Bool = false,
-        allowsOther            : Bool = true
-    ) async -> AgentInteraction.Resolution {
-        let interaction = AgentInteraction(
-            kind: .question(
-                prompt                 : prompt,
-                detail                 : detail,
-                options                : options,
-                allowsMultipleSelection: allowsMultipleSelection,
-                allowsOther            : allowsOther
-            )
-        )
-        let targetConversation = conversationID
-        interactionsByID[interaction.id]        = interaction
-        interactionConversation[interaction.id] = targetConversation
-        _ = await source.appendInteraction(
-            interaction,
-            in      : targetConversation,
-            authorID: UUID()
-        )
-        transcript.refresh()
-        onPermissionChange?(targetConversation, nil)
-        return await withCheckedContinuation { continuation in
-            questionContinuations[interaction.id] = continuation
-        }
     }
 
     /// Populates the initial sample conversation if empty and opens it in the transcript.
@@ -603,7 +578,7 @@ final class ConversationViewModel {
         conversationID       = nextID
         composer.applyDraft(draftsByConversation[nextID] ?? ThreadDraft())
         composer.isAnswering          = isAnswering(in: nextID)
-        composer.isAwaitingPermission = awaitingPermission[nextID] != nil
+        composer.isAwaitingPermission = isAwaitingPerson(in: nextID)
         showImports()
         transcript.open(
             nextID,
@@ -825,7 +800,6 @@ final class ConversationViewModel {
         }
 
         for (interactionID, owner) in interactionConversation where owner == id {
-            questionContinuations.removeValue(forKey: interactionID)?.resume(returning: .cancelled)
             interactionsByID[interactionID]        = nil
             interactionConversation[interactionID] = nil
         }
@@ -1605,15 +1579,78 @@ final class ConversationViewModel {
         return generation
     }
 
-    private func handlePermissionRequest(_ request: ACPPermissionRequest) {
-        // Only a turn under way can ask, and only for itself: a session nobody knows must not borrow the chat on
-        // screen, its folder and its rules.
-        let owner = runs.first { _, run in
-            guard let turn = run.turn, let sessionID = turn.sessionID else { return false }
+    /// The chat whose turn is under way in `sessionID`. Only such a one can be asked, and only for itself: a session
+    /// nobody knows must not borrow the chat on screen, its folder and its rules.
+    private func owner(
+        ofSession sessionID: String,
+        provider           : ModelProvider?
+    ) -> (conversationID: UUID, turn: ConversationTurn)? {
+        for (id, run) in runs {
+            guard let turn = run.turn, turn.sessionID == sessionID, provider == nil || provider == turn.provider else { continue }
 
-            return sessionID == request.sessionID && (request.provider == nil || request.provider == turn.provider)
+            return (id, turn)
         }
-        guard let targetConversation = owner?.key, let turn = owner?.value.turn else {
+        return nil
+    }
+
+    private func isAwaitingPerson(in id: UUID) -> Bool {
+        awaitingPermission[id] != nil || openQuestions.values.contains(id)
+    }
+
+    private func tellAwaiting(in id: UUID) {
+        let isAwaiting = isAwaitingPerson(in: id)
+        if conversationID == id {
+            composer.isAwaitingPermission = isAwaiting
+        }
+        onAwaitingChange?(id, isAwaiting)
+    }
+
+    /// Shows the question of an agent as a card in the chat it is working in, whichever is on screen.
+    private func askQuestion(
+        _ question  : AgentInteraction,
+        in sessionID: String,
+        of provider : ModelProvider
+    ) {
+        guard let owner = owner(ofSession: sessionID, provider: provider)?.conversationID else {
+            permissionBridge.settle(question.id, with: .cancelled)
+            noteRefusal(of: "question", correlationID: nil, provider: provider)
+            return
+        }
+
+        interactionsByID[question.id]        = question
+        interactionConversation[question.id] = owner
+        openQuestions[question.id]           = owner
+        tellAwaiting(in: owner)
+        Task { [weak self] in
+            // Gone with its chat, or already settled, which it then says.
+            guard let self, let card = interactionsByID[question.id] else { return }
+
+            _ = await source.appendInteraction(
+                card,
+                in      : owner,
+                authorID: UUID()
+            )
+            if conversationID == owner {
+                transcript.refresh()
+            }
+        }
+    }
+
+    private func handleQuestionSettled(
+        _ questionID: UUID,
+        resolution  : AgentInteraction.Resolution
+    ) {
+        // Settled from anywhere but its card, the card must not stay there to be answered.
+        if let card = interactionsByID[questionID], card.isPending {
+            applyInteractionResolution(resolution, to: card)
+        }
+        guard let owner = openQuestions.removeValue(forKey: questionID) else { return }
+
+        tellAwaiting(in: owner)
+    }
+
+    private func handlePermissionRequest(_ request: ACPPermissionRequest) {
+        guard let (targetConversation, turn) = owner(ofSession: request.sessionID, provider: request.provider) else {
             refuse(request)
             return
         }
@@ -1650,10 +1687,7 @@ final class ConversationViewModel {
             // It may have been withdrawn while the rules were read.
             if matchedOptionID == nil, self.permissionBridge.isPending(request) {
                 self.awaitingPermission[targetConversation] = request
-                if self.conversationID == targetConversation {
-                    self.composer.isAwaitingPermission = true
-                }
-                self.onPermissionChange?(targetConversation, request)
+                self.tellAwaiting(in: targetConversation)
             }
             _ = await self.source.appendInteraction(
                 self.interactionsByID[interaction.id] ?? interaction,
@@ -1676,18 +1710,26 @@ final class ConversationViewModel {
         permissionBridge.respond(to: request, optionID: nil)
         guard let provider = request.provider else { return }
 
-        let diagnostics = acpRegistry.diagnostics
         let correlationID: String = switch request.requestID {
             case .int(let number): String(number)
             case .string(let text): text
         }
+        noteRefusal(of: "session/request_permission", correlationID: correlationID, provider: provider)
+    }
+
+    private func noteRefusal(
+        of kind      : String,
+        correlationID: String?,
+        provider     : ModelProvider
+    ) {
+        let diagnostics = acpRegistry.diagnostics
         Task {
             await diagnostics.record(
                 ACPDiagnosticEvent(
                     provider       : provider,
                     phase          : .permission,
                     direction      : .incoming,
-                    kind           : "session/request_permission",
+                    kind           : kind,
                     correlationID  : correlationID,
                     outcome        : "refused: no running turn owns the session",
                     withheldContent: true
@@ -1713,10 +1755,7 @@ final class ConversationViewModel {
         guard let id = awaitingPermission.first(where: { $0.value == request })?.key else { return }
 
         awaitingPermission[id] = nil
-        if conversationID == id {
-            composer.isAwaitingPermission = false
-        }
-        onPermissionChange?(id, nil)
+        tellAwaiting(in: id)
     }
 
     private func handleInteractionAction(_ action: AgentInteractionAction) {
@@ -1750,6 +1789,7 @@ final class ConversationViewModel {
                     .cancelled,
                     to: existing
                 )
+                composer.requestFocus()
             }
         case .toggleCollapse(let interactionID):
             guard var existing = interactionsByID[interactionID], existing.isResolved else { return }
@@ -1838,7 +1878,8 @@ final class ConversationViewModel {
               case .question(_, _, let options, _, _) = existing.kind,
               existing.isPending else { return }
 
-        let lookup = Dictionary(uniqueKeysWithValues: options.map { ($0.id, $0.label) })
+        // The agent named them, and may have named two alike.
+        let lookup = Dictionary(options.map { ($0.id, $0.label) }) { first, _ in first }
         let labels = optionIDs.compactMap { lookup[$0] }
         let resolution = AgentInteraction.Resolution.answered(
             optionIDs: optionIDs,
@@ -1849,6 +1890,8 @@ final class ConversationViewModel {
             resolution,
             to: existing
         )
+        // The card had the keyboard, and has nothing more to do with it.
+        composer.requestFocus()
     }
 
     private func applyInteractionResolution(
@@ -1872,32 +1915,18 @@ final class ConversationViewModel {
             )
             self.transcript.interactionUpdated(updated)
         }
-        if let continuation = questionContinuations.removeValue(forKey: updated.id) {
-            continuation.resume(returning: resolution)
-        }
+        permissionBridge.settle(updated.id, with: resolution)
     }
 
     private func cancelPendingInteractions(in conversationID: UUID) {
         let pending = interactionsByID.values.filter {
-            $0.isPending && $0.isPermission && interactionConversation[$0.id] == conversationID
+            $0.isPending && interactionConversation[$0.id] == conversationID
         }
         for existing in pending {
-            var updated         = existing
-            updated.resolution  = .cancelled
-            updated.resolvedAt  = Date()
-            updated.isCollapsed = true
-            interactionsByID[updated.id] = updated
-            Task { [weak self] in
-                guard let self else { return }
-
-                await self.source.updateInteraction(
-                    updated,
-                    in: conversationID
-                )
-                self.transcript.interactionUpdated(updated)
-            }
-            if let request = requestsByInteraction.removeValue(forKey: updated.id) {
-                permissionBridge.respond(to: request, optionID: nil)
+            if existing.isPermission {
+                resolvePermissionInteraction(interactionID: existing.id, optionID: nil)
+            } else {
+                applyInteractionResolution(.cancelled, to: existing)
             }
         }
     }

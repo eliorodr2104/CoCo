@@ -47,7 +47,8 @@ Onboarding should mark each provider as one of:
 
 - Native ACP agents (`.acp`) send bidirectional `session/request_permission` requests.
 - `ACPPermissionBridge` suspends the JSON-RPC call and shows the request as a card in the transcript (`AgentInteractionBubbleView`).
-- The sidebar thread status automatically switches to `.waiting` while awaiting user approval and back to `.working` once answered.
+- Questions take the same way: `elicitation/create` forms of ACP agents (`ACPElicitationForm`) and Claude's `AskUserQuestion` become question cards, in the chat whose turn asks. A card goes when its turn ends, the agent disconnects or it withdraws the question (`$/cancel_request`, `control_cancel_request`). Without a permission handler neither is offered to the agent.
+- The sidebar thread status automatically switches to `.waiting` while awaiting an approval or an answer and back to `.working` once given.
 
 ## 5. MCP Server Configuration
 

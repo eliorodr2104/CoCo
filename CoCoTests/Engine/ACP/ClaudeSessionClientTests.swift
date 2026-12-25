@@ -277,6 +277,113 @@ struct ClaudeSessionClientTests {
         await client.disconnect()
     }
 
+    private static let questions = #"[{"question":"Which one?","header":"Pick","options":[{"label":"A","description":"First"},{"label":"B"}]},{"question":"Which ones?","multiSelect":true,"options":[{"label":"C"},{"label":"D"}]}]"#
+
+    /// Claude's request to ask `questions`, as `id`.
+    private static func asks(_ id: String) -> String {
+        #"{"type":"control_request","request_id":"\#(id)","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","tool_use_id":"call-\#(id)","input":{"questions":\#(questions)}}}"#
+    }
+
+    @Test("Claude has its questions only where somebody is there to answer them")
+    func hasItsQuestions() async throws {
+        let claude = Claude()
+        let person = ScriptedPerson()
+        _ = try await open(claude, asking: person.bridge)
+        #expect(!claude.launches[0].contains { $0.contains("AskUserQuestion") })
+        _ = try await open(claude)
+        #expect(claude.launches[1].contains("--disallowedTools=AskUserQuestion"))
+    }
+
+    @Test("Claude's questions are cards, and the answers go back by the words of the question")
+    func asksQuestions() async throws {
+        let claude = Claude()
+        let person = ScriptedPerson(answers: [.picked("B"), .picked("C", "D", other: "and E")])
+        let (client, id) = try await open(claude, asking: person.bridge)
+        await claude.say(Self.asks("q"))
+        let reply = await claude.reply(to: "q")
+        #expect(reply?["subtype"]?.stringValue == "success")
+        #expect(reply?["response"]?["behavior"]?.stringValue == "allow")
+        let input = reply?["response"]?["updatedInput"]
+        #expect(input?["answers"] == .object(["Which one?": .string("B"), "Which ones?": .string("C, D, and E")]))
+        #expect(input?["questions"]?.arrayValue?.count == 2)
+        #expect(person.sessions == [id, id])
+        #expect(person.questions.map(\.kind) == [
+            .question(
+                prompt: "Which one?", detail: "Pick", options: [.init(id: "A", label: "A", detail: "First"), .init(id: "B", label: "B")],
+                allowsMultipleSelection: false, allowsOther: true
+            ),
+            .question(
+                prompt: "Which ones?", detail: nil, options: [.init(id: "C", label: "C"), .init(id: "D", label: "D")],
+                allowsMultipleSelection: true, allowsOther: true
+            ),
+        ])
+        await client.disconnect()
+    }
+
+    @Test("A question that is skipped is told as that, and the next one is not asked")
+    func skipsQuestions() async throws {
+        let claude = Claude()
+        let person = ScriptedPerson(answers: [.cancelled])
+        let (client, _) = try await open(claude, asking: person.bridge)
+        await claude.say(Self.asks("q"))
+        let answer = await claude.reply(to: "q")?["response"]
+        #expect(answer?["behavior"]?.stringValue == "deny")
+        #expect(answer?["message"]?.stringValue == "The person skipped the question.")
+        #expect(person.questions.count == 1)
+        await client.disconnect()
+    }
+
+    @Test("What Claude takes back is no card any more, and gets no answer; the other card stays")
+    func withdrawsQuestions() async throws {
+        let claude = Claude()
+        let person = ScriptedPerson()
+        let (client, id) = try await open(claude, asking: person.bridge)
+        let turn = Task { try await client.prompt(sessionID: id, blocks: [.text("one")]) }
+        _ = await claude.message("one")
+        await claude.say(Self.asks("first"))
+        _ = try #require(await person.question(1))
+        await claude.say(Self.asks("second"))
+        let second = try #require(await person.question(2))
+
+        await claude.say(#"{"type":"control_cancel_request","request_id":"first"}"#)
+        #expect(await person.outcome(1) == .cancelled)
+        #expect(person.settled.count == 1)
+        person.bridge.settle(second.id, with: .cancelled)
+        #expect(await claude.reply(to: "second") != nil)
+        #expect(await claude.process.sentMessages().contains { $0["response"]?["request_id"]?.stringValue == "first" } == false)
+        #expect(person.questions.count == 2)
+
+        // A permission goes the same way.
+        await claude.say(#"{"type":"control_request","request_id":"run","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"make"}}}"#)
+        while person.bridge.pendingRequest == nil { await Task.yield() }
+        await claude.say(#"{"type":"control_cancel_request","request_id":"run"}"#)
+        while person.bridge.pendingRequest != nil { await Task.yield() }
+
+        await claude.answer("one", in: id)
+        #expect(try await outcome(of: turn)?.get() == "end_turn")
+        await client.disconnect()
+    }
+
+    @Test("A question goes with the turn it was asked in", arguments: ["over", "disconnected", "process gone"])
+    func questionsEndWithTheirTurn(ending: String) async throws {
+        let claude = Claude()
+        let person = ScriptedPerson()
+        let (client, id) = try await open(claude, asking: person.bridge)
+        let turn = Task { try await client.prompt(sessionID: id, blocks: [.text("one")]) }
+        _ = await claude.message("one")
+        await claude.say(Self.asks("q"))
+        _ = try #require(await person.question())
+        switch ending {
+        case "over":         await claude.answer("one", in: id)
+        case "disconnected": await client.disconnect()
+        default:             await claude.process.closeIncoming()
+        }
+        #expect(await person.outcome() == .cancelled)
+        _ = await outcome(of: turn)
+        #expect(person.questions.count == 1)
+        await client.disconnect()
+    }
+
     @Test("Words are told once, also when they come whole, and a thought kept secret is none")
     func tellsWordsOnce() async throws {
         let claude = Claude()

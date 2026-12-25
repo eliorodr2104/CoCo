@@ -2,8 +2,8 @@
 import Foundation
 import Observation
 
-/// Bridges agent-initiated `session/request_permission` callbacks to observable state, suspending each
-/// ACP client until the user picks an option or cancels. A session that asks several things at once has them
+/// Bridges what agents ask in the middle of their work to observable state, suspending each client until the user
+/// answers or cancels. A session that asks several permissions at once has them
 /// presented one at a time, in order; sessions that run side by side wait apart.
 @Observable
 @MainActor
@@ -14,12 +14,18 @@ final class ACPPermissionBridge: ACPPermissionHandling {
         let continuation: CheckedContinuation<String?, Never>
     }
 
-    private var waiting: [Waiting] = []
+    private var waiting  : [Waiting] = []
+    private var questions: [UUID: CheckedContinuation<AgentInteraction.Resolution, Never>] = [:]
 
     /// Called when it is a request's turn to be answered.
     var onRequest: ((ACPPermissionRequest) -> Void)?
     /// Called once for every request that was answered or cancelled, with the option it got.
     var onSettled: ((_ request: ACPPermissionRequest, _ optionID: String?) -> Void)?
+
+    /// Called with a question as soon as it is asked. Without it nobody could answer, and questions are cancelled.
+    var onQuestion: ((_ question: AgentInteraction, _ sessionID: String, _ provider: ModelProvider) -> Void)?
+    /// Called once for every question that was answered, skipped or withdrawn by its agent.
+    var onQuestionSettled: ((_ questionID: UUID, _ resolution: AgentInteraction.Resolution) -> Void)?
 
     /// The oldest request still unanswered.
     var pendingRequest: ACPPermissionRequest? {
@@ -31,7 +37,49 @@ final class ACPPermissionBridge: ACPPermissionHandling {
     }
 
     nonisolated func chooseOption(for request: ACPPermissionRequest) async -> String? {
-        await presentAndAwait(request)
+        await withTaskCancellationHandler {
+            await presentAndAwait(request)
+        } onCancel: {
+            Task { @MainActor in self.respond(to: request, optionID: nil) }
+        }
+    }
+
+    nonisolated func answer(
+        _ question  : AgentInteraction,
+        in sessionID: String,
+        of provider : ModelProvider
+    ) async -> AgentInteraction.Resolution {
+        await withTaskCancellationHandler {
+            await ask(question, in: sessionID, of: provider)
+        } onCancel: {
+            Task { @MainActor in self.settle(question.id, with: .cancelled) }
+        }
+    }
+
+    /// Gives a question its answer. False when nobody waits for it any more.
+    @discardableResult
+    func settle(_ questionID: UUID, with resolution: AgentInteraction.Resolution) -> Bool {
+        guard let continuation = questions.removeValue(forKey: questionID) else { return false }
+
+        onQuestionSettled?(questionID, resolution)
+        continuation.resume(returning: resolution)
+        return true
+    }
+
+    private func ask(
+        _ question  : AgentInteraction,
+        in sessionID: String,
+        of provider : ModelProvider
+    ) async -> AgentInteraction.Resolution {
+        await withCheckedContinuation { continuation in
+            // Withdrawn before it got here, it would find nothing to settle later.
+            guard !Task.isCancelled, let onQuestion else {
+                continuation.resume(returning: .cancelled)
+                return
+            }
+            questions[question.id] = continuation
+            onQuestion(question, sessionID, provider)
+        }
     }
 
     /// Answers `request` and presents what its session asked next. False when nobody waits for it any more.
@@ -71,6 +119,10 @@ final class ACPPermissionBridge: ACPPermissionHandling {
 
     private func presentAndAwait(_ request: ACPPermissionRequest) async -> String? {
         await withCheckedContinuation { continuation in
+            guard !Task.isCancelled else {
+                continuation.resume(returning: nil)
+                return
+            }
             let isFirst = !waiting.contains { Self.sharesSession($0.request, request) }
             waiting.append(Waiting(request: request, continuation: continuation))
             if isFirst { onRequest?(request) }

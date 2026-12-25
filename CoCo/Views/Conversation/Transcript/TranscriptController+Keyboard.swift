@@ -63,6 +63,10 @@ extension TranscriptController {
             perform(focused.action, in: id)
         } else if rows[index].item.disclosure != nil {
             toggle(id)
+        } else if case .agentInteraction(let card) = rows[index].item.kind, card.isPending, !card.isPermission {
+            // Into the question, whose answers have keys of their own.
+            let cell = collectionView.item(at: IndexPath(item: index, section: 0)) as? TranscriptCell
+            cell?.rowView.interactionHost?.takeKeyboard()
         }
     }
 

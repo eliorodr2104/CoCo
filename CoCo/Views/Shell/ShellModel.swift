@@ -129,8 +129,8 @@ final class ShellModel {
         conversation.onTurnMeasured = { [weak services] turn, measure in
             services?.recordTurn(turn, measure)
         }
-        conversation.onPermissionChange = { [weak sidebar, weak conversation] id, request in
-            if request != nil {
+        conversation.onAwaitingChange = { [weak sidebar, weak conversation] id, isAwaiting in
+            if isAwaiting {
                 sidebar?.updateStatus(
                     .waiting,
                     for: id
