@@ -2,11 +2,11 @@
 import AppKit
 import QuartzCore
 
-/// A circle that fills with light as a download comes in, thick where it is full and thin where it is not, with a streak
-/// that runs along what is there so far. While the signature is checked all of it is amber and the streak goes round and
+/// A thin tube of light that fills as a download comes in, over a hairline where it is not full yet, with a streak that
+/// runs along what is there so far. While the signature is checked all of it is amber and the streak goes round and
 /// round; when it is good the circle turns to the theme's accent.
 ///
-/// Every layer is the same circle drawn wider, narrower or shorter, and Core Animation moves it: nothing is blurred, and
+/// Every line is the same circle drawn wider, narrower or shorter, and Core Animation moves it: nothing is blurred, and
 /// nothing is drawn by this process between two pieces of a download. The streak is capped at 60 frames, and there only
 /// while the app is in front and the card in sight.
 @MainActor
@@ -14,24 +14,25 @@ final class UpdateMontageView: NSView, CAAnimationDelegate {
 
     static let side: CGFloat = 148
 
-    private static let trackWidth: CGFloat = 3
-    private static let lineWidth : CGFloat = 10
-    private static let haloWidth : CGFloat = 26
+    private static let trackWidth: CGFloat = 1.5
+    private static let lineWidth : CGFloat = 4.5
     /// Less than this is too short for a streak.
     private static let shortest = 0.06
 
     private let track  = CAShapeLayer()
-    /// Wide and faint around the line, in place of a blur.
-    private let halo   = CAShapeLayer()
-    private let glow   = CAShapeLayer()
+    private let halos  = UpdateInk.glow.map { _ in CAShapeLayer() }
+    /// The colours of the line, which only shows through it.
+    private let ink    = CAGradientLayer()
     private let line   = CAShapeLayer()
     private let streak = CAShapeLayer()
-    private let tip    = CAShapeLayer()
 
-    private var phase : UpdateMontagePhase?
-    private var tint  : NSColor = .controlAccentColor
-    private var spark : NSColor = .white
-    private var isCalm = false
+    private var phase    : UpdateMontagePhase?
+    private var tint     : NSColor = .controlAccentColor
+    private var neighbour: NSColor = .controlAccentColor
+    private var spark    : NSColor = .controlAccentColor
+    private var isCalm   = false
+
+    private var shapes: [CAShapeLayer] { [track] + halos + [line, streak] }
 
     override var isFlipped: Bool { true }
 
@@ -40,20 +41,26 @@ final class UpdateMontageView: NSView, CAAnimationDelegate {
 
         wantsLayer = true
         layer?.masksToBounds = false
-        for shape in [track, halo, glow, line, streak, tip] {
+        for shape in shapes {
             shape.fillColor = nil
             shape.lineCap   = .round
             shape.actions   = ["path": NSNull(), "strokeEnd": NSNull(), "strokeStart": NSNull(), "opacity": NSNull(), "lineWidth": NSNull(), "strokeColor": NSNull(), "bounds": NSNull(), "position": NSNull()]
-            layer?.addSublayer(shape)
         }
+        // From the top and back to it, so there is no seam where it closes.
+        ink.type       = .conic
+        ink.startPoint = CGPoint(x: 0.5, y: 0.5)
+        ink.endPoint   = CGPoint(x: 0.5, y: 0)
+        ink.actions    = ["colors": NSNull(), "bounds": NSNull(), "position": NSNull()]
+        ink.mask       = line
+        layer?.sublayers = [track] + halos + [ink, streak]
+
         track.lineWidth  = Self.trackWidth
-        halo.lineWidth   = Self.haloWidth
-        glow.lineWidth   = 17
         line.lineWidth   = Self.lineWidth
-        streak.lineWidth = Self.lineWidth - 5
-        tip.lineWidth    = Self.lineWidth - 5
-        for shape in [halo, glow, line, tip] { shape.strokeEnd = 0 }
-        streak.opacity = 0
+        streak.lineWidth = Self.lineWidth
+        for (halo, glow) in zip(halos, UpdateInk.glow) { halo.lineWidth = Self.lineWidth + 2 * glow.spread }
+        for shape in halos + [line] { shape.strokeEnd = 0 }
+        line.strokeColor = .black
+        streak.opacity   = 0
         setAccessibilityElement(false)
         for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(sightDidChange), name: name, object: nil)
@@ -72,14 +79,16 @@ final class UpdateMontageView: NSView, CAAnimationDelegate {
     func show(
         _ phase      : UpdateMontagePhase,
         tint         : NSColor,
+        neighbour    : NSColor,
         spark        : NSColor,
         reducesMotion: Bool
     ) {
         let before = self.phase
-        self.phase = phase
-        self.tint  = tint
-        self.spark = spark
-        isCalm     = reducesMotion
+        self.phase     = phase
+        self.tint      = tint
+        self.neighbour = neighbour
+        self.spark     = spark
+        isCalm         = reducesMotion
         // Opened again while all this is well under way: it is where it is, and does not play it all over.
         let isNext = before != nil && before != phase
         let time   = isNext && !reducesMotion ? 1.0 : 0
@@ -92,33 +101,30 @@ final class UpdateMontageView: NSView, CAAnimationDelegate {
         case .verifying:
             color(in: isNext ? 0.35 : 0)
             fill(to: 1, in: 0.3 * time)
-            tip.morph("opacity", to: Float(0), duration: 0.3 * time)
         case .ready:
             color(in: isNext ? 0.7 : 0)
             fill(to: 1, in: 0)
-            tip.opacity = 0
             if time > 0 { swell() }
         }
         run()
     }
 
     private func fill(to progress: Double, in time: CFTimeInterval) {
-        for shape in [halo, glow, line] {
+        for shape in halos + [line] {
             shape.morph("strokeEnd", to: progress, duration: time, timing: .linear)
         }
-        // A dot at the end of the line: as good as no length, and round caps.
-        tip.morph("strokeEnd", to: max(progress, 0.0005), duration: time, timing: .linear)
-        tip.morph("strokeStart", to: max(progress - 0.0005, 0), duration: time, timing: .linear)
     }
 
     /// The light around the circle opens once and comes back.
     private func swell() {
-        let swell = CAKeyframeAnimation(keyPath: "lineWidth")
-        swell.values          = [Self.haloWidth, Self.haloWidth + 10, Self.haloWidth]
-        swell.keyTimes        = [0, 0.4, 1]
-        swell.duration        = 1.1
-        swell.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeInEaseOut)]
-        halo.add(swell, forKey: "swell")
+        for halo in halos {
+            let swell = CAKeyframeAnimation(keyPath: "lineWidth")
+            swell.values          = [halo.lineWidth, halo.lineWidth * 1.3, halo.lineWidth]
+            swell.keyTimes        = [0, 0.4, 1]
+            swell.duration        = 1.1
+            swell.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeInEaseOut)]
+            halo.add(swell, forKey: "swell")
+        }
     }
 
     /// From the top, the way a clock goes.
@@ -137,14 +143,15 @@ final class UpdateMontageView: NSView, CAAnimationDelegate {
     /// Not `always` is for a view that was only told the same again, and may be on its way to the colour it has.
     private func color(in time: CFTimeInterval, always: Bool = true) {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            guard always || line.strokeColor != tint.cgColor else { return }
+            let colors = [tint, neighbour, tint].map(\.cgColor)
+            guard always || ink.colors as? [CGColor] != colors else { return }
 
-            track.strokeColor = NSColor.labelColor.withAlphaComponent(0.16).cgColor
-            halo.morph("strokeColor", to: tint.withAlphaComponent(0.09).cgColor, duration: time)
-            glow.morph("strokeColor", to: tint.withAlphaComponent(0.20).cgColor, duration: time)
-            line.morph("strokeColor", to: tint.cgColor, duration: time)
+            track.strokeColor = NSColor.labelColor.withAlphaComponent(0.48).cgColor
+            for (halo, glow) in zip(halos, UpdateInk.glow) {
+                halo.morph("strokeColor", to: tint.withAlphaComponent(glow.strength).cgColor, duration: time)
+            }
+            ink.morph("colors", to: colors, duration: time)
             streak.strokeColor = spark.cgColor
-            tip.strokeColor    = spark.cgColor
         }
     }
 
@@ -212,7 +219,8 @@ final class UpdateMontageView: NSView, CAAnimationDelegate {
         super.layout()
         guard line.bounds.size != bounds.size else { return }
 
-        for shape in [track, halo, glow, line, streak, tip] {
+        ink.frame = bounds
+        for shape in shapes {
             shape.frame = bounds
             shape.path  = circle
         }
@@ -226,7 +234,7 @@ final class UpdateMontageView: NSView, CAAnimationDelegate {
             return
         }
         let scale = window.backingScaleFactor
-        for shape in [track, halo, glow, line, streak, tip] { shape.contentsScale = scale }
+        for layer in [ink] + shapes { layer.contentsScale = scale }
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(sightDidChange),

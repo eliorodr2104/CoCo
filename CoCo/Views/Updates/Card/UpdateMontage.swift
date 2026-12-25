@@ -25,8 +25,9 @@ struct UpdateMontage: NSViewRepresentable {
         view.show(
             phase,
             tint         : NSColor(tint),
-            // The light on the line: white on a dark card, and no more than a brighter line on a light one.
-            spark        : NSColor(tint.mix(with: .white, by: isDark ? 0.9 : 0.6)),
+            neighbour    : NSColor(UpdateInk.neighbour(of: tint, in: colorScheme)),
+            // Near white it would be a stripe on the line, and on a light ground any paler is hard to see.
+            spark        : NSColor(isDark ? tint.mix(with: .white, by: 0.2) : tint),
             reducesMotion: reducesMotion
         )
     }

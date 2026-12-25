@@ -50,7 +50,7 @@ struct LivePlanPreview: View {
             }
         }
         // From the top, for the steps to stay where they are when one opens.
-        .padding(.top, 24)
+        .padding(.top, 40)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .task(id: Content(done: done, open: open, theme: theme)) {
             let steps = Self.steps.indices.map { index in

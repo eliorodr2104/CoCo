@@ -1,8 +1,10 @@
 #if os(macOS)
+import AppKit
 import SwiftUI
 
-/// The frames of a second before and now, against the 120 the display has, as bars of light. The lit band is where the
-/// app is when nothing records it. The figures are README's.
+/// The frames of a second before and now, as thin tubes of light, against what the two kinds of display can show: the
+/// limit of the one this window is on is lit. The band is where the app is on the faster one when nothing records it, as
+/// something did for the bars. The figures are README's.
 struct FrameRateChart: View {
 
     private struct Gain: Identifiable {
@@ -13,7 +15,7 @@ struct FrameRateChart: View {
     }
 
     private static let rates = [
-        Gain(title: "Open a 1,500-line diff", before: 76, now: 99),
+        Gain(title: "Open a big diff", before: 76, now: 99),
         Gain(title: "Scroll it", before: 50, now: 102),
         Gain(title: "Open Details", before: 54, now: 97),
     ]
@@ -22,15 +24,22 @@ struct FrameRateChart: View {
         Gain(title: "Welcome pause", before: 325, now: 130),
     ]
     private static let unrecorded = 110...119
-    private static let limit      = 120
+    private static let limit      = DisplayRate.Tier.proMotion.rawValue
     private static let rowHeight : CGFloat = 50
+    private static let barHeight : CGFloat = 5
     private static let plotHeight = CGFloat(rates.count) * rowHeight + 6
-    /// Room for half of the axis' last number.
+    /// Room for the light of the last limit.
     private static let width      = HighlightPreview.size.width - 12
 
     /// The bars start out as long as they were, and grow to what they are.
     @State
     private var isNow = false
+
+    @State
+    private var display: DisplayRate?
+
+    @State
+    private var anchor = NSView()
 
     @Environment(\.cocoTheme)
     private var theme
@@ -52,7 +61,7 @@ struct FrameRateChart: View {
                 .padding(.bottom, 8)
 
             ZStack(alignment: .topLeading) {
-                grid
+                limits
                 band
                 VStack(spacing: 0) {
                     ForEach(Self.rates) { bars($0) }
@@ -65,16 +74,25 @@ struct FrameRateChart: View {
                 .padding(.top, 14)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background { WindowAnchor(view: anchor) }
         .onAppear {
+            // Not in its window yet.
+            Task { findDisplay() }
             withAnimation(reducesMotion ? nil : .spring(duration: 0.9, bounce: 0.1).delay(0.2)) { isNow = true }
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeScreenNotification)) { _ in findDisplay() }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Frames per second, before and now")
         .accessibilityValue(
             Self.rates.map { "\($0.title): \($0.before) to \($0.now)" }.joined(separator: ", ")
                 + ". 110 to 119 when nothing records the screen. "
+                + (display.map { "\($0.title). " } ?? "")
                 + Self.pauses.map { "\($0.title): \($0.before) to \($0.now) milliseconds" }.joined(separator: ", ")
         )
+    }
+
+    private func findDisplay() {
+        display = DisplayRate(anchor.window?.screen)
     }
 
     private func x(_ rate: Int) -> CGFloat {
@@ -85,54 +103,84 @@ struct FrameRateChart: View {
 
     private var legend: some View {
         HStack(spacing: 14) {
-            key("Before") { Capsule().fill(Color.primary.opacity(0.42)).frame(width: 14, height: 4) }
-            key("Now") { Capsule().fill(accent).frame(width: 14, height: 8) }
+            words("While recording")
+            key("Before") { Capsule().fill(Color.primary.opacity(0.48)).frame(width: 14, height: 2) }
+            key("Now") { Capsule().fill(accent).frame(width: 14, height: Self.barHeight) }
             Spacer(minLength: 8)
-            key("110–119, not recording") { Rectangle().fill(accent.opacity(0.35)).frame(width: 10, height: 10) }
+            key("110–119, not recording") { zone.frame(width: 9, height: 11) }
         }
     }
 
     private func key(_ title: String, @ViewBuilder _ mark: () -> some View) -> some View {
         HStack(spacing: 6) {
             mark()
-            Text(title)
-                .font(.system(size: 11.5))
-                .foregroundStyle(SettingsInk.quiet)
+            words(title)
         }
     }
 
-    private var grid: some View {
-        ForEach([0, 30, 60, 90, Self.limit], id: \.self) { rate in
-            Rectangle()
-                .fill(Color.primary.opacity(rate == 0 ? 0.28 : 0.1))
-                .frame(width: 1, height: Self.plotHeight)
-                .offset(x: x(rate) - 0.5)
+    private func words(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 11.5))
+            .foregroundStyle(SettingsInk.quiet)
+    }
+
+    /// Where the bars start, and as far as each kind of display can show them.
+    private var limits: some View {
+        ZStack(alignment: .topLeading) {
+            line(at: 0)
+            ForEach(DisplayRate.Tier.allCases, id: \.self) { tier in
+                line(at: tier.rawValue)
+                if display?.tier == tier {
+                    ForEach(UpdateInk.glow, id: \.spread) { spread, strength in
+                        accent.opacity(strength)
+                            .frame(width: 2 + 2 * spread, height: Self.plotHeight)
+                            .offset(x: x(tier.rawValue) - 1 - spread)
+                    }
+                    accent
+                        .frame(width: 2, height: Self.plotHeight)
+                        .offset(x: x(tier.rawValue) - 1)
+                }
+            }
         }
+    }
+
+    private func line(at rate: Int) -> some View {
+        Color.primary.opacity(0.28)
+            .frame(width: 1, height: Self.plotHeight)
+            .offset(x: x(rate) - 0.5)
     }
 
     private var band: some View {
         let start = x(Self.unrecorded.lowerBound), end = x(Self.unrecorded.upperBound)
 
-        return Rectangle()
-            .fill(LinearGradient(colors: [accent.opacity(0.34), accent.opacity(0.14)], startPoint: .top, endPoint: .bottom))
-            .overlay(alignment: .top) { accent.frame(height: 2) }
+        return zone
             .frame(width: end - start, height: Self.plotHeight)
             .offset(x: start)
     }
 
+    /// Lit on a display that can show it. The limit is the other end of it.
+    private var zone: some View {
+        let color = display?.tier == .proMotion ? accent : Color.primary.opacity(0.48)
+
+        return color.opacity(0.18)
+            .overlay(alignment: .leading) { color.frame(width: 1) }
+    }
+
     private var axis: some View {
         ZStack(alignment: .topLeading) {
-            ForEach([0, 30, 60, 90, Self.limit], id: \.self) { rate in
-                Text(rate == Self.limit ? "120 Hz" : "\(rate)")
-                    .font(.system(size: 10.5).monospacedDigit())
-                    .foregroundStyle(SettingsInk.quiet)
+            ForEach(DisplayRate.Tier.allCases, id: \.self) { tier in
+                let yours  = display?.tier == tier ? display : nil
+                let isLast = tier.rawValue == Self.limit
+                Text(yours?.title ?? tier.title)
+                    .font(.system(size: 11, weight: yours == nil ? .regular : .semibold))
+                    .foregroundStyle(yours == nil ? SettingsInk.quiet : accent)
                     .fixedSize()
-                    .frame(width: 0, alignment: rate == 0 ? .leading : rate == Self.limit ? .trailing : .center)
-                    .offset(x: x(rate) + (rate == Self.limit ? 12 : 0))
+                    .frame(width: 0, alignment: isLast ? .trailing : .center)
+                    .offset(x: x(tier.rawValue) + (isLast ? 12 : 0))
             }
         }
         .frame(width: Self.width, height: 14, alignment: .topLeading)
-        .padding(.top, 5)
+        .padding(.top, 6)
     }
 
     // MARK: Bars
@@ -151,30 +199,28 @@ struct FrameRateChart: View {
             .frame(height: 20)
 
             neon(width: x(isNow ? gain.now : gain.before))
-                .frame(height: 10)
-                .padding(.top, 2)
-            UnevenRoundedRectangle(bottomTrailingRadius: 2, topTrailingRadius: 2)
-                .fill(Color.primary.opacity(0.42))
-                .frame(width: x(gain.before), height: 4)
-                .padding(.top, 4)
+                .frame(height: Self.barHeight)
+                .padding(.top, 5)
+            UnevenRoundedRectangle(bottomTrailingRadius: 1, topTrailingRadius: 1)
+                .fill(Color.primary.opacity(0.48))
+                .frame(width: x(gain.before), height: 2)
+                .padding(.top, 6)
         }
         .frame(width: Self.width, height: Self.rowHeight, alignment: .topLeading)
     }
 
-    /// Wide and faint around the bar in place of a blur, and a bright line inside it.
+    /// The line of `UpdateMontageView`, straight: from one hue to its neighbour, and faint around it in place of a blur.
     private func neon(width: CGFloat) -> some View {
         ZStack(alignment: .leading) {
-            ForEach([(18, 0.10), (14, 0.18)], id: \.0) { height, strength in
+            ForEach(UpdateInk.glow, id: \.spread) { spread, strength in
+                let height = Self.barHeight + 2 * spread
                 UnevenRoundedRectangle(bottomTrailingRadius: height / 2, topTrailingRadius: height / 2)
                     .fill(accent.opacity(strength))
-                    .frame(width: width + (height - 10) / 2, height: height)
+                    .frame(width: width + spread, height: height)
             }
-            UnevenRoundedRectangle(bottomTrailingRadius: 4, topTrailingRadius: 4)
-                .fill(LinearGradient(colors: [accent.opacity(0.75), accent], startPoint: .leading, endPoint: .trailing))
-                .frame(width: width, height: 10)
-            Capsule()
-                .fill(LinearGradient(colors: [.white.opacity(0), .white.opacity(0.75)], startPoint: .leading, endPoint: .trailing))
-                .frame(width: max(width - 6, 0), height: 2)
+            UnevenRoundedRectangle(bottomTrailingRadius: Self.barHeight / 2, topTrailingRadius: Self.barHeight / 2)
+                .fill(LinearGradient(colors: [UpdateInk.neighbour(of: accent, in: colorScheme), accent], startPoint: .leading, endPoint: .trailing))
+                .frame(width: width, height: Self.barHeight)
         }
     }
 

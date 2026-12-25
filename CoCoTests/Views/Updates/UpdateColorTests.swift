@@ -25,6 +25,11 @@ struct UpdateColorTests {
             }
             // A sign and a line, not words.
             #expect(UpdateInk.amber(in: scheme).resolve(in: environment).contrast(with: ground) >= 3)
+            // The rings and the bars go from either colour to its neighbour.
+            for color in [UpdateInk.accent(in: scheme, on: theme), UpdateInk.amber(in: scheme)] {
+                let neighbour = UpdateInk.neighbour(of: color, in: scheme).resolve(in: environment)
+                #expect(neighbour.contrast(with: ground) >= 3)
+            }
         }
     }
 }

@@ -114,7 +114,7 @@ struct WhatsNewCard: View {
                     .keyboardShortcut(.defaultAction)
             }
             .animation(.easeOut(duration: 0.2), value: chosen)
-            .padding(.top, 20)
+            .padding(.top, 24)
         }
         .padding(Self.inset)
         .fixedSize()
@@ -172,25 +172,18 @@ struct WhatsNewCard: View {
         .frame(width: hasNames ? Self.tabWidth : Self.iconWidth)
     }
 
-    /// The feature itself, right on the card, and a line about it. Its name is lit beside it.
+    /// The feature itself, right on the card. Its name is lit beside it.
     private func shown(_ item: ReleaseHighlight) -> some View {
         ZStack(alignment: .topLeading) {
-            VStack(alignment: .leading, spacing: 16) {
-                HighlightPreview(feature: item.feature)
-                    .frame(width: HighlightPreview.size.width, height: HighlightPreview.size.height)
-                Text(item.summary)
-                    .font(.system(size: 13))
-                    .foregroundStyle(SettingsInk.quiet)
-                    .lineLimit(2, reservesSpace: true)
-            }
-            .id(item.id)
-            .transition(
-                reducesMotion
-                    ? .opacity
-                    : .asymmetric(insertion: .opacity.combined(with: .offset(y: 8)), removal: .opacity.animation(.easeOut(duration: 0.1)))
-            )
+            HighlightPreview(feature: item.feature)
+                .frame(width: HighlightPreview.size.width, height: HighlightPreview.size.height)
+                .id(item.id)
+                .transition(
+                    reducesMotion
+                        ? .opacity
+                        : .asymmetric(insertion: .opacity.combined(with: .offset(y: 8)), removal: .opacity.animation(.easeOut(duration: 0.1)))
+                )
         }
-        .frame(width: HighlightPreview.size.width)
         .animation(.easeOut(duration: reducesMotion ? 0.15 : 0.28), value: chosen)
     }
 
@@ -205,8 +198,7 @@ struct WhatsNewCard: View {
         // What had the keyboard goes with its feature, and the arrows are the card's again.
         anchor.window?.makeFirstResponder(nil)
         chosen = index
-        let item = highlights.items[index]
-        AccessibilityNotification.Announcement("\(item.title). \(item.summary)").post()
+        AccessibilityNotification.Announcement(highlights.items[index].title).post()
     }
 }
 #endif
