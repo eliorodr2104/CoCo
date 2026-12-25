@@ -250,7 +250,8 @@ struct ShellView: View {
                         ToolbarItem(placement: .primaryAction) {
                             UpdateBadge(model: services.updates, theme: services.activeTheme)
                         }
-                        .sharedBackgroundVisibility(.hidden)
+                        // On a glass of its own, apart from the chat's buttons.
+                        ToolbarSpacer(.fixed, placement: .primaryAction)
                     }
 
                     ToolbarItemGroup(placement: .primaryAction) {

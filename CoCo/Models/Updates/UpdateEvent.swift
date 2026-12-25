@@ -5,8 +5,8 @@ nonisolated enum UpdateEvent: Equatable, Sendable {
 
     case checking
     case upToDate
-    /// `notes` are the highlights of the new version, one a line. `size` is nil when the feed does not say.
-    case found(version: String, notes: [String], size: Int64?)
+    /// `size` is nil when the feed does not say.
+    case found(version: String, size: Int64?)
     case downloadStarted
     /// It can be told more than once, and be wrong.
     case downloadExpects(Int64)

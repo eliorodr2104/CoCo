@@ -34,8 +34,8 @@ Keep the keychain item: without that private key, copies already out there accep
 
 ## Each release
 
-- `packaging/updates/<version>.txt` has the highlights for the card that offers the update, one a
-  line as `Name: what it is`. The card shows the first three.
+- `packaging/updates/<version>.txt` has the highlights for the feed, one a line as
+  `Name: what it is`. The app does not show them: its card offers the version and its size.
 - `ReleaseHighlights` in the app has what the new version shows after it is installed.
 - The workflow makes `CFBundleVersion` from the version, because that is what Sparkle compares.
 - `releases/latest` skips prereleases, so a beta is never offered to anybody.

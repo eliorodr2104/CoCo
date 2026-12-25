@@ -26,6 +26,8 @@ struct AgentInteractionBubbleView: View {
     let interaction   : AgentInteraction
     let style         : TranscriptStyle
     let onAction      : (AgentInteractionAction) -> Void
+    /// Off on a card that is a ground already.
+    var showsGround    = true
     var onHeightChange: ((CGFloat) -> Void)?
     /// Told where the words that can be taken into the message are, and asked to put some there.
     var onPlacePart   : (InteractionPart) -> Void = { _ in }
@@ -123,7 +125,7 @@ struct AgentInteractionBubbleView: View {
                 RequestLight(color: headerIconColor)
             }
         }
-        .background(Color(style.theme.surfaceColorName), in: CoCoRadii.shape(CoCoRadii.card))
+        .background(Color(style.theme.surfaceColorName).opacity(showsGround ? 1 : 0), in: CoCoRadii.shape(CoCoRadii.card))
         .overlay {
             // What the light leaves behind. Only its strength is animated: its shape has to stay on the card's
             // edge as the answer changes the card's height.

@@ -21,39 +21,39 @@ nonisolated struct ReleaseHighlights: Equatable, Sendable {
                 title     : "Live Plan",
                 symbolName: "list.bullet.indent",
                 summary   : "The agent’s steps light up as it works, so you can see what is done and what comes next.",
-                sketch    : .livePlan
+                feature   : .livePlan
             ),
             ReleaseHighlight(
                 title     : "Question Cards",
                 symbolName: "questionmark.bubble",
                 summary   : "When an agent needs a decision, it asks in the chat. Pick an answer or write your own.",
-                sketch    : .questionCard
+                feature   : .questionCard
             ),
             ReleaseHighlight(
                 title     : "Permission Picker",
                 symbolName: "hand.raised",
                 summary   : "Choose how much an agent may do before it asks, right beside the model.",
-                action    : ReleaseHighlight.Action(title: "Open Settings → Permissions", tab: .permissions),
-                sketch    : .permissionPicker
+                action    : ReleaseHighlight.Action(title: "Open Permissions Settings", tab: .permissions),
+                feature   : .permissionPicker
             ),
             ReleaseHighlight(
                 title     : "/ Commands",
                 symbolName: "command",
                 summary   : "Type / in the composer to find the agent’s own commands, skills and tools.",
-                sketch    : .commands
+                feature   : .commands
             ),
             ReleaseHighlight(
                 title     : "API Profiles",
                 symbolName: "point.3.connected.trianglepath.dotted",
                 summary   : "Send Claude Code or Codex through CLIProxyAPI, Ollama, OpenRouter or a server of your own.",
-                action    : ReleaseHighlight.Action(title: "Open Settings → Providers", tab: .providers),
-                sketch    : .apiProfiles
+                action    : ReleaseHighlight.Action(title: "Open Provider Settings", tab: .providers),
+                feature   : .apiProfiles
             ),
             ReleaseHighlight(
                 title     : "110–119 fps",
                 symbolName: "speedometer",
-                summary   : "In Release builds on a 120 Hz M4 MacBook Pro. The bars are before and now, while recording the screen.",
-                sketch    : .frameRate
+                summary   : "Release builds on a 120 Hz M4 MacBook Pro. The bars were measured while recording the screen, which costs frames.",
+                feature   : .frameRate
             ),
         ]
     )

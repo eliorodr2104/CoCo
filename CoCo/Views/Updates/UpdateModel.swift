@@ -10,6 +10,9 @@ final class UpdateModel {
 
     private(set) var state = UpdateState.idle
 
+    /// Bytes a second of the download under way; nil while nothing comes in.
+    private(set) var downloadSpeed: Int64?
+
     /// Apart from `state`, which changes with every piece of a download: the window follows only this.
     private(set) var showsBadge = false
 
@@ -54,6 +57,8 @@ final class UpdateModel {
     private let courtesy: Duration
     /// The most a restart takes before the window comes back.
     private let patience: Duration
+    /// A download that brings nothing for this long has no speed.
+    private let silence : Duration
 
     @ObservationIgnored
     private var history    = UpdateHistory()
@@ -65,19 +70,25 @@ final class UpdateModel {
     private var watch      : Task<Void, Never>?
     @ObservationIgnored
     private var opensCardWhenFound = false
+    @ObservationIgnored
+    private var speed : DownloadSpeed?
+    @ObservationIgnored
+    private var hush  : Task<Void, Never>?
 
     init(
         updater       : (any SoftwareUpdating)? = nil,
         currentVersion: String = UpdateModel.bundleVersion,
         historyURL    : URL? = nil,
         courtesy      : Duration = .seconds(4),
-        patience      : Duration = .seconds(20)
+        patience      : Duration = .seconds(20),
+        silence       : Duration = .seconds(3)
     ) {
         self.updater        = updater
         self.currentVersion = currentVersion
         self.historyFile    = PreservedJSONFile(url: historyURL)
         self.courtesy       = courtesy
         self.patience       = patience
+        self.silence        = silence
         updater?.onEvent = { [weak self] in self?.take($0) }
     }
 
@@ -138,7 +149,7 @@ final class UpdateModel {
 
     /// What the restart would cut short, in one line.
     var restartWarning: String? {
-        hasRunningTurn() ? "An agent is still working. Restarting stops it." : nil
+        hasRunningTurn() ? "Stops an agent that is still working" : nil
     }
 
     /// Saves, takes the window away, and only then lets the updater quit and replace the app.
@@ -179,21 +190,23 @@ final class UpdateModel {
             settle(.checking)
         case .upToDate:
             settle(.upToDate)
-        case .found(let version, let notes, let size):
+        case .found(let version, let size):
             newVersion = version
-            settle(.available(version: version, notes: notes, size: size))
+            settle(.available(version: version, size: size))
             if opensCardWhenFound {
                 isCardPresented    = true
                 opensCardWhenFound = false
             }
         case .downloadStarted:
             settle(.downloading(progress: 0, received: 0, total: nil))
+            speed = DownloadSpeed(at: .now)
         case .downloadExpects(let total):
             guard case .downloading(_, let received, _) = state else { return }
             settle(Self.download(received, of: total > 0 ? total : nil))
         case .downloadReceived(let count):
             guard case .downloading(_, let received, let total) = state else { return }
             settle(Self.download(received + max(count, 0), of: total))
+            measure(count)
         case .verifying:
             settle(.verifying)
         case .ready:
@@ -213,6 +226,18 @@ final class UpdateModel {
         }
     }
 
+    private func measure(_ count: Int64) {
+        guard speed?.receive(count, at: .now) == true else { return }
+
+        let rate = speed?.rate.map { Int64($0) }
+        downloadSpeed = rate == 0 ? nil : rate
+        hush?.cancel()
+        hush = Task { [silence] in
+            try? await Task.sleep(for: silence)
+            if !Task.isCancelled { downloadSpeed = nil }
+        }
+    }
+
     /// The feed or the server can be wrong about how much there is: past it the download is at its end, not beyond.
     private static func download(_ received: Int64, of total: Int64?) -> UpdateState {
         .downloading(
@@ -227,6 +252,11 @@ final class UpdateModel {
 
         state = new
         farewell?.cancel()
+        if case .downloading = new {} else if speed != nil {
+            speed         = nil
+            downloadSpeed = nil
+            hush?.cancel()
+        }
         let shows = new != .idle
         if showsBadge != shows { showsBadge = shows }
         if !shows { isCardPresented = false }

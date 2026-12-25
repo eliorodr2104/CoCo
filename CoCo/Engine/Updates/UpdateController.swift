@@ -92,9 +92,6 @@ extension UpdateController: SPUUserDriver {
         onEvent?(
             .found(
                 version: version,
-                notes  : appcastItem.itemDescriptionFormat == "plain-text"
-                    ? UpdateNotes.lines(of: appcastItem.itemDescription)
-                    : [],
                 size   : appcastItem.contentLength > 0 ? Int64(clamping: appcastItem.contentLength) : nil
             )
         )
@@ -104,7 +101,7 @@ extension UpdateController: SPUUserDriver {
         }
     }
 
-    // The notes are in the feed itself.
+    // What changed is told after the update, by `WhatsNewCard`.
     func showUpdateReleaseNotes(with downloadData: SPUDownloadData) {}
     func showUpdateReleaseNotesFailedToDownloadWithError(_ error: any Error) {}
 

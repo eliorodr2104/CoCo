@@ -13,9 +13,12 @@ struct UpdateModelTests {
         version : String = "0.0.2",
         history : URL? = nil,
         courtesy: Duration = .seconds(30),
-        patience: Duration = .seconds(30)
+        patience: Duration = .seconds(30),
+        silence : Duration = .seconds(30)
     ) -> UpdateModel {
-        UpdateModel(updater: updater, currentVersion: version, historyURL: history, courtesy: courtesy, patience: patience)
+        UpdateModel(
+            updater: updater, currentVersion: version, historyURL: history, courtesy: courtesy, patience: patience, silence: silence
+        )
     }
 
     private func wait(for condition: () -> Bool) async throws {
@@ -37,8 +40,8 @@ struct UpdateModelTests {
         updater.tell(.checking)
         #expect(model.state == .checking)
 
-        updater.tell(.found(version: "0.0.3", notes: ["Live Plan: steps"], size: 1000))
-        #expect(model.state == .available(version: "0.0.3", notes: ["Live Plan: steps"], size: 1000))
+        updater.tell(.found(version: "0.0.3", size: 1000))
+        #expect(model.state == .available(version: "0.0.3", size: 1000))
         #expect(model.showsBadge)
         #expect(model.isCardPresented)
 
@@ -55,7 +58,7 @@ struct UpdateModelTests {
     @Test("A version Sparkle found by itself shows a badge and opens nothing")
     func scheduledCheck() {
         let model = makeModel()
-        updater.tell(.found(version: "0.0.3", notes: [], size: nil))
+        updater.tell(.found(version: "0.0.3", size: nil))
         #expect(model.showsBadge)
         #expect(!model.isCardPresented)
     }
@@ -69,6 +72,23 @@ struct UpdateModelTests {
         #expect(model.state == .downloading(progress: 0, received: 300, total: nil))
         updater.tell(.downloadExpects(100))
         #expect(model.state == .downloading(progress: 1, received: 300, total: 100))
+    }
+
+    @Test("A download tells its speed after a moment, not once nothing comes in, and not once it is over")
+    func speed() async throws {
+        let model = makeModel(silence: .milliseconds(20))
+        updater.tell(.downloadStarted, .downloadExpects(10_000), .downloadReceived(1000))
+        #expect(model.downloadSpeed == nil)
+        func more() async throws {
+            try await Task.sleep(for: DownloadSpeed.interval + .milliseconds(10))
+            updater.tell(.downloadReceived(1000))
+            #expect(try #require(model.downloadSpeed) > 0)
+        }
+        try await more()
+        try await wait { model.downloadSpeed == nil }
+        try await more()
+        updater.tell(.verifying)
+        #expect(model.downloadSpeed == nil)
     }
 
     @Test("Nothing new is said for a moment in the toolbar, and stays said in Settings")
@@ -85,7 +105,7 @@ struct UpdateModelTests {
     @Test("Later puts the card away and keeps the badge; there is no second check on top of an offer")
     func later() {
         let model = makeModel()
-        updater.tell(.found(version: "0.0.3", notes: [], size: nil))
+        updater.tell(.found(version: "0.0.3", size: nil))
         model.check()
         #expect(model.isCardPresented)
         #expect(updater.calls.isEmpty)
@@ -98,7 +118,7 @@ struct UpdateModelTests {
     @Test("A download that is called off leaves nothing behind")
     func cancel() {
         let model = makeModel()
-        updater.tell(.found(version: "0.0.3", notes: [], size: nil), .downloadStarted)
+        updater.tell(.found(version: "0.0.3", size: nil), .downloadStarted)
         model.cancel()
         #expect(updater.calls == [.cancel])
         updater.tell(.ended)
@@ -109,7 +129,7 @@ struct UpdateModelTests {
     @Test("A failure stays to be read after the updater is done with it, and can be tried again")
     func failure() {
         let model = makeModel()
-        updater.tell(.found(version: "0.0.3", notes: [], size: nil), .downloadStarted, .failed(message: "No network."), .ended)
+        updater.tell(.found(version: "0.0.3", size: nil), .downloadStarted, .failed(message: "No network."), .ended)
         #expect(model.state == .failed(message: "No network."))
         model.check()
         #expect(updater.calls == [.check])
@@ -162,7 +182,7 @@ struct UpdateModelTests {
         await model.restart()
         #expect(steps.isEmpty, "Nothing is ready yet")
 
-        updater.tell(.found(version: "0.0.3", notes: [], size: nil), .ready)
+        updater.tell(.found(version: "0.0.3", size: nil), .ready)
         await model.restart()
         #expect(Set(steps) == ["saved", "closed"])
         #expect(updater.calls == [.proceed])
@@ -174,7 +194,7 @@ struct UpdateModelTests {
         let model = makeModel(patience: way == 2 ? .milliseconds(20) : .seconds(30))
         var opened = 0
         model.openCurtain = { opened += 1 }
-        updater.tell(.found(version: "0.0.3", notes: [], size: nil), .ready)
+        updater.tell(.found(version: "0.0.3", size: nil), .ready)
         await model.restart()
         switch way {
         case 0:  updater.tell(.failed(message: "Not allowed."), .ended)

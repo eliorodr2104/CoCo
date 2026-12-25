@@ -1,15 +1,17 @@
 #if os(macOS)
 import SwiftUI
 
-/// What a new version brought, over the workspace: its highlights one beside the other, and a sketch that turns from one
-/// into the next. A click or the arrows choose; Escape, Return or “Got it” end it.
+/// What a new version brought, over the workspace: its highlights by name, and beside them the app's own parts to try.
+/// A click or the arrows choose; Escape, Return or “Got it” end it.
 struct WhatsNewCard: View {
 
     private static let tabWidth  : CGFloat = 176
     private static let iconWidth : CGFloat = 40
     private static let tabHeight : CGFloat = 38
-    private static let inset     : CGFloat = 24
-    private static let gap       : CGFloat = 20
+    private static let inset     : CGFloat = 28
+    private static let gap       : CGFloat = 28
+    /// Under the title.
+    private static let headerGap : CGFloat = 30
     private static let cardRadius: CGFloat = 28
 
     let highlights: ReleaseHighlights
@@ -52,7 +54,7 @@ struct WhatsNewCard: View {
 
     var body: some View {
         GeometryReader { window in
-            let full     = Self.tabWidth + Self.gap + HighlightSketch.size.width + 2 * Self.inset
+            let full     = Self.tabWidth + Self.gap + HighlightPreview.size.width + 2 * Self.inset
             let hasNames = window.size.width >= full + 40
 
             ZStack {
@@ -64,7 +66,7 @@ struct WhatsNewCard: View {
                 card(hasNames: hasNames)
                     .background {
                         WindowAnchor(view: anchor)
-                        OutsideDismissal(isActive: true, onDismiss: onDismiss, onOutside: {}, onArrow: step)
+                        OutsideDismissal(isActive: true, onDismiss: onDismiss, onOutside: {}, onArrow: step, takesUpAndDown: true)
                     }
             }
             .frame(width: window.size.width, height: window.size.height)
@@ -81,7 +83,7 @@ struct WhatsNewCard: View {
         let shape = CoCoRadii.shape(Self.cardRadius)
         let item  = highlights.items[chosen]
 
-        return VStack(alignment: .leading, spacing: 18) {
+        return VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 1) {
                 Text("What’s new")
                     .font(.system(size: 12.5, weight: .semibold))
@@ -95,40 +97,24 @@ struct WhatsNewCard: View {
             HStack(alignment: .top, spacing: Self.gap) {
                 tabs(hasNames: hasNames)
 
-                VStack(alignment: .leading, spacing: 0) {
-                    HighlightSketchView(sketch: item.sketch)
-                        .background(Color(theme.groundColorName), in: CoCoRadii.shape(CoCoRadii.card))
-                        .overlay {
-                            CoCoRadii.shape(CoCoRadii.card).strokeBorder(Color.primary.opacity(0.08))
-                        }
-                    words(of: item)
-                        .padding(.top, 14)
-                }
-                .frame(width: HighlightSketch.size.width)
+                shown(item)
             }
+            .padding(.top, Self.headerGap)
 
             HStack(spacing: 10) {
-                Text("← → to look around")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(SettingsInk.quiet)
-                    .accessibilityHidden(true)
                 Spacer(minLength: 8)
                 if let action = item.action {
                     Button(action.title) { onOpen(action.tab) }
-                        .buttonStyle(.bordered)
-                        .buttonBorderShape(.capsule)
-                        .controlSize(.large)
-                        .tint(.primary)
-                        // The glass leaves its own ground too faint in light.
-                        .background(Color.primary.opacity(0.06), in: Capsule())
+                        .buttonStyle(UpdateButtonStyle(isQuiet: true))
                         .id(action.title)
                         .transition(.opacity)
                 }
                 Button("Got it", action: onDismiss)
-                    .buttonStyle(UpdateProminentButtonStyle())
+                    .buttonStyle(UpdateButtonStyle())
                     .keyboardShortcut(.defaultAction)
             }
             .animation(.easeOut(duration: 0.2), value: chosen)
+            .padding(.top, 20)
         }
         .padding(Self.inset)
         .fixedSize()
@@ -186,22 +172,26 @@ struct WhatsNewCard: View {
         .frame(width: hasNames ? Self.tabWidth : Self.iconWidth)
     }
 
-    private func words(of item: ReleaseHighlight) -> some View {
+    /// The feature itself, right on the card, and a line about it. Its name is lit beside it.
+    private func shown(_ item: ReleaseHighlight) -> some View {
         ZStack(alignment: .topLeading) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.title)
-                    .font(.system(size: 15, weight: .semibold))
+            VStack(alignment: .leading, spacing: 16) {
+                HighlightPreview(feature: item.feature)
+                    .frame(width: HighlightPreview.size.width, height: HighlightPreview.size.height)
                 Text(item.summary)
                     .font(.system(size: 13))
                     .foregroundStyle(SettingsInk.quiet)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(2, reservesSpace: true)
             }
             .id(item.id)
-            .transition(reducesMotion ? .opacity : AnyTransition(.blurReplace))
+            .transition(
+                reducesMotion
+                    ? .opacity
+                    : .asymmetric(insertion: .opacity.combined(with: .offset(y: 8)), removal: .opacity.animation(.easeOut(duration: 0.1)))
+            )
         }
-        .frame(maxWidth: .infinity, minHeight: 58, alignment: .topLeading)
-        .animation(.easeInOut(duration: reducesMotion ? 0.15 : 0.32), value: chosen)
-        .accessibilityElement(children: .combine)
+        .frame(width: HighlightPreview.size.width)
+        .animation(.easeOut(duration: reducesMotion ? 0.15 : 0.28), value: chosen)
     }
 
     private func step(_ by: Int) {
@@ -212,6 +202,8 @@ struct WhatsNewCard: View {
     private func choose(_ index: Int) {
         guard index != chosen else { return }
 
+        // What had the keyboard goes with its feature, and the arrows are the card's again.
+        anchor.window?.makeFirstResponder(nil)
         chosen = index
         let item = highlights.items[index]
         AccessibilityNotification.Announcement("\(item.title). \(item.summary)").post()

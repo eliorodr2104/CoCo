@@ -36,7 +36,7 @@ struct UpdateSettingsRow: View {
             return "Checking for updates…"
         case .upToDate:
             return "You have the latest version."
-        case .available(let version, _, let size):
+        case .available(let version, let size):
             return (["CoCo \(version) is available"] + (size.map { [UpdateWording.size($0)] } ?? [])).joined(separator: " · ")
         case .downloading(let progress, let received, let total):
             let share = total == nil ? "" : " \(UpdateWording.percent(progress))"

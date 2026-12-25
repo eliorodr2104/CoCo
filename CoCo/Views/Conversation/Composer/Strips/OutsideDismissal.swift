@@ -14,6 +14,8 @@ struct OutsideDismissal: NSViewRepresentable {
     var onConfirm: (() -> Void)?
     /// The left arrow (-1) or the right one (1), unless they move among words being written.
     var onArrow  : ((Int) -> Void)?
+    /// Up (-1) and down (1) too, as long as nothing in the window has the keyboard.
+    var takesUpAndDown = false
 
     func makeNSView(context: Context) -> Watcher {
         Watcher()
@@ -27,6 +29,7 @@ struct OutsideDismissal: NSViewRepresentable {
         view.onOutside = onOutside ?? onDismiss
         view.onConfirm = onConfirm
         view.onArrow   = onArrow
+        view.takesUpAndDown = takesUpAndDown
         view.isActive  = isActive
     }
 
@@ -43,6 +46,7 @@ struct OutsideDismissal: NSViewRepresentable {
         var onOutside: (() -> Void)?
         var onConfirm: (() -> Void)?
         var onArrow  : ((Int) -> Void)?
+        var takesUpAndDown = false
 
         var isActive = false {
             didSet {
@@ -95,6 +99,13 @@ struct OutsideDismissal: NSViewRepresentable {
                     guard let onArrow, !isWriting, key.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]) else { return false }
 
                     onArrow(key.keyCode == 123 ? -1 : 1)
+                    return true
+                case 125, 126:
+                    guard takesUpAndDown, let onArrow, window?.firstResponder === window,
+                          key.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift])
+                    else { return false }
+
+                    onArrow(key.keyCode == 126 ? -1 : 1)
                     return true
                 default:
                     return false

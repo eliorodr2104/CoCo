@@ -7,13 +7,6 @@ import Foundation
 final class DebugUpdater: SoftwareUpdating {
 
     private static let size: Int64 = 9_400_000
-    private static let notes = [
-        "Live Plan: see each step as the agent takes it",
-        "Question Cards: answer an agent in the chat",
-        "/ Commands: find the agent’s own commands",
-        "Permission Picker: decide what an agent may do",
-        "API Profiles: use your own server",
-    ]
 
     var onEvent: ((UpdateEvent) -> Void)?
 
@@ -30,7 +23,7 @@ final class DebugUpdater: SoftwareUpdating {
         onEvent?(.checking)
         play {
             try await Task.sleep(for: .seconds(0.9))
-            self.onEvent?(.found(version: "0.0.3", notes: Self.notes, size: Self.size))
+            self.onEvent?(.found(version: "0.0.3", size: Self.size))
         }
     }
 

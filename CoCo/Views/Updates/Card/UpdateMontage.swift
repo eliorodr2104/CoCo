@@ -20,12 +20,13 @@ struct UpdateMontage: NSViewRepresentable {
     }
 
     func updateNSView(_ view: UpdateMontageView, context: Context) {
-        let accent = theme.prominent(in: colorScheme).fill
+        let isDark = colorScheme == .dark
+        let tint   = phase == .verifying ? UpdateInk.amber(in: colorScheme) : UpdateInk.accent(in: colorScheme, on: theme)
         view.show(
             phase,
-            accent       : NSColor(accent),
-            // The light on the line: white on a dark card, and deeper than the line on a light one.
-            spark        : colorScheme == .dark ? .white : NSColor(accent.mix(with: .white, by: 0.55)),
+            tint         : NSColor(tint),
+            // The light on the line: white on a dark card, and no more than a brighter line on a light one.
+            spark        : NSColor(tint.mix(with: .white, by: isDark ? 0.9 : 0.6)),
             reducesMotion: reducesMotion
         )
     }

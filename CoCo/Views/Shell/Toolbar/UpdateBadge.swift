@@ -1,27 +1,19 @@
 #if os(macOS)
 import SwiftUI
 
-/// The next version in the toolbar: what it is at, in a word, and the card it opens. It comes and goes by itself and
-/// never takes the keyboard. Only it follows a download, not the window.
+/// The next version in the toolbar: a sign of what it is at, on the toolbar's own glass, and the card it opens. It is as
+/// large whatever it shows, so nothing beside it moves. Only it follows a download, not the window.
 struct UpdateBadge: View {
 
-    /// The room it takes from the chat's title, at its longest words.
-    static let width: CGFloat = 116
+    /// The room it takes from the chat's title, with the space after it.
+    static let width: CGFloat = 48
+
+    private static let side: CGFloat = 19
 
     @Bindable
     var model: UpdateModel
 
     let theme: CoCoTheme
-
-    @State
-    private var isShown = false
-
-    @State
-    private var isHovered = false
-
-    /// Goes up when it is there, for light to cross it once.
-    @State
-    private var arrivals = 0
 
     @Environment(\.colorScheme)
     private var colorScheme
@@ -29,76 +21,53 @@ struct UpdateBadge: View {
     @Environment(\.accessibilityReduceMotion)
     private var reducesMotion
 
-    private var isReady: Bool {
-        if case .readyToRestart = model.state { true } else { false }
+    /// How much is there, while there is something to wait for.
+    private var progress: Double? {
+        if case .downloading(let progress, _, _) = model.state { progress } else { nil }
     }
 
-    private var words: String {
+    private var symbolName: String {
         switch model.state {
-        case .idle:                          "Update"
-        case .checking:                      "Checking…"
-        case .upToDate:                      "Up to date"
-        case .available:                     "Update"
-        case .downloading(let progress, _, _): UpdateWording.percent(progress)
-        case .verifying:                     "Verifying"
-        case .readyToRestart:                "Restart"
-        case .failed:                        "Update failed"
+        case .idle, .available, .downloading: "arrow.down"
+        case .checking:                       "magnifyingglass"
+        case .upToDate:                       "checkmark"
+        case .verifying:                      UpdateMontagePhase.shield
+        case .readyToRestart:                 "arrow.clockwise"
+        case .failed:                         "exclamationmark"
         }
     }
 
     private var spoken: String {
         switch model.state {
-        case .available(let version, _, _):    "Update to CoCo \(version) available"
+        case .idle:                            "Update"
+        case .checking:                        "Checking for updates"
+        case .upToDate:                        "CoCo is up to date"
+        case .available(let version, _):       "Update to CoCo \(version) available"
         case .downloading(let progress, _, _): "Downloading update, \(UpdateWording.percent(progress))"
         case .verifying:                       "Verifying update"
         case .readyToRestart(let version):     "Restart to update to CoCo \(version)"
-        default:                               words
+        case .failed:                          "Update failed"
         }
     }
 
     var body: some View {
-        let accent = Color(theme.accentColorName)
-        let filled = theme.prominent(in: colorScheme)
+        let accent = UpdateInk.accent(in: colorScheme, on: theme)
+        let color  = model.state == .verifying ? UpdateInk.amber(in: colorScheme) : accent
 
         Button {
             model.isCardPresented.toggle()
         } label: {
-            HStack(spacing: 5) {
-                mark
-                    .frame(width: 13, height: 13)
-                Text(words)
-                    .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
-                    .lineLimit(1)
-                    .fixedSize()
-                    .contentTransition(.opacity)
+            ZStack {
+                ring(accent)
+                UpdateSymbol(name: symbolName, color: color)
+                    .font(.system(size: 14, weight: .bold))
+                    // Small enough for the ring to go around it.
+                    .scaleEffect(progress == nil ? 1 : 0.62)
             }
-            .foregroundStyle(isReady ? filled.ink : accent.legible(in: colorScheme, on: theme, tint: 0.24))
-            .padding(.leading, 8)
-            .padding(.trailing, 10)
-            .frame(height: 26)
-            .background {
-                Capsule().fill(isReady ? filled.fill : accent.opacity(isHovered ? 0.24 : 0.16))
-            }
-            .modifier(ArrivalSheen(arrivals: arrivals, cornerRadius: 13, isOnAccent: isReady))
-            .contentShape(Capsule())
+            .frame(width: Self.side, height: Self.side)
+            .animation(reducesMotion ? .linear(duration: 0.15) : .spring(duration: 0.4, bounce: 0.2), value: progress == nil)
         }
-        .buttonStyle(SteadyButtonStyle())
-        .onHover { isHovered = $0 }
-        .animation(reducesMotion ? nil : .spring(duration: 0.36, bounce: 0.16), value: words.count)
-        .animation(.easeOut(duration: 0.2), value: isReady)
-        .scaleEffect(isShown || reducesMotion ? 1 : 0.7)
-        .blur(radius: isShown || reducesMotion ? 0 : 6)
-        .opacity(isShown ? 1 : 0)
-        .onAppear {
-            withAnimation(reducesMotion ? .linear(duration: 0.15) : .spring(duration: 0.5, bounce: 0.28)) {
-                isShown = true
-            } completion: {
-                arrivals += 1
-            }
-        }
-        .onChange(of: isReady) { _, isReady in
-            if isReady { arrivals += 1 }
-        }
+        .tint(accent)
         .help(spoken)
         .accessibilityLabel(spoken)
         .popover(isPresented: $model.isCardPresented, arrowEdge: .bottom) {
@@ -108,41 +77,19 @@ struct UpdateBadge: View {
         }
     }
 
-    /// A ring while there is something to wait for. It does not turn: the words say that it goes on.
-    @ViewBuilder
-    private var mark: some View {
-        switch model.state {
-        case .downloading(let progress, _, _):
-            ring(progress)
-        case .checking:
-            ring(0.25)
-        case .verifying:
-            ring(1)
-        case .upToDate:
-            Image(systemName: "checkmark")
-                .font(.system(size: 10, weight: .bold))
-        case .failed:
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 10.5, weight: .semibold))
-        case .readyToRestart:
-            Image(systemName: "arrow.clockwise")
-                .font(.system(size: 10.5, weight: .bold))
-        case .idle, .available:
-            Image(systemName: "arrow.down")
-                .font(.system(size: 10.5, weight: .bold))
-        }
-    }
-
-    private func ring(_ progress: Double) -> some View {
+    /// In the accent and around an arrow, unlike the one of the context, which is grey and empty.
+    private func ring(_ accent: Color) -> some View {
         ZStack {
             Circle()
-                .stroke(.foreground.opacity(0.28), lineWidth: 2)
+                .stroke(accent.opacity(0.28), lineWidth: 1.5)
             Circle()
-                .trim(from: 0, to: progress)
-                .stroke(.foreground, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                .trim(from: 0, to: progress ?? 1)
+                .stroke(accent, style: StrokeStyle(lineWidth: 2.75, lineCap: .round))
                 .rotationEffect(.degrees(-90))
         }
         .padding(1)
+        .opacity(progress == nil ? 0 : 1)
+        .scaleEffect(progress == nil && !reducesMotion ? 0.6 : 1)
     }
 }
 #endif

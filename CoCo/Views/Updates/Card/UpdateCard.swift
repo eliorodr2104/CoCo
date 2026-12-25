@@ -1,15 +1,12 @@
 #if os(macOS)
 import SwiftUI
 
-/// What the toolbar's badge opens: the new version and what it brings, its download, and the restart it ends in. It is as
-/// tall all the way, so the button a download turns into has its place from the start.
+/// What the toolbar's badge opens: the new version, its download, and the restart it ends in. From the download on the
+/// circle, the words and the buttons keep their places.
 struct UpdateCard: View {
 
-    static let width : CGFloat = 320
+    private static let width : CGFloat = 300
     private static let inset : CGFloat = 20
-    private static let height: CGFloat = 252
-    /// The rest is said once it is installed.
-    private static let shownNotes = 3
 
     let model: UpdateModel
 
@@ -40,12 +37,12 @@ struct UpdateCard: View {
             switch model.state {
             case .idle, .checking, .upToDate:
                 message(
-                    symbolName: "checkmark",
+                    symbolName: model.state == .checking ? "magnifyingglass" : "checkmark",
                     title     : model.state == .checking ? "Checking for updates…" : "You’re up to date",
                     detail    : "CoCo \(model.currentVersion) is what you have."
                 )
-            case .available(let version, let notes, let size):
-                offer(of: version, notes: notes, size: size)
+            case .available(let version, let size):
+                offer(of: version, size: size)
             case .downloading, .verifying, .readyToRestart:
                 if let phase = UpdateMontagePhase(model.state) {
                     montage(phase)
@@ -54,204 +51,161 @@ struct UpdateCard: View {
                 failure(text)
             }
         }
-        .frame(width: Self.width - 2 * Self.inset, height: Self.height)
+        .frame(width: Self.width - 2 * Self.inset)
         .padding(Self.inset)
-        .animation(.easeInOut(duration: reducesMotion ? 0.12 : 0.32), value: scene)
-    }
-
-    private var change: AnyTransition {
-        reducesMotion ? .opacity : AnyTransition(.blurReplace)
+        .animation(.easeInOut(duration: reducesMotion ? 0.12 : 0.28), value: scene)
     }
 
     // MARK: The new version
 
-    private func offer(
-        of version: String,
-        notes     : [String],
-        size      : Int64?
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Update available")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(SettingsInk.quiet)
-
-            HStack(spacing: 9) {
-                Text(model.currentVersion)
-                    .foregroundStyle(SettingsInk.quiet)
-                Image(systemName: "arrow.right")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Color(theme.accentColorName).legible(in: colorScheme, on: theme))
-                Text(version)
-            }
-            .font(.system(size: 26, weight: .bold, design: .rounded).monospacedDigit())
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
-            .padding(.top, 2)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("From version \(model.currentVersion) to \(version)")
-
-            VStack(alignment: .leading, spacing: 9) {
-                ForEach(notes.prefix(Self.shownNotes), id: \.self) { line in
-                    let parts = UpdateNotes.parts(of: line)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(parts.name)
-                            .font(.system(size: 12.5, weight: .semibold))
-                        if let detail = parts.detail {
-                            Text(detail)
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(SettingsInk.quiet)
-                        }
-                    }
-                    .lineLimit(1)
-                    .accessibilityElement(children: .combine)
-                }
-                if notes.count > Self.shownNotes {
-                    Text("and \(notes.count - Self.shownNotes) more")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(SettingsInk.quiet)
-                }
-            }
-            .padding(.top, 14)
-
-            Spacer(minLength: 8)
-
-            HStack(spacing: 8) {
-                if let size {
-                    Text(UpdateWording.size(size))
-                        .font(.system(size: 11.5).monospacedDigit())
-                        .foregroundStyle(SettingsInk.quiet)
-                }
-                Spacer(minLength: 8)
-                quiet("Later", action: model.later)
+    private func offer(of version: String, size: Int64?) -> some View {
+        VStack(spacing: 22) {
+            UpdateVersionChange(old: model.currentVersion, new: version, size: size)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 8)
+            footer {
+                Button("Later", action: model.later)
+                    .buttonStyle(UpdateButtonStyle(isQuiet: true, isWide: true))
                 Button("Update", action: model.update)
-                    .buttonStyle(UpdateProminentButtonStyle())
+                    .buttonStyle(UpdateButtonStyle(isWide: true))
             }
         }
-        .frame(maxHeight: .infinity, alignment: .top)
-        .transition(change)
+        .transition(.opacity)
+    }
+
+    private func footer(@ViewBuilder _ buttons: () -> some View) -> some View {
+        HStack(spacing: 10, content: buttons)
     }
 
     // MARK: The download
 
     private func montage(_ phase: UpdateMontagePhase) -> some View {
-        ZStack(alignment: .top) {
+        VStack(spacing: 0) {
             UpdateMontage(phase: phase)
+                .frame(width: UpdateMontageView.side, height: UpdateMontageView.side)
+                .overlay { emblem(phase) }
+                .padding(.top, 6)
 
-            VStack(spacing: 0) {
-                emblem(phase)
-                    .frame(height: 48)
-                MetalBlurText(
-                    phase.title,
-                    font    : .systemFont(ofSize: 14, weight: .semibold),
-                    duration: 0.5
-                )
-                .padding(.top, 8)
-                detail(phase)
-                    .font(.system(size: 11.5).monospacedDigit())
-                    .multilineTextAlignment(.center)
-                    .padding(.top, 4)
+            ZStack { words(phase) }
+                .frame(height: 38)
+                .padding(.top, 16)
+
+            footer {
+                switch phase {
+                case .downloading:
+                    Button("Cancel", action: model.cancel)
+                        .buttonStyle(UpdateButtonStyle(isQuiet: true, isWide: true))
+                case .verifying, .ready:
+                    Button("Later", action: model.later)
+                        .buttonStyle(UpdateButtonStyle(isQuiet: true, isWide: true))
+                        .help("It is installed when you quit CoCo")
+                    if case .ready = phase {
+                        Button("Restart") {
+                            Task { await model.restart() }
+                        }
+                        .buttonStyle(UpdateButtonStyle(isWide: true))
+                        .disabled(model.isRestarting)
+                        .transition(reducesMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.8, anchor: .trailing)))
+                    }
+                }
             }
-            .padding(.top, 58)
-            .frame(maxWidth: .infinity)
-
-            controls(phase)
+            .padding(.top, 18)
         }
-        .animation(.easeInOut(duration: reducesMotion ? 0.12 : 0.34), value: phase.title)
-        .transition(change)
+        .animation(reducesMotion ? .easeInOut(duration: 0.12) : .spring(duration: 0.45, bounce: 0.12), value: stage(phase))
+        .transition(.opacity)
     }
 
-    /// How much there is, then what happens to it.
+    /// Goes up as the download goes on, and not with each piece of it.
+    private func stage(_ phase: UpdateMontagePhase) -> Int {
+        switch phase {
+        case .downloading: 0
+        case .verifying:   1
+        case .ready:       2
+        }
+    }
+
+    /// How much there is, then what became of it.
     private func emblem(_ phase: UpdateMontagePhase) -> some View {
         ZStack {
-            switch phase {
-            case .downloading(let progress):
+            if let name = phase.symbolName {
+                UpdateSymbol(
+                    name : name,
+                    color: phase == .verifying ? UpdateInk.amber(in: colorScheme) : UpdateInk.accent(in: colorScheme, on: theme)
+                )
+                .font(.system(size: 44, weight: .semibold))
+                .transition(.opacity)
+                .accessibilityHidden(true)
+            } else if case .downloading(let progress?) = phase {
                 Text(UpdateWording.percent(progress))
-                    .font(.system(size: 38, weight: .bold, design: .rounded).monospacedDigit())
-                    .transition(change)
-            case .verifying:
-                Image(systemName: "checkmark.shield")
-                    .font(.system(size: 32, weight: .medium))
-                    .transition(change)
-            case .ready:
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 34, weight: .medium))
-                    .foregroundStyle(Color(theme.accentColorName).legible(in: colorScheme, on: theme))
-                    .transition(change)
-            }
-        }
-        .accessibilityHidden(phase == .verifying || phase == .ready)
-    }
-
-    @ViewBuilder
-    private func detail(_ phase: UpdateMontagePhase) -> some View {
-        switch phase {
-        case .downloading:
-            if case .downloading(_, let received, let total) = model.state {
-                Text(UpdateWording.received(received, of: total))
-                    .foregroundStyle(SettingsInk.quiet)
-            }
-        case .verifying:
-            Text("Making sure it comes from CoCo")
-                .foregroundStyle(SettingsInk.quiet)
-        case .ready:
-            if let warning = model.restartWarning {
-                Label(warning, systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(Color.orange.legible(in: colorScheme, on: theme))
+                    .font(.system(size: 34, weight: .bold, design: .rounded).monospacedDigit())
+                    .transition(.opacity)
             } else {
-                Text("Your chats are saved first.")
-                    .foregroundStyle(SettingsInk.quiet)
+                Image(systemName: "arrow.down")
+                    .font(.system(size: 36, weight: .semibold))
+                    .foregroundStyle(UpdateInk.accent(in: colorScheme, on: theme))
+                    .transition(.opacity)
+                    .accessibilityHidden(true)
             }
         }
     }
 
-    @ViewBuilder
-    private func controls(_ phase: UpdateMontagePhase) -> some View {
-        let button = UpdateMontageView.buttonHeight
+    private func words(_ phase: UpdateMontagePhase) -> some View {
+        VStack(spacing: 3) {
+            Group {
+                switch phase {
+                case .downloading:          Text(downloaded).monospacedDigit()
+                case .verifying:            Text("Verifying signature")
+                case .ready(let version):   Text(version.isEmpty ? "Ready" : "Ready · \(version)")
+                }
+            }
+            .font(.system(size: 14, weight: .semibold))
 
-        if phase == .ready {
-            // The montage has drawn its ground by the time the words are there.
-            Button {
-                Task { await model.restart() }
-            } label: {
-                Text("Restart to Update")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(theme.prominent(in: colorScheme).ink)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: button)
-                    .contentShape(Capsule())
+            Group {
+                switch phase {
+                case .downloading:
+                    // Its line stays, for nothing to jump when there is no speed to tell.
+                    Text(model.downloadSpeed.map(UpdateWording.speed) ?? " ").monospacedDigit()
+                case .verifying:
+                    Text("Making sure it comes from CoCo")
+                case .ready:
+                    if let warning = model.restartWarning {
+                        Label(warning, systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(UpdateInk.amberWords(in: colorScheme, on: theme))
+                    } else {
+                        Text("Chats are saved first")
+                    }
+                }
             }
-            .buttonStyle(.plain)
-            .disabled(model.isRestarting)
-            .offset(y: UpdateMontageView.buttonY - button / 2)
-            .transition(.asymmetric(
-                insertion: change.animation(.easeOut(duration: 0.24).delay(reducesMotion ? 0 : 0.4)),
-                removal  : .opacity
-            ))
+            .font(.system(size: 12))
+            .foregroundStyle(SettingsInk.quiet)
         }
-        Group {
-            switch phase {
-            case .downloading: quiet("Cancel", action: model.cancel)
-            case .verifying:   EmptyView()
-            case .ready:       quiet("Later", action: model.later).help("It is installed when you quit CoCo")
-            }
-        }
-        .frame(maxHeight: .infinity, alignment: .bottom)
+        .lineLimit(1)
+        .id(stage(phase))
+        .transition(.opacity)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var downloaded: String {
+        guard case .downloading(_, let received, let total) = model.state else { return "" }
+
+        return UpdateWording.received(received, of: total)
     }
 
     // MARK: The rest
 
     private func failure(_ text: String) -> some View {
         message(symbolName: "exclamationmark", title: "The update didn’t go through", detail: text) {
-            quiet("Later", action: model.later)
+            Button("Later", action: model.later)
+                .buttonStyle(UpdateButtonStyle(isQuiet: true, isWide: true))
             if model.problem == nil {
                 Button("Try Again") { model.check() }
-                    .buttonStyle(UpdateProminentButtonStyle())
+                    .buttonStyle(UpdateButtonStyle(isWide: true))
             } else if let releases = UpdateConfiguration.releases {
                 Button("Open Releases") {
                     model.later()
                     openURL(releases)
                 }
-                .buttonStyle(UpdateProminentButtonStyle())
+                .buttonStyle(UpdateButtonStyle(isWide: true))
             }
         }
     }
@@ -263,13 +217,12 @@ struct UpdateCard: View {
         @ViewBuilder buttons: () -> some View = { EmptyView() }
     ) -> some View {
         VStack(spacing: 8) {
-            Spacer(minLength: 0)
             Image(systemName: symbolName)
                 .font(.system(size: 20, weight: .bold))
-                .foregroundStyle(Color(theme.accentColorName).legible(in: colorScheme, on: theme))
+                .foregroundStyle(UpdateInk.accent(in: colorScheme, on: theme))
                 .frame(width: 48, height: 48)
                 .background(Color(theme.accentColorName).opacity(0.14), in: Circle())
-                .padding(.bottom, 4)
+                .padding(.vertical, 4)
                 .accessibilityHidden(true)
             Text(title)
                 .font(.system(size: 15, weight: .semibold))
@@ -278,20 +231,13 @@ struct UpdateCard: View {
                 .foregroundStyle(SettingsInk.quiet)
                 .multilineTextAlignment(.center)
                 .lineLimit(5)
+                .fixedSize(horizontal: false, vertical: true)
                 .help(detail)
-            Spacer(minLength: 0)
-            HStack(spacing: 8, content: buttons)
+            footer(buttons)
+                .padding(.top, 12)
         }
         .frame(maxWidth: .infinity)
-        .transition(change)
-    }
-
-    private func quiet(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(title, action: action)
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.capsule)
-            .controlSize(.large)
-            .tint(.primary)
+        .transition(.opacity)
     }
 }
 #endif
