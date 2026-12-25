@@ -73,7 +73,12 @@ final class GitChangesViewModel {
     private(set) var worktreeError: String?
     /// The branch others are compared with; nil offers no such comparison.
     private var mainBranch: String?
+    // Written only by `keep` and `forgetLoaded`, which bring the two counts along.
     private var loaded: [GitComparison: Loaded] = [:]
+    /// How many files each comparison has. Apart from the rest, so what shows a count is not drawn again for the lines.
+    private var counts: [GitComparison: Int] = [:]
+    /// How many of them are reviewed.
+    private var reviewedCounts: [GitComparison: Int] = [:]
 
     /// The file that is shown. It stays when another comparison has it too.
     private(set) var selectedPath: String?
@@ -108,7 +113,7 @@ final class GitChangesViewModel {
 
     /// How many files `comparison` has, once it is known.
     func count(of comparison: GitComparison) -> Int? {
-        loaded[comparison]?.set.changes.count
+        counts[comparison]
     }
 
     /// The folders with files in them, the repository's own first.
@@ -237,11 +242,17 @@ final class GitChangesViewModel {
 
     private var marks: Set<Review> {
         get { directoryURL.flatMap { reviews[$0] } ?? [] }
-        set { if let directoryURL { reviews[directoryURL] = newValue } }
+        set {
+            guard let directoryURL else { return }
+
+            reviews[directoryURL] = newValue
+            // A mark is of one comparison, and only the one that is shown is marked.
+            countReviewed(in: comparison)
+        }
     }
 
     /// One for each of the file's hunks; none for a file that cannot be reviewed.
-    private func reviews(of change: GitFileChange) -> [Review] {
+    private func reviews(of change: GitFileChange, in comparison: GitComparison) -> [Review] {
         (loaded[comparison]?.prints[change.path] ?? []).map { Review(comparison: comparison, change: change.id, hunk: $0) }
     }
 
@@ -252,20 +263,29 @@ final class GitChangesViewModel {
     }
 
     /// Once all of its hunks are.
-    func isReviewed(_ change: GitFileChange) -> Bool {
-        canReview(change) && marks.isSuperset(of: reviews(of: change))
+    func isReviewed(_ change: GitFileChange) -> Bool { isReviewed(change, in: comparison) }
+
+    private func isReviewed(_ change: GitFileChange, in comparison: GitComparison) -> Bool {
+        let all = reviews(of: change, in: comparison)
+        return !all.isEmpty && marks.isSuperset(of: all)
     }
 
-    var reviewedCount: Int { files.count(where: isReviewed) }
+    var reviewedCount: Int { reviewedCounts[comparison] ?? 0 }
+
+    private func countReviewed(in comparison: GitComparison) {
+        let count = loaded[comparison].map { $0.files.count { isReviewed($0, in: comparison) } }
+        // Written, even the same count draws again whatever shows it.
+        if reviewedCounts[comparison] != count { reviewedCounts[comparison] = count }
+    }
 
     /// How far a file with more than one hunk is; nil for any other.
     func progress(of change: GitFileChange) -> (reviewed: Int, of: Int)? {
-        let all = reviews(of: change)
+        let all = reviews(of: change, in: comparison)
         return all.count > 1 ? (all.count(where: marks.contains), all.count) : nil
     }
 
     func toggleReviewed(_ change: GitFileChange) {
-        let all = reviews(of: change)
+        let all = reviews(of: change, in: comparison)
         if marks.isSuperset(of: all) { marks.subtract(all) } else { marks.formUnion(all) }
     }
 
@@ -274,16 +294,16 @@ final class GitChangesViewModel {
         guard let selected else { return [] }
 
         let marks = marks
-        return Set(reviews(of: selected).enumerated().filter { marks.contains($0.element) }.map(\.offset))
+        return Set(reviews(of: selected, in: comparison).enumerated().filter { marks.contains($0.element) }.map(\.offset))
     }
 
     func toggleReviewed(hunk: Int) {
         guard let selected else { return }
 
-        let all = reviews(of: selected)
+        let all = reviews(of: selected, in: comparison)
         guard all.indices.contains(hunk) else { return }
 
-        if marks.remove(all[hunk]) == nil { marks.insert(all[hunk]) }
+        marks.formSymmetricDifference([all[hunk]])
     }
 
     // MARK: Notes
@@ -344,7 +364,7 @@ final class GitChangesViewModel {
             isNotRepository = false
             errorMessage    = nil
             comparison      = .uncommitted
-            loaded          = [:]
+            forgetLoaded()
             graph           = nil
             graphError      = nil
             worktreeStates  = [:]
@@ -421,13 +441,13 @@ final class GitChangesViewModel {
                         guard comparison != first, error != .cancelled else { throw error }
 
                         // It says so when it is asked for.
-                        current()?.loaded[comparison] = nil
+                        current()?.keep(nil, for: comparison)
                         continue
                     }
                     let read = await Self.read(changes, in: workspace.rootURL)
                     guard current() != nil else { return }
 
-                    model.loaded[comparison] = read
+                    model.keep(read, for: comparison)
                     if comparison == model.comparison {
                         model.errorMessage = nil
                         model.settleSelection()
@@ -441,7 +461,7 @@ final class GitChangesViewModel {
                 model.isLoading = false
                 guard error != .cancelled else { return }
 
-                model.loaded          = [:]
+                model.forgetLoaded()
                 model.isNotRepository = error == .notRepository
                 model.errorMessage    = error == .notRepository ? nil : error.errorDescription
                 if error == .notRepository {
@@ -451,6 +471,19 @@ final class GitChangesViewModel {
                 model.settleSelection()
             }
         }
+    }
+
+    private func keep(_ read: Loaded?, for comparison: GitComparison) {
+        loaded[comparison] = read
+        let count = read?.set.changes.count
+        if counts[comparison] != count { counts[comparison] = count }
+        countReviewed(in: comparison)
+    }
+
+    private func forgetLoaded() {
+        loaded         = [:]
+        counts         = [:]
+        reviewedCounts = [:]
     }
 
     /// The commits, or how each worktree is, only while they are looked at.

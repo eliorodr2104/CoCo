@@ -22,6 +22,7 @@ struct CommitRow: View {
 
         HStack(spacing: 0) {
             CommitLanes(graph: graph, index: index, lit: lit, isPointed: isPointed)
+                .equatable()
                 .frame(width: GitGraphMetrics.indent(graph))
 
             VStack(alignment: .leading, spacing: 4) {

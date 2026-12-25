@@ -75,6 +75,8 @@ final class PulsingIconView: NSImageView {
         pulse.autoreverses   = true
         pulse.repeatCount    = .infinity
         pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        // It goes on for as long as the agent works, and the whole window is put together again on each of its frames.
+        pulse.preferredFrameRateRange = CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
         layer.add(pulse, forKey: Self.pulseKey)
     }
 

@@ -1,5 +1,7 @@
 #if os(macOS)
 import Foundation
+import Observation
+import Synchronization
 import Testing
 @testable import CoCo
 
@@ -17,6 +19,10 @@ struct GitChangesViewModelTests {
 
         func change(_ path: String, to line: String) {
             sets[.uncommitted] = sets[.uncommitted]?.map { $0.path == path ? (path, line) : $0 }
+        }
+
+        func remove(_ path: String) {
+            sets[.uncommitted]?.removeAll { $0.path == path }
         }
 
         func inspect(at directoryURL: URL) async throws(GitError) -> GitWorkspace {
@@ -264,6 +270,61 @@ struct GitChangesViewModelTests {
         #expect(model.files.map(model.isReviewed) == [false, true, false])
         model.toggleReviewed(model.files[1])
         #expect(model.reviewedCount == 0)
+    }
+
+    @Test("The counts are each comparison's own, follow the marks and what is read again, and go with the project")
+    func keepsCounts() async throws {
+        let model = try await loaded()
+        model.toggleReviewed(try #require(model.files.last))
+        #expect(model.reviewedCount == 1)
+        model.selectComparison(.staged)
+        #expect(model.reviewedCount == 0)
+        model.toggleReviewed(hunk: 0)
+        #expect(model.reviewedCount == 1)
+        model.toggleReviewed(hunk: 0)
+        #expect(model.reviewedCount == 0)
+        model.selectComparison(.uncommitted)
+        #expect(model.reviewedCount == 1)
+
+        // Changed, it is not reviewed any more, and back as it was, it is.
+        for (line, count) in [("other", 0), ("a", 1)] {
+            await repository.change("Sources/A.swift", to: line)
+            model.refresh()
+            try await settle(model)
+            #expect(model.reviewedCount == count && model.count(of: .uncommitted) == 3)
+        }
+
+        await repository.remove("README.md")
+        model.refresh()
+        try await settle(model)
+        #expect(model.reviewedCount == 1 && model.count(of: .uncommitted) == 2)
+
+        model.load(directoryURL: URL(filePath: "/elsewhere"))
+        #expect(model.reviewedCount == 0 && model.count(of: .uncommitted) == nil)
+        try await settle(model)
+        #expect(model.reviewedCount == 0 && model.count(of: .uncommitted) == 2)
+        model.load(directoryURL: URL(filePath: "/nowhere"))
+        try await settle(model)
+        #expect(model.reviewedCount == 1)
+    }
+
+    @Test("What shows the counts is told only when one of them is another")
+    func tellsCounts() async throws {
+        let model = try await loaded()
+        let told  = Mutex(0)
+        withObservationTracking {
+            _ = model.reviewedCount
+            _ = model.comparisons.map(model.count)
+        } onChange: {
+            told.withLock { $0 += 1 }
+        }
+        await repository.change("README.md", to: "other")
+        model.refresh()
+        try await settle(model)
+        #expect(told.withLock { $0 } == 0)
+
+        model.toggleReviewed(model.files[0])
+        #expect(told.withLock { $0 } == 1)
     }
 
     @Test("Hunks are reviewed one by one, a file once they all are, and only one that changed is to be looked at again")

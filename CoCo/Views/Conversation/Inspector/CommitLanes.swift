@@ -3,7 +3,10 @@ import SwiftUI
 
 /// The lanes beside one commit: the lines that come down to it from the row above, those that leave for the one
 /// below, and its own mark. Each row draws its half of a line, and the halves meet where the rows do.
-struct CommitLanes: View {
+///
+/// Equal to another when both draw the same: the pointer going from branch to branch leaves alone the rows that
+/// neither runs past.
+struct CommitLanes: View, Equatable {
 
     let graph    : GitGraph
     let index    : Int
@@ -31,12 +34,30 @@ struct CommitLanes: View {
         .accessibilityHidden(true)
     }
 
+    nonisolated static func == (lhs: CommitLanes, rhs: CommitLanes) -> Bool {
+        lhs.index == rhs.index
+            && lhs.isPointed == rhs.isPointed
+            // Any lit branch dims the lines that are not on it.
+            && (lhs.lit == nil) == (rhs.lit == nil)
+            && lhs.litLane(at: lhs.index) == rhs.litLane(at: rhs.index)
+            && lhs.litLane(at: lhs.index - 1) == rhs.litLane(at: rhs.index - 1)
+            // The last row's lines end in dashes.
+            && lhs.graph.rows.count == rhs.graph.rows.count
+            && lhs.graph.rows[lhs.index] == rhs.graph.rows[rhs.index]
+            && (lhs.index == 0 || lhs.graph.rows[lhs.index - 1].edges == rhs.graph.rows[rhs.index - 1].edges)
+    }
+
+    /// The lane that is lit in the lines that leave `row`.
+    private nonisolated func litLane(at row: Int) -> Int? {
+        lit.flatMap { $0.rows.contains(row) ? $0.lane : nil }
+    }
+
     private func color(_ lane: Int) -> Color {
         Color(nsColor: TranscriptColors.lane(lane, theme: theme))
     }
 
     private func draw(_ edge: GitGraph.Edge, of row: Int, from top: CGFloat, to bottom: CGFloat, in context: GraphicsContext) {
-        let isLit  = lit.map { $0.lane == edge.lane && $0.rows.contains(row) } ?? false
+        let isLit  = litLane(at: row) == edge.lane
         let isLast = row == graph.rows.count - 1
         let start  = CGPoint(x: GitGraphMetrics.x(of: edge.from), y: top)
         // It goes on in commits that are not shown.

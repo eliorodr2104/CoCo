@@ -109,6 +109,8 @@ final class ShimmerTextView: NSView {
         sweep.duration       = 1.45
         sweep.repeatCount    = .infinity
         sweep.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        // It goes on for as long as the agent works, and the whole window is put together again on each of its frames.
+        sweep.preferredFrameRateRange = CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
         maskGradient.add(sweep, forKey: Self.sweepKey)
     }
 }
