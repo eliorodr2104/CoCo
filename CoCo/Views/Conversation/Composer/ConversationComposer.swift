@@ -103,6 +103,7 @@ struct ConversationComposer: View {
                 .sendsOnReturn(!sendsWithCommandReturn)
                 .queuesWhileAnswering(true)
                 .onEscape(escapeAction)
+                .popupKeys { viewModel.commandMenu.press($0, choose: write) }
                 .focusRequest(viewModel.focusRequest)
                 .onFocus { isFocused = $0 }
                 .strip {
@@ -381,7 +382,7 @@ struct ConversationComposer: View {
 
         return ComposerPanel(
             id         : id,
-            anchor     : id == .models ? viewModel.modelButtonFrame : viewModel.projectButtonFrame,
+            anchor     : anchor(of: id),
             isOnControl: { point in
                 viewModel.modelButtonFrame.contains(point) || viewModel.projectButtonFrame.contains(point)
             },
@@ -392,9 +393,37 @@ struct ConversationComposer: View {
                         AnyView(modelBrowser(in: available))
                     case .projects:
                         AnyView(projectBrowser(in: available))
+                    case .commands:
+                        AnyView(
+                            ComposerCommandPopover(
+                                menu     : viewModel.commandMenu,
+                                maxWidth : available.width,
+                                maxHeight: available.height,
+                                choose   : write
+                            )
+                        )
                 }
             }
         )
+    }
+
+    private func anchor(of panel: ComposerPanel.ID) -> CGRect {
+        switch panel {
+            case .models:   viewModel.modelButtonFrame
+            case .projects: viewModel.projectButtonFrame
+            // Over the slash, which begins the draft.
+            case .commands: CGRect(x: shelf.minX + 60, y: shelf.maxY, width: 0, height: 0)
+        }
+    }
+
+    /// Puts `command` where its name was begun, as one edit that can be undone. The person sends it.
+    private func write(_ command: AgentCommand) {
+        let text = "/\(command.name) "
+        guard let field = fieldLink.view?.textView, field.window != nil else {
+            viewModel.typedDraft = text
+            return
+        }
+        field.insertText(text, replacementRange: NSRange(location: 0, length: (field.string as NSString).length))
     }
 
     private func closePanel() {

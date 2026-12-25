@@ -14,9 +14,13 @@ nonisolated enum ACPError: Error, Sendable, Equatable, LocalizedError {
     case timeout(method: String)
     case encodingFailed(String)
     case unsupportedProvider(ModelProvider)
+    /// The agent works, and nobody is signed in to it.
+    case signInRequired(ModelProvider)
 
     /// The code of a failure a command line tool reported by itself.
     static let toolFailure = -1
+    /// The code an ACP agent refuses with until somebody signs in.
+    static let authRequired = -32000
 
     var errorDescription: String? {
         switch self {
@@ -43,6 +47,8 @@ nonisolated enum ACPError: Error, Sendable, Equatable, LocalizedError {
             "ACP encoding failed: \(detail)"
         case .unsupportedProvider(let provider):
             "No ACP agent configured for \(provider.title)."
+        case .signInRequired(let provider):
+            "You need to sign in to \(provider.title)."
         }
     }
 }

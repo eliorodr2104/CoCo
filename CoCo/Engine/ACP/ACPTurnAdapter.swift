@@ -169,7 +169,8 @@ final class ACPTurnAdapter {
             await writeNow()
             noticeEventIDs[notice.key] = await say(notice.text, as: .notice, over: noticeEventIDs[notice.key])
 
-        case .turnCompleted, .permissionRequested, .contextUpdated, .contextCompacted, .connectionStateChanged, .costUpdated, .limitsUpdated:
+        case .turnCompleted, .permissionRequested, .questionsSettled, .commandsOffered, .contextUpdated, .contextCompacted,
+             .connectionStateChanged, .costUpdated, .limitsUpdated:
             await writeNow()
         }
     }

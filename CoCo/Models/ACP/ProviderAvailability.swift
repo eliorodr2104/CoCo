@@ -25,6 +25,7 @@ nonisolated enum ProviderAvailability: Sendable, Hashable {
                     || reason.localizedCaseInsensitiveContains("auth")
                     || reason.localizedCaseInsensitiveContains("log in")
                     || reason.localizedCaseInsensitiveContains("login")
+                    || reason.localizedCaseInsensitiveContains("sign in")
             }
             self = needsLogin ? .needsLogin : .ready
         }

@@ -195,6 +195,22 @@ actor ACPProviderRegistry {
         await disconnect(provider: provider)
     }
 
+    /// The agent said nobody is signed in, and may only look again when it starts: the next turn starts another one.
+    func endSignedOutTurn(_ id: UUID) async {
+        guard let provider = turns.removeValue(forKey: id), !turns.values.contains(provider) else { return }
+
+        await disconnect(provider: provider)
+    }
+
+    /// Whether a session may be opened before there is anything to ask. With an API profile only when nothing is
+    /// left for the person to settle, as a key that was given for another server.
+    func canPreopen(_ provider: ModelProvider) -> Bool {
+        guard let kind = APIProfileKind(provider: provider) else { return profiles[provider] != nil }
+        guard let settings = apiProfiles[kind] else { return false }
+
+        return settings.isInUse && settings.strandedKeyOrigin == nil && (settings.hasUsableKey || !kind.needsKey)
+    }
+
     func resetProfile(for provider: ModelProvider) async {
         let isKept = keepForTurns(provider)
         if let preset = ACPAgentProfile.defaultProfiles[provider] {

@@ -8,6 +8,7 @@ struct ComposerPanel: Identifiable {
 
         case projects
         case models
+        case commands
     }
 
     let id: ID

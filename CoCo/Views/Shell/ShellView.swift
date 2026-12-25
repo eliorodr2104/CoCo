@@ -156,6 +156,9 @@ struct ShellView: View {
             services.knownProjects = sidebar.projects
             services.applyAppearance()
         }
+        .onDisappear {
+            conversation.stopPreopening()
+        }
         #else
         mainSplitView
         #endif

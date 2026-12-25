@@ -711,8 +711,10 @@ final class OnboardingViewModel {
             } catch let error as ACPError {
                 guard !Task.isCancelled else { return }
 
-                if case .rpcError(let code, let message) = error, code == -32000 {
+                if case .rpcError(let code, let message) = error, code == ACPError.authRequired {
                     self.handshakeByProvider[provider] = .needsLogin(message: message)
+                } else if case .signInRequired = error {
+                    self.handshakeByProvider[provider] = .needsLogin(message: error.localizedDescription)
                 } else {
                     self.handshakeByProvider[provider] = .failed(message: error.localizedDescription)
                 }

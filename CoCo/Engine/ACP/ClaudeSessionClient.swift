@@ -28,6 +28,8 @@ actor ClaudeSessionClient: ACPClientProtocol {
         var hasBegun   = false
         /// Words of the message under way came. What Claude did not get from a model, as `/cost`, only comes whole.
         var hasStreamed = false
+        /// The kind of error Claude named in the turn under way.
+        var failure    : String?
         var end        : Answer?
         var result     : JSONValue?
         var usage      : TurnUsage?
@@ -148,6 +150,8 @@ actor ClaudeSessionClient: ACPClientProtocol {
             return OpenedSession(id: id, remembers: origin != .new)
         } catch {
             await chats.removeValue(forKey: id)?.process?.stop()
+            // Signed out, it has not looked for the session at all.
+            if case .signInRequired = error { throw error }
             guard origin != .new else { throw error }
 
             return try await openSession(cwd: cwd, mcpServers: mcpServers, from: .new)
@@ -252,7 +256,13 @@ actor ClaudeSessionClient: ACPClientProtocol {
             await self?.processEnded(number, in: id, saying: await process.recentDiagnostics())
         }
         let greeting = try await ask(id, ["subtype": .string("initialize")])
+        // It starts all the same, and only fails the first message.
+        guard !Self.isSignedOut(greeting) else { throw .signInRequired(provider) }
+
         models = Self.models(in: greeting)
+        if let commands = greeting["commands"] {
+            updatesYield.yield(.commandsOffered(sessionID: id, commands: AgentCommand.list(in: commands)))
+        }
         if !chat.mcpServers.isEmpty {
             // Claude gives up on one that does not answer by itself, after 30 seconds or what `MCP_TIMEOUT` says.
             let answer = try await ask(
@@ -323,6 +333,7 @@ actor ClaudeSessionClient: ACPClientProtocol {
         chats[sessionID]?.result   = nil
         chats[sessionID]?.hasBegun = false
         chats[sessionID]?.usage    = nil
+        chats[sessionID]?.failure  = nil
         defer {
             chats[sessionID]?.end      = nil
             chats[sessionID]?.lastUsed = .now
@@ -339,6 +350,9 @@ actor ClaudeSessionClient: ACPClientProtocol {
         if result["terminal_reason"]?.stringValue?.hasPrefix("aborted") == true { return "cancelled" }
         if result["is_error"]?.boolValue == true {
             let reason = result["result"]?.stringValue ?? result["errors"]?.arrayValue?.first?.stringValue
+            if chats[sessionID]?.failure == "authentication_failed" || reason?.hasPrefix("Not logged in") == true {
+                throw .signInRequired(provider)
+            }
             throw .rpcError(code: ACPError.toolFailure, message: reason ?? "Claude returned an error.")
         }
         return result["stop_reason"]?.stringValue ?? "end_turn"
@@ -477,6 +491,7 @@ actor ClaudeSessionClient: ACPClientProtocol {
             if let text = delta?["thinking"]?.stringValue, !text.isEmpty { updatesYield.yield(.agentThoughtChunk(sessionID: id, text: text)) }
 
         case "assistant":
+            if json["parent_tool_use_id"]?.stringValue == nil { chats[id]?.failure = json["error"]?.stringValue }
             if let tokens = TurnUsage(claudeMessage: json)?.contextTokens {
                 updatesYield.yield(.contextUpdated(sessionID: id, tokens: tokens, window: nil))
             }
@@ -760,6 +775,12 @@ actor ClaudeSessionClient: ACPClientProtocol {
                 }
             }
         )
+    }
+
+    /// `tokenSource` is "none" for whoever pays with an API key too, whose source is then told beside it.
+    private static func isSignedOut(_ greeting: JSONValue) -> Bool {
+        let account = greeting["account"]
+        return account?["tokenSource"]?.stringValue == "none" && account?["apiKeySource"]?.stringValue ?? "none" == "none"
     }
 
     private static func models(in greeting: JSONValue) -> [ModelInfo] {

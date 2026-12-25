@@ -11,6 +11,7 @@ import SwiftUI
 
     init() {
         let shell = ShellModel(services: AppServices())
+        shell.conversation.preopenDelay = .milliseconds(300)
         _shell = State(initialValue: shell)
         delegate.beforeQuit = {
             await shell.prepareToQuit()

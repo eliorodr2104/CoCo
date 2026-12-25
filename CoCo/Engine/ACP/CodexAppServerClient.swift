@@ -78,6 +78,11 @@ actor CodexAppServerClient: ACPClientProtocol {
                 "capabilities": .object(["experimentalApi": .bool(true)]),
             ])
             try await peer.tell("initialized")
+            // Signed out, a turn would try five times before it says so. Another server has a key of its own.
+            if modelProvider == nil, let answer = try? await peer.ask("account/read"),
+               answer["requiresOpenaiAuth"]?.boolValue == true, answer["account"]?.objectValue == nil {
+                throw .signInRequired(provider)
+            }
             models = Self.models(in: try await peer.ask("model/list"))
         } catch {
             // Told first, as stopping ends the updates.
@@ -347,6 +352,8 @@ actor CodexAppServerClient: ACPClientProtocol {
             let turn = params["turn"]
             let result: Result<String, ACPError> = switch turn?["status"]?.stringValue {
             case "interrupted": .success("cancelled")
+            case "failed" where turn?["error"]?["codexErrorInfo"]?.stringValue == "unauthorized":
+                .failure(.signInRequired(provider))
             case "failed":      .failure(.rpcError(code: ACPError.toolFailure, message: turn?["error"]?["message"]?.stringValue ?? "Codex turn failed."))
             default:            .success("end_turn")
             }

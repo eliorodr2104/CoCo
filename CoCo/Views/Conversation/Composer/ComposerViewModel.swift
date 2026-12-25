@@ -14,8 +14,13 @@ final class ComposerViewModel {
     let defaultModelSelection: ModelSelection
 
     var draft                : String = "" {
-        didSet { settleOffer() }
+        didSet {
+            settleOffer()
+            commandMenu.follow(draft)
+        }
     }
+    /// The commands of the agent, while the draft looks for one.
+    let commandMenu          = ComposerCommandMenu()
     /// The draft as the person writes it in the field: a change made here is told, and so saved.
     var typedDraft           : String {
         get { draft }
@@ -74,7 +79,11 @@ final class ComposerViewModel {
     var focusRequest         : Int = 0
     var height               : CGFloat = 104
     var isFileImporterVisible: Bool = false
-    var modelSelection       : ModelSelection
+    var modelSelection       : ModelSelection {
+        didSet { showCommands() }
+    }
+    /// What the agent of the chat's session offers, which another one would not know.
+    private var agentCommands: (provider: ModelProvider, commands: [AgentCommand])?
     var offeredProviders     : [ModelProvider]
     var catalogues           : [ModelProvider: [ModelInfo]]
     var liveOptionsByProvider: [ModelProvider: ACPSessionOptions] = [:]
@@ -104,11 +113,13 @@ final class ComposerViewModel {
     var openPanel: ComposerPanel.ID? {
         get {
             if isBrowsingModels { return .models }
-            return isBrowsingProjects ? .projects : nil
+            if isBrowsingProjects { return .projects }
+            return commandMenu.isOpen ? .commands : nil
         }
         set {
             isBrowsingModels   = newValue == .models
             isBrowsingProjects = newValue == .projects
+            if newValue != .commands { commandMenu.close() }
         }
     }
 
@@ -200,6 +211,19 @@ final class ComposerViewModel {
         }
     }
 
+    /// Lets the person find `commands` after a slash, for as long as `provider` is the one that is asked.
+    func offerCommands(
+        _ commands : [AgentCommand],
+        of provider: ModelProvider
+    ) {
+        agentCommands = (provider, commands)
+        showCommands()
+    }
+
+    private func showCommands() {
+        commandMenu.offer(agentCommands?.provider == modelSelection.provider ? agentCommands?.commands ?? [] : [])
+    }
+
     /// Updates the selected provider, model, and effort and closes the model popover.
     func selectModel(_ next: ModelSelection) {
         modelSelection      = next
@@ -248,6 +272,10 @@ final class ComposerViewModel {
         waitingProviders.removeAll()
         catalogueErrorByProvider.removeAll()
         activeSessionSelection = nil
+        agentCommands      = nil
+        showCommands()
+        // Nobody is typing it now.
+        commandMenu.close()
         attachmentNotice   = nil
         isBrowsingModels   = false
         isBrowsingProjects = false

@@ -12,6 +12,10 @@ nonisolated enum ACPSessionUpdate: Sendable, Hashable {
     case plan(sessionID: String, entries: [PlanStep])
     case notice(sessionID: String, AgentNotice)
     case permissionRequested(ACPPermissionRequest)
+    /// The agent has all the answers it waited for, and takes again what it may have refused meanwhile.
+    case questionsSettled(sessionID: String)
+    /// All the commands the session offers from now on.
+    case commandsOffered(sessionID: String, commands: [AgentCommand])
     /// How full the session's context is, and its size when the agent says that too.
     case contextUpdated(sessionID: String, tokens: Int, window: Int?)
     case contextCompacted(sessionID: String)

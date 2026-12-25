@@ -47,6 +47,8 @@ actor ACPClient: ACPClientProtocol {
     private var lastMessageIDs            : [String: String] = [:]
     private var knownRemoteSessionIDs     : Set<String> = []
     private var usageBySession            : [String: TurnUsage] = [:]
+    /// The agent named ways to sign in, so what it refuses with `authRequired` is for want of that.
+    private var offersSignIn              = false
     /// The tool calls under way, by session and ID: a permission request may name one and say nothing else.
     private var callsBySession            : [String: [String: ACPToolCallUpdate]] = [:]
     /// What the agent asked the person and still waits for.
@@ -136,6 +138,7 @@ actor ACPClient: ACPClientProtocol {
             }
             var capabilities = ACPAgentCapabilities(json: result["agentCapabilities"])
             capabilities.steering = steersByPrompting || result["_meta"]?["steering"]?["supported"]?.boolValue == true
+            offersSignIn = result["authMethods"]?.arrayValue?.isEmpty == false
             let agentName    = result["agentInfo"]?["name"]?.stringValue
             await recordDiagnostic(
                 phase   : .initialize,
@@ -657,7 +660,9 @@ actor ACPClient: ACPClientProtocol {
             if let error = message["error"] {
                 let code    = error["code"]?.intValue ?? -1
                 let detail  = error["message"]?.stringValue ?? "Unknown RPC error"
-                answer.yield(.failure(.rpcError(code: code, message: detail)))
+                let canSignIn = offersSignIn || error["data"]?["authMethods"]?.arrayValue?.isEmpty == false
+                let isSignedOut = code == ACPError.authRequired && canSignIn
+                answer.yield(.failure(isSignedOut ? .signInRequired(provider) : .rpcError(code: code, message: detail)))
             } else {
                 answer.yield(.success(message["result"] ?? .null))
             }
@@ -687,12 +692,18 @@ actor ACPClient: ACPClientProtocol {
 
     private func handleSessionUpdate(_ params: JSONValue) {
         guard let sessionID = params["sessionId"]?.stringValue,
-              let update = params["update"],
-              !loadingSessions.contains(sessionID) else { return }
+              let update = params["update"] else { return }
 
         let kind = update["sessionUpdate"]?.stringValue
             ?? update["type"]?.stringValue
             ?? ""
+        if kind == "available_commands_update" {
+            // Of the session as it is now, also while it is loaded.
+            let commands = AgentCommand.list(in: update["availableCommands"])
+            updatesYield.yield(.commandsOffered(sessionID: sessionID, commands: commands))
+            return
+        }
+        guard !loadingSessions.contains(sessionID) else { return }
 
         switch kind {
         case "agent_message_chunk", "agent_message":
@@ -857,8 +868,12 @@ actor ACPClient: ACPClientProtocol {
         }
     }
 
+    /// Called once the answer is on its way, so what is said from then on comes after it.
     private func forgetQuestion(_ id: ACPRequestID) {
-        asking[id] = nil
+        guard let sessionID = asking.removeValue(forKey: id)?.sessionID, turns[sessionID] != nil,
+              !asking.values.contains(where: { $0.sessionID == sessionID }) else { return }
+
+        updatesYield.yield(.questionsSettled(sessionID: sessionID))
     }
 
     private func handleTransportClosed(generation: Int) {

@@ -139,6 +139,20 @@ final class ConversationViewModel {
     @ObservationIgnored
     var turnEndLimit: Duration = .seconds(10)
 
+    /// How long nothing is typed before the session of a new chat is opened, ahead of its first message. Nil, as in tests
+    /// and previews, waits for the message: opening it starts the agent.
+    @ObservationIgnored
+    var preopenDelay: Duration?
+
+    /// A session being opened ahead of the first message of its chat.
+    private struct Preopening {
+        let id        = UUID()
+        let provider  : ModelProvider
+        let task      : Task<Void, Never>
+        /// The folder it is opened in, once it is: from then on the message waits for it, and does not open another.
+        var cwd       : String?
+    }
+
     private typealias Cancellation = (client: any ACPClientProtocol, sessionID: String)
 
     private var hasSeededSample          = false
@@ -163,6 +177,12 @@ final class ConversationViewModel {
     private var importsByID              : [UUID: (conversationID: UUID, count: Int)] = [:]
     /// The chat of each question an agent waits for.
     private var openQuestions            : [UUID: UUID] = [:]
+    /// Steered messages an agent is being asked to take, and whether to ask once more should it refuse.
+    private var offers                   : [UUID: Bool] = [:]
+    private var commandsBySession        : [SessionAdapterKey: [AgentCommand]] = [:]
+    private var preopenings              : [UUID: Preopening] = [:]
+    /// Agents that could not be opened ahead. The next message tells why, and until one gets through they are left alone.
+    private var unopenedProviders        : Set<ModelProvider> = []
 
     init(
         conversationID  : UUID,
@@ -196,6 +216,7 @@ final class ConversationViewModel {
         )
 
         composer.onDraftChanged = { [weak self] in
+            self?.preopenSoon()
             self?.onDraftsChanged?()
         }
         composer.onAttachmentsChanged = { [weak self] in
@@ -278,6 +299,7 @@ final class ConversationViewModel {
 
     isolated deinit {
         loadTask?.cancel()
+        stopPreopening()
         for run in runs.values {
             run.replyTask?.cancel()
             run.stopTask?.cancel()
@@ -583,6 +605,7 @@ final class ConversationViewModel {
         composer.isAnswering          = isAnswering(in: nextID)
         composer.isAwaitingPermission = isAwaitingPerson(in: nextID)
         showImports()
+        showCommands()
         transcript.open(
             nextID,
             assistantName: assistantName
@@ -706,13 +729,25 @@ final class ConversationViewModel {
     /// Hands a steered message to the turn under way in `id`. That turn does not end before it answered what it
     /// took, so nobody sends the message a second time meanwhile.
     private func offer(_ message: QueuedDraft, in id: UUID) {
+        guard offers[message.id] == nil else {
+            offers[message.id] = true
+            return
+        }
         guard let run = runs[id], let client = run.client, let turn = run.turn, let sessionID = turn.sessionID,
               message.modelSelection.map({ $0.provider == turn.provider && $0.model == turn.model }) ?? true else { return }
 
         let text = QuoteDelivery.text(of: message.text, quoting: message.quotes)
+        offers[message.id] = false
         Task { [weak self] in
-            guard await client.steer(sessionID: sessionID, blocks: [.text(text)]),
-                  let self, takePendingItem(message.id, isSteered: true, in: id) != nil else { return }
+            let isTaken = await client.steer(sessionID: sessionID, blocks: [.text(text)])
+            guard let self else { return }
+
+            let isAskedAgain = offers.removeValue(forKey: message.id) == true
+            guard isTaken else {
+                if isAskedAgain, waitingSteers(in: id).contains(where: { $0.id == message.id }) { offer(message, in: id) }
+                return
+            }
+            guard takePendingItem(message.id, isSteered: true, in: id) != nil else { return }
 
             await source.appendMessage(
                 in       : id,
@@ -726,6 +761,15 @@ final class ConversationViewModel {
                 transcript.refresh()
             }
         }
+    }
+
+    /// Offers again what still waits to be steered in `id`, as an agent refuses it while one of its questions is open.
+    private func offerWaiting(in id: UUID) {
+        for message in waitingSteers(in: id) where message.attachments.isEmpty { offer(message, in: id) }
+    }
+
+    private func waitingSteers(in id: UUID) -> [QueuedDraft] {
+        id == conversationID ? composer.waitingSteered : draftsByConversation[id]?.waitingSteered ?? []
     }
 
     /// Interrupts the current response and immediately dispatches a waiting message, steered or queued.
@@ -791,6 +835,7 @@ final class ConversationViewModel {
     /// Stops what `id` is doing and drops everything held for it; for a thread that is being deleted.
     func discardConversation(_ id: UUID) {
         runs[id]?.stopTask?.cancel()
+        preopenings.removeValue(forKey: id)?.task.cancel()
         let cancellation = detachTurn(in: id)
         runs[id] = nil
         cancelPendingInteractions(in: id)
@@ -1254,6 +1299,17 @@ final class ConversationViewModel {
                 }
                 let resolvedCWD = workspaceURL.standardizedFileURL.path
 
+                if let early = self.preopenings[activeConversationID] {
+                    if early.provider == provider, early.cwd == resolvedCWD {
+                        await early.task.value
+                    } else {
+                        // For another agent or folder than the message goes to.
+                        early.task.cancel()
+                        self.preopenings[activeConversationID] = nil
+                    }
+                    guard self.owns(turn) else { return }
+                }
+
                 let client = try await self.acpRegistry.connect(provider: provider, for: turnID)
                 guard self.owns(turn) else { return }
 
@@ -1317,35 +1373,31 @@ final class ConversationViewModel {
                     )
                     guard self.owns(turn) else { return }
                     sessionID = opened.id
-                    // One that knows nothing is told, whoever answered in this chat before it.
-                    if opened.remembers {
-                        self.awaitingHistory.remove(activeConversationID)
-                    } else {
-                        self.awaitingHistory.insert(activeConversationID)
-                    }
-
-                    self.sessionsByConversation[activeConversationID] = LiveSessionRecord(
+                    self.keep(opened, in: activeConversationID, as: LiveSessionRecord(
                         provider            : provider,
                         sessionID           : sessionID,
                         connectionGeneration: generation,
                         cwd                 : resolvedCWD,
                         profilePath         : resolvedProfilePath,
                         profileID           : nil
-                    )
+                    ))
+                }
+                self.unopenedProviders.remove(provider)
+                // Also of a session opened ahead, which is the chat's only now.
+                if self.sessionUsage[activeConversationID] == nil {
                     self.sessionUsage[activeConversationID] = SessionUsage(provider: provider)
-
-                    if let remoteID = await client.remoteSessionID(for: sessionID),
-                       !remoteID.isEmpty {
-                        guard self.owns(turn) else { return }
-                        self.recordSessionBinding(
-                            conversationID: activeConversationID,
-                            provider      : provider,
-                            remoteID      : remoteID,
-                            profilePath   : resolvedProfilePath,
-                            cwd           : resolvedCWD,
-                            selection     : requestedSelection
-                        )
-                    }
+                }
+                if let remoteID = await client.remoteSessionID(for: sessionID),
+                   !remoteID.isEmpty {
+                    guard self.owns(turn) else { return }
+                    self.recordSessionBinding(
+                        conversationID: activeConversationID,
+                        provider      : provider,
+                        remoteID      : remoteID,
+                        profilePath   : resolvedProfilePath,
+                        cwd           : resolvedCWD,
+                        selection     : requestedSelection
+                    )
                 }
                 guard self.owns(turn) else { return }
 
@@ -1488,6 +1540,10 @@ final class ConversationViewModel {
                    let sessionID = turn.sessionID {
                     usage = await client.lastTurnUsage(for: sessionID)
                 }
+                if case ACPError.signInRequired = error {
+                    self.unopenedProviders.insert(provider)
+                    await self.acpRegistry.endSignedOutTurn(turnID)
+                }
                 guard self.owns(turn) else { return }
 
                 let (detail, suggestions) = Self.formatError(error, profile: profile)
@@ -1519,6 +1575,114 @@ final class ConversationViewModel {
         cancelPendingInteractions(in: id)
         if conversationID == id {
             composer.isAnswering = false
+        }
+    }
+
+    /// From now on `id` goes on in `session`.
+    private func keep(
+        _ opened  : OpenedSession,
+        in id     : UUID,
+        as session: LiveSessionRecord
+    ) {
+        // One that knows nothing is told, whoever answered in this chat before it.
+        if opened.remembers {
+            awaitingHistory.remove(id)
+        } else {
+            awaitingHistory.insert(id)
+        }
+        sessionsByConversation[id] = session
+        // It counts from its first message.
+        sessionUsage[id] = nil
+        if conversationID == id { showCommands() }
+    }
+
+    /// Offers in the composer what the agent of the chat on screen offers, when that has a session.
+    private func showCommands() {
+        guard let session = sessionsByConversation[conversationID] else { return }
+
+        composer.offerCommands(commandsBySession[session.adapterKey] ?? [], of: session.provider)
+    }
+
+    // MARK: - Opening ahead
+
+    /// Opens the session of a new chat once the person pauses in writing its first message.
+    private func preopenSoon() {
+        let id = conversationID
+        guard let preopenDelay, preopenings[id]?.cwd == nil else { return }
+
+        preopenings.removeValue(forKey: id)?.task.cancel()
+        guard composer.hasText, transcript.isEmpty, runs[id] == nil else { return }
+
+        let provider = composer.modelSelection.provider
+        let task     = Task { [weak self] in
+            try? await Task.sleep(for: preopenDelay)
+            guard !Task.isCancelled else { return }
+
+            await self?.preopen(id, with: provider)
+        }
+        preopenings[id] = Preopening(provider: provider, task: task)
+    }
+
+    /// Lets go of what is not a session yet: nobody is writing any more, as when the window closes.
+    func stopPreopening() {
+        for preopening in preopenings.values { preopening.task.cancel() }
+        preopenings.removeAll()
+    }
+
+    /// Fails without a word: the message that needs the session tries again, and tells.
+    private func preopen(_ id: UUID, with provider: ModelProvider) async {
+        guard let own = preopenings[id]?.id else { return }
+        defer { if preopenings[id]?.id == own { preopenings[id] = nil } }
+
+        // Written still, or sent by now and waiting for this.
+        func isWanted() -> Bool {
+            guard !Task.isCancelled else { return false }
+            if let turn = runs[id]?.turn { return turn.provider == provider }
+
+            return conversationID == id && composer.hasText && composer.modelSelection.provider == provider
+        }
+        let folder = workingDirectoryProvider?(id)
+        let status = await Task.detached { WorkspaceStatus.evaluate(folder) }.value
+        guard isWanted(), runs[id] == nil, case .available(let url) = status,
+              composer.offeredProviders.contains(provider), !unopenedProviders.contains(provider),
+              await acpRegistry.canPreopen(provider),
+              // What was said before has a session to go on in, or has to be told to a new one.
+              let past = try? await source.messages(in: id, around: .max, before: 1, after: 0), past.isEmpty,
+              isWanted(), runs[id] == nil else { return }
+
+        let cwd = url.standardizedFileURL.path
+        if let known = sessionsByConversation[id], known.provider == provider, known.cwd == cwd { return }
+
+        preopenings[id]?.cwd = cwd
+        do {
+            let client = try await acpRegistry.connect(provider: provider)
+            guard isWanted() else { return }
+
+            let generation = connectionGeneration(for: provider, client: client)
+            ensureListener(for: provider, client: client, generation: generation)
+            let profile = await acpRegistry.connectedProfile(for: provider)
+            let servers = try await acpRegistry.effectiveMCPServers(
+                for         : provider,
+                projectID   : projectIDProvider?(id),
+                capabilities: await Self.capabilities(of: client)
+            )
+            guard isWanted() else { return }
+
+            let opened = try await client.openSession(cwd: cwd, mcpServers: servers, from: .new)
+            // ponytail: one nobody wants by now stays with its agent, which has no call to close it. Claude ends the
+            // processes of all but two idle ones; close it here when agents get such a call.
+            guard !Task.isCancelled else { return }
+
+            keep(opened, in: id, as: LiveSessionRecord(
+                provider            : provider,
+                sessionID           : opened.id,
+                connectionGeneration: generation,
+                cwd                 : cwd,
+                profilePath         : profile?.executable,
+                profileID           : nil
+            ))
+        } catch {
+            if !Task.isCancelled { unopenedProviders.insert(provider) }
         }
     }
 
@@ -1966,8 +2130,13 @@ final class ConversationViewModel {
                         sessionID           : sessionID,
                         connectionGeneration: generation
                     )
+                    if case .commandsOffered(_, let commands) = update {
+                        self.commandsBySession[key] = commands
+                        if self.sessionsByConversation[self.conversationID]?.adapterKey == key { self.showCommands() }
+                    }
                     if let adapter = self.adaptersByKey[key] {
                         if !adapter.isDetached {
+                            if case .questionsSettled = update { self.offerWaiting(in: adapter.conversationID) }
                             // It answers, so it has what it was told.
                             if self.runs[adapter.conversationID]?.turn?.promptedAt != nil {
                                 self.awaitingHistory.remove(adapter.conversationID)
@@ -1979,6 +2148,7 @@ final class ConversationViewModel {
                 }
             }
             guard let self else { return }
+            self.commandsBySession = self.commandsBySession.filter { $0.key.connectionGeneration != generation }
             // Nobody hands them anything more.
             for (key, adapter) in self.adaptersByKey where key.connectionGeneration == generation {
                 adapter.markDrained()
@@ -1997,6 +2167,8 @@ final class ConversationViewModel {
              .toolCall(let id, _),
              .toolCallUpdate(let id, _),
              .plan(let id, _),
+             .questionsSettled(let id),
+             .commandsOffered(let id, _),
              .contextUpdated(let id, _, _),
              .contextCompacted(let id),
              .notice(let id, _),
@@ -2015,7 +2187,18 @@ final class ConversationViewModel {
         profile: ACPAgentProfile?
     ) -> (detail: String, suggestions: [TerminalCommandSuggestion]) {
         switch error {
-        case ACPError.rpcError(let code, let message) where code == -32000:
+        case ACPError.signInRequired(let provider):
+            guard APIProfileKind(provider: provider) == nil else {
+                return ("\(provider.title) did not accept the API key. Check it in Settings → Providers.", [])
+            }
+            guard let loginHint = profile?.loginHint else {
+                return ("Sign in to \(provider.title) with its own app, then send your message again.", [])
+            }
+            return (
+                "Sign in to \(provider.title) in Terminal, then send your message again.",
+                [TerminalCommandSuggestion(label: "Sign in", command: loginHint)]
+            )
+        case ACPError.rpcError(let code, let message) where code == ACPError.authRequired:
             if let loginHint = profile?.loginHint {
                 return (
                     "\(message). Authenticate in Terminal, then send your message again.",
