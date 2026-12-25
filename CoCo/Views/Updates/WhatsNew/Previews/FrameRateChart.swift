@@ -86,13 +86,13 @@ struct FrameRateChart: View {
         .accessibilityValue(
             Self.rates.map { "\($0.title): \($0.before) to \($0.now)" }.joined(separator: ", ")
                 + ". 110 to 119 when nothing records the screen. "
-                + (display.map { "Your display: \($0.title). " } ?? "")
+                + (display.map { "Your display: \($0.rate) hertz. " } ?? "")
                 + Self.pauses.map { "\($0.title): \($0.before) to \($0.now) milliseconds" }.joined(separator: ", ")
         )
     }
 
     private func findDisplay() {
-        display = DisplayRate(anchor.window?.screen)
+        display = (anchor.window?.screen).map { DisplayRate(rate: $0.maximumFramesPerSecond) }
     }
 
     private func x(_ rate: Int) -> CGFloat {
@@ -169,11 +169,11 @@ struct FrameRateChart: View {
     private var axis: some View {
         ZStack(alignment: .topLeading) {
             ForEach(DisplayRate.Tier.allCases, id: \.self) { tier in
-                let yours  = display?.tier == tier ? display : nil
-                let isLast = tier.rawValue == Self.limit
-                Text(yours?.title ?? tier.title)
-                    .font(.system(size: 11, weight: yours == nil ? .regular : .semibold))
-                    .foregroundStyle(yours == nil ? SettingsInk.quiet : accent)
+                let isYours = display?.tier == tier
+                let isLast  = tier.rawValue == Self.limit
+                Text(tier.title)
+                    .font(.system(size: 11, weight: isYours ? .semibold : .regular))
+                    .foregroundStyle(isYours ? accent : SettingsInk.quiet)
                     .fixedSize()
                     .frame(width: 0, alignment: isLast ? .trailing : .center)
                     .offset(x: x(tier.rawValue) + (isLast ? 12 : 0))
