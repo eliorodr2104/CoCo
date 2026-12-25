@@ -13,6 +13,8 @@ nonisolated final class OnboardingDepartureRenderer: NSObject, CAMetalDisplayLin
         var departure : OnboardingDeparture
         var after     : OnboardingDeparturePicture?
         var start     : CFTimeInterval?
+        /// When the first frame was shown. `start` moves on with every wait, this does not.
+        var origin    : CFTimeInterval?
         /// Whether `departure` knows where the composer is.
         var isAimed   = false
         var isStopped = false
@@ -121,20 +123,23 @@ nonisolated final class OnboardingDepartureRenderer: NSObject, CAMetalDisplayLin
         needsUpdate update: CAMetalDisplayLink.Update
     ) {
         let shown = update.targetPresentationTimestamp
-        let next: (OnboardingDeparture, OnboardingDeparturePicture?, TimeInterval, (@Sendable () -> Void)?)? = state.withLock { state in
+        let next: (OnboardingDepartureFrame, OnboardingDeparturePicture?, (@Sendable () -> Void)?)? = state.withLock { state in
             guard !state.isStopped else { return nil }
             let start   = state.start ?? shown
-            state.start = start
+            let origin  = state.origin ?? shown
+            state.start  = start
+            state.origin = origin
             let time    = min(shown - start, state.limit)
+            let frame   = state.departure.frame(at: time, waited: shown - origin - time)
             defer { state.onFirstFrame = nil }
-            return (state.departure, state.after, time, state.onFirstFrame)
+            return (frame, state.after, state.onFirstFrame)
         }
-        guard let (departure, after, time, onFirstFrame) = next else {
+        guard let (frame, after, onFirstFrame) = next else {
             link.invalidate()
             return
         }
         guard let commands = Self.queue?.makeCommandBuffer() else { return }
-        draw(departure.frame(at: time), after: after, into: update.drawable.texture, with: commands)
+        draw(frame, after: after, into: update.drawable.texture, with: commands)
         if let onFirstFrame {
             commands.addCompletedHandler { _ in onFirstFrame() }
         }

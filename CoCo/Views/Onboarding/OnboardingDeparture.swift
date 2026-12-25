@@ -30,6 +30,8 @@ nonisolated struct OnboardingDeparture: Equatable, Sendable {
     static let wave = 1.36...1.94
     static let welcoming = 1.48...2.12
     static let duration = 2.14
+    /// One swell of the line's light while time stands still, for as long as the workspace takes.
+    static let pulse = 0.8
 
     /// The onboarding screen turns into the workspace while neither can be told from the other. Until the
     /// workspace's picture is there, time stops where this starts.
@@ -53,7 +55,8 @@ nonisolated struct OnboardingDeparture: Equatable, Sendable {
 
     // MARK: Frame
 
-    func frame(at time: TimeInterval) -> OnboardingDepartureFrame {
+    /// `waited` is how long time has stood still so far.
+    func frame(at time: TimeInterval, waited: TimeInterval = 0) -> OnboardingDepartureFrame {
         var frame = OnboardingDepartureFrame()
         frame.view = SIMD4(Float(size.width), Float(size.height), Float(scale), isDark ? 1 : 0)
 
@@ -67,7 +70,7 @@ nonisolated struct OnboardingDeparture: Equatable, Sendable {
         )
         frame.composer = Self.packed(composer)
 
-        addDrop(to: &frame, at: time)
+        addDrop(to: &frame, at: time, waited: waited)
         addBox(to: &frame, at: time)
 
         let run = Self.ease(time, Self.rim)
@@ -94,7 +97,7 @@ nonisolated struct OnboardingDeparture: Equatable, Sendable {
 
     // MARK: Line, neck and drop
 
-    private func addDrop(to frame: inout OnboardingDepartureFrame, at time: TimeInterval) {
+    private func addDrop(to frame: inout OnboardingDepartureFrame, at time: TimeInterval, waited: TimeInterval) {
         let radius  = dropRadius
         let drawn   = 1 - pow(1 - Self.progress(time, Self.ignition), 3)
         let gather  = Self.ease(time, Self.gathering)
@@ -115,7 +118,10 @@ nonisolated struct OnboardingDeparture: Equatable, Sendable {
         let y      = lineY + recoil
         frame.line = SIMD4(Float(x), Float(y), Float(length), Float(height))
 
-        let glow = Self.ease(time, 0.02...0.2) * (1 - 0.55 * gather)
+        // Whatever the swell has come to when time goes on is gone once the line has gathered. Any more of
+        // it and the light around the line would outshine the line.
+        let swell = 0.15 * (1 - cos(2 * .pi * waited / Self.pulse)) * (1 - gather)
+        let glow  = Self.ease(time, 0.02...0.2) * (1 - 0.55 * gather) * (1 + swell)
         frame.lineLight = SIMD4(
             Float(size.width * 0.04 * pow(length / full, 2)),
             Float(glow),

@@ -9,6 +9,8 @@ nonisolated struct OnboardingDeparturePicture: @unchecked Sendable {
     // Written once, before anyone else has them, and only read from then on.
     let sharp  : any MTLTexture
     let blurred: any MTLTexture
+    /// Corner radius of the pictured window, in points.
+    let corner : CGFloat
 
     /// In points, from hardly out of focus to nothing but colours.
     private static let blurs: [CGFloat] = [3, 9, 24]
@@ -44,6 +46,7 @@ nonisolated struct OnboardingDeparturePicture: @unchecked Sendable {
               let copy = commands.makeBlitCommandEncoder()
         else { return nil }
 
+        let corner = corner(of: sharp, scale: scale)
         copy.generateMipmaps(for: sharp)
         copy.endEncoding()
         for (index, radius) in blurs.enumerated() {
@@ -60,7 +63,27 @@ nonisolated struct OnboardingDeparturePicture: @unchecked Sendable {
         }
         commands.commit()
         await commands.completed()
-        return commands.status == .completed ? OnboardingDeparturePicture(sharp: sharp, blurred: blurred) : nil
+        return commands.status == .completed
+            ? OnboardingDeparturePicture(sharp: sharp, blurred: blurred, corner: corner)
+            : nil
+    }
+
+    /// Read off the picture, because no two windows agree on it: it changes with the system, with a
+    /// toolbar, and is nothing in full screen.
+    private static func corner(
+        of picture: any MTLTexture,
+        scale     : CGFloat
+    ) -> CGFloat {
+        var edge = [UInt32](repeating: 0, count: picture.width / 2)
+        picture.getBytes(
+            &edge,
+            bytesPerRow: edge.count * MemoryLayout<UInt32>.stride,
+            from       : MTLRegionMake2D(0, 0, edge.count, 1),
+            mipmapLevel: 0
+        )
+        guard let start = edge.firstIndex(where: { $0 >> 24 == 255 }) else { return CoCoRadii.window }
+        // A continuous corner takes this many radii of the edge it ends on, somewhere in the last pixel.
+        return ((CGFloat(start) + 0.5) / scale / 1.528665).rounded()
     }
 
     /// Byte for byte in the picture's own colour space, which the layer it is shown in shares: the last

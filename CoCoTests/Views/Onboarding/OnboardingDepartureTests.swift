@@ -1,5 +1,6 @@
 #if os(macOS)
 import CoreGraphics
+import Metal
 import simd
 import Testing
 @testable import CoCo
@@ -119,6 +120,56 @@ struct OnboardingDepartureTests {
         // The two lights are about to meet when the wave leaves.
         #expect(OnboardingDeparture.rim.contains(OnboardingDeparture.wave.lowerBound))
         #expect(OnboardingDeparture.welcoming.upperBound <= OnboardingDeparture.duration)
+    }
+
+    @Test("While the workspace is waited for the line's light swells, and nothing else moves", arguments: departures)
+    func waiting(departure: OnboardingDeparture) {
+        let time  = OnboardingDeparture.gathering.lowerBound
+        let still = departure.frame(at: time)
+        let waits = stride(from: 0.0, through: 2 * OnboardingDeparture.pulse, by: 1.0 / 120)
+        let glows = waits.map { waited in
+            var frame = departure.frame(at: time, waited: waited)
+            let glow  = frame.lineLight.y
+            frame.lineLight.y = still.lineLight.y
+            #expect(frame == still)
+            return glow
+        }
+        #expect(glows.allSatisfy { $0 >= still.lineLight.y && $0 <= still.lineLight.y * 1.31 })
+        // Up to the top within half a swell, and never by a visible step.
+        #expect((glows.prefix(60).max() ?? 0) > still.lineLight.y * 1.29)
+        #expect(zip(glows, glows.dropFirst()).allSatisfy { abs($0 - $1) < 0.02 })
+    }
+
+    @Test("However long the wait was, nothing of it is left once the line has gathered", arguments: departures)
+    func afterWaiting(departure: OnboardingDeparture) {
+        for waited in [0.13, 0.4, 1.0] {
+            for time in Self.moments where time >= OnboardingDeparture.gathering.upperBound {
+                #expect(departure.frame(at: time, waited: waited) == departure.frame(at: time))
+            }
+        }
+    }
+
+    /// Where the top edge of a window stops being see-through, in pixels, as macOS 27.3 draws it at two
+    /// pixels per point. At one it is where the curve ends.
+    @Test("The light is as round as the pictured window", arguments: [
+        (0, 2.0, 0.0), (48, 2, 16), (54, 2, 18), (60, 2, 20), (67, 2, 22), (73, 2, 24), (79, 2, 26),
+        (0, 1, 0), (24, 1, 16), (30, 1, 20), (39, 1, 26),
+    ])
+    func corner(edge: Int, scale: CGFloat, radius: CGFloat) async throws {
+        let queue   = try #require(OnboardingDepartureRenderer.queue)
+        let context = try #require(CGContext(
+            data            : nil,
+            width           : 400,
+            height          : 200,
+            bitsPerComponent: 8,
+            bytesPerRow     : 0,
+            space           : CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo      : CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.fill(CGRect(x: edge, y: 0, width: 400 - 2 * edge, height: 200))
+        let image   = try #require(context.makeImage())
+        let picture = try #require(await OnboardingDeparturePicture.make(of: image, scale: scale, on: queue))
+        #expect(picture.corner == radius)
     }
 
     @Test("The frame is laid out as the shader reads it")

@@ -54,6 +54,7 @@ final class OnboardingDepartureTransition {
         let isDark = window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         guard let queue = OnboardingDepartureRenderer.queue,
               let before = await OnboardingDeparturePicture.make(of: picture, scale: scale, on: queue) else { return false }
+        cover.round(to: before.corner)
 
         // Nobody knows where the composer is before the workspace is laid out: until then, a guess that only
         // the line is drawn by.
@@ -95,6 +96,8 @@ final class OnboardingDepartureTransition {
         renderer.aim(at: departure())
         guard !cover.isCutShort, let after = await Self.workspace(of: window, scale: scale, on: queue),
               !cover.isCutShort, window.frame.size == cover.frame.size else { return false }
+        // The workspace has a toolbar, which can make its window rounder.
+        cover.round(to: after.corner)
         cover.play()
         var end = renderer.show(after, for: departure())
 

@@ -28,7 +28,10 @@ final class OnboardingDepartureWindow: AppearanceTransitionWindow {
         light.pixelFormat     = .bgra8Unorm
         light.colorspace      = OnboardingDeparturePicture.colorSpace(of: image)
         light.framebufferOnly = true
-        light.isOpaque        = false
+        // Or the system would compose the whole workspace under it again with every frame.
+        light.isOpaque        = true
+        light.cornerCurve     = .continuous
+        light.masksToBounds   = true
         light.contentsScale   = scale
         light.frame           = CGRect(origin: .zero, size: window.frame.size)
         light.drawableSize    = CGSize(width: image.width, height: image.height)
@@ -51,6 +54,14 @@ final class OnboardingDepartureWindow: AppearanceTransitionWindow {
             name    : NSWindow.didResizeNotification,
             object  : window
         )
+    }
+
+    /// Rounds the light like the window under it.
+    func round(to corner: CGFloat) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        light.cornerRadius = corner
+        CATransaction.commit()
     }
 
     /// From here on a click or a key ends it at once. Before, the workspace is not there yet.

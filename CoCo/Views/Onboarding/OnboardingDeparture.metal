@@ -278,7 +278,6 @@ fragment float4 onboardingDepartureFragment(
     float noise = fract(52.9829189 * fract(dot(in.position.xy, float2(0.06711056, 0.00583715)))) - 0.5;
     color += noise / 255.0 * saturate(unfocused * 4.0);
 
-    // Where the window's round corners let something through, its own edge is right as it is.
-    float outline = step(0.999, after.sample(departureSampler, p / f.view.xy, level(0)).a);
-    return float4(saturate(color) * outline, outline);
+    // The layer is opaque and rounds its own corners.
+    return float4(saturate(color), 1.0);
 }
