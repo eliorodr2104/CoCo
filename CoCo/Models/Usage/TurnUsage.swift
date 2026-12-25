@@ -79,6 +79,13 @@ nonisolated struct TurnUsage: Sendable, Hashable {
         )
     }
 
+    /// Takes the tokens of a whole turn from the answer to ACP's `session/prompt`.
+    mutating func takeTokens(acpUsage json: JSONValue) {
+        inputTokens  = Self.count(json["inputTokens"]).map { $0 + (Self.count(json["cachedWriteTokens"]) ?? 0) }
+        cachedTokens = Self.count(json["cachedReadTokens"])
+        outputTokens = Self.count(json["outputTokens"])
+    }
+
     /// Reads how full Claude's context is from one message of `claude --output-format=stream-json`: all that was
     /// read to write it. The `result` adds up every message of the turn, which says nothing about the context.
     ///

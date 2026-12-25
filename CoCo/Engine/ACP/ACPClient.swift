@@ -4,6 +4,15 @@ import Foundation
 /// and agent-initiated permission requests over an `ACPTransport`.
 actor ACPClient: ACPClientProtocol {
 
+    /// More words for the turn under way, sent as a prompt of their own.
+    private struct FollowUp {
+
+        let id     : UUID
+        let answer : Task<JSONValue, any Error>
+        /// Told once: the agent took it when it answers the prompt before it.
+        let isTaken: AsyncStream<Bool>.Continuation
+    }
+
     let provider: ModelProvider
     let updates : AsyncStream<ACPSessionUpdate>
 
@@ -13,6 +22,8 @@ actor ACPClient: ACPClientProtocol {
     private let clientName       : String
     private let clientVersion    : String
     private let requestTimeout   : Duration
+    /// The agent takes a second prompt as more words for the first, which it then answers at once.
+    private let steersByPrompting: Bool
     /// The mode a session begins in where the agent has it, as some begin in one that asks for no approval.
     private let startingMode     : String?
     private let updatesYield     : AsyncStream<ACPSessionUpdate>.Continuation
@@ -27,6 +38,12 @@ actor ACPClient: ACPClientProtocol {
     private var advertisedOptionsBySession: [String: ACPSessionOptions] = [:]
     /// What each agent calls the two options CoCo sets.
     private var optionIDsBySession        : [String: (model: String?, effort: String?)] = [:]
+    /// The turn under way in each session.
+    private var turns                     : [String: UUID] = [:]
+    private var followUps                 : [String: [FollowUp]] = [:]
+    /// Sessions that tell their past while they are loaded, which the chat already shows.
+    private var loadingSessions           : Set<String> = []
+    private var lastMessageIDs            : [String: String] = [:]
     private var knownRemoteSessionIDs     : Set<String> = []
     private var usageBySession            : [String: TurnUsage] = [:]
     /// The tool calls under way, by session and ID: a permission request may name one and say nothing else.
@@ -40,6 +57,7 @@ actor ACPClient: ACPClientProtocol {
         clientName       : String = "CoCo",
         clientVersion    : String = "0.1.0",
         requestTimeout   : Duration = .seconds(20),
+        steersByPrompting: Bool = false,
         startingMode     : String? = nil
     ) {
         self.provider          = provider
@@ -49,6 +67,7 @@ actor ACPClient: ACPClientProtocol {
         self.clientName        = clientName
         self.clientVersion     = clientVersion
         self.requestTimeout    = requestTimeout
+        self.steersByPrompting = steersByPrompting
         self.startingMode      = startingMode
 
         var capturedContinuation: AsyncStream<ACPSessionUpdate>.Continuation?
@@ -110,7 +129,8 @@ actor ACPClient: ACPClientProtocol {
                     "Unsupported ACP protocol version \(serverVersion) (client supports \(ACPProtocolVersion.current))."
                 )
             }
-            let capabilities = ACPAgentCapabilities(json: result["agentCapabilities"])
+            var capabilities = ACPAgentCapabilities(json: result["agentCapabilities"])
+            capabilities.steering = steersByPrompting || result["_meta"]?["steering"]?["supported"]?.boolValue == true
             let agentName    = result["agentInfo"]?["name"]?.stringValue
             await recordDiagnostic(
                 phase   : .initialize,
@@ -164,6 +184,7 @@ actor ACPClient: ACPClientProtocol {
         readerTask = nil
         failAllPending(with: .cancelled)
         optionIDsBySession.removeAll()
+        lastMessageIDs.removeAll()
         advertisedOptionsBySession.removeAll()
         knownRemoteSessionIDs.removeAll()
         usageBySession.removeAll()
@@ -224,6 +245,35 @@ actor ACPClient: ACPClientProtocol {
         usageBySession[sessionID]
     }
 
+    func openSession(
+        cwd        : String,
+        mcpServers : [MCPServerConfig],
+        from origin: SessionOrigin
+    ) async throws(ACPError) -> OpenedSession {
+        if let (method, id) = reopening(origin) {
+            // Only the one picked up: a turn may be under way in the one a fork leaves behind.
+            if case .resume = origin { loadingSessions.insert(id) }
+            defer { loadingSessions.remove(id) }
+            let result = try? await sendRequest(
+                method : method,
+                params : .object([
+                    "sessionId" : .string(id),
+                    "cwd"       : .string(cwd),
+                    "mcpServers": .array(mcpServers.filter(\.isEnabled).map { $0.acpJSONValue() }),
+                ]),
+                timeout: requestTimeout
+            )
+            if let result {
+                let sessionID = result["sessionId"]?.stringValue ?? id
+                noteOptions(in: result, of: sessionID)
+                try await begin(in: result["modes"], of: sessionID)
+                knownRemoteSessionIDs.insert(sessionID)
+                return OpenedSession(id: sessionID, remembers: true)
+            }
+        }
+        return OpenedSession(id: try await newSession(cwd: cwd, mcpServers: mcpServers), remembers: false)
+    }
+
     private func begin(in modes: JSONValue?, of sessionID: String) async throws(ACPError) {
         guard let startingMode, modes?["currentModeId"]?.stringValue != startingMode,
               modes?["availableModes"]?.arrayValue?.contains(where: { $0["id"]?.stringValue == startingMode }) == true else {
@@ -234,6 +284,18 @@ actor ACPClient: ACPClientProtocol {
             params : .object(["sessionId": .string(sessionID), "modeId": .string(startingMode)]),
             timeout: requestTimeout
         )
+    }
+
+    /// How this agent goes on from `origin`, or nil when it can only begin anew.
+    private func reopening(_ origin: SessionOrigin) -> (method: String, sessionID: String)? {
+        guard case .ready(_, let can) = state else { return nil }
+
+        return switch origin {
+        case .resume(let id) where can.resumeSession: ("session/resume", id)
+        case .resume(let id) where can.loadSession:   ("session/load", id)
+        case .fork(let id) where can.forkSession:     ("session/fork", id)
+        default:                                      nil
+        }
     }
 
     func sessionOptions(sessionID: String) async -> ACPSessionOptions {
@@ -315,6 +377,46 @@ actor ACPClient: ACPClientProtocol {
         }
     }
 
+    func steer(
+        sessionID: String,
+        blocks   : [ACPContentBlock]
+    ) async -> Bool {
+        guard case .ready(_, let can) = state, can.steering, turns[sessionID] != nil else { return false }
+
+        let prompt: JSONValue = .array(blocks.map { $0.jsonValue() })
+        if steersByPrompting {
+            let (verdicts, verdict) = AsyncStream<Bool>.makeStream()
+            let id = UUID()
+            // At once, so that a cancel that comes next does not overtake it.
+            let answer = Task.immediate {
+                do {
+                    return try await sendRequest(
+                        method: "session/prompt",
+                        params: .object(["sessionId": .string(sessionID), "prompt": prompt])
+                    )
+                } catch {
+                    // Refused, as it is while the agent waits for an approval.
+                    followUps[sessionID]?.removeAll { $0.id == id }
+                    verdict.yield(false)
+                    throw error
+                }
+            }
+            followUps[sessionID, default: []].append(FollowUp(id: id, answer: answer, isTaken: verdict))
+            // In a task of its own, as the one that asks may be cancelled while the agent still takes it.
+            return await Task { await verdicts.first { _ in true } }.value ?? false
+        }
+        let result = try? await sendRequest(
+            method : "_session/steering",
+            params : .object([
+                "sessionId": .string(sessionID),
+                "prompt"   : prompt,
+                "_meta"    : .object(["steering": .object(["idleBehavior": .string("promptRequired")])]),
+            ]),
+            timeout: requestTimeout
+        )
+        return result?["outcome"]?.stringValue == "injected"
+    }
+
     @discardableResult
     func prompt(
         sessionID: String,
@@ -344,10 +446,27 @@ actor ACPClient: ACPClientProtocol {
         // What the agent said in an earlier turn is not this turn's.
         usageBySession[sessionID] = nil
         callsBySession[sessionID] = nil
-        let result = try await sendRequest(
+        turns[sessionID] = UUID()
+        defer {
+            turns[sessionID] = nil
+            for left in followUps.removeValue(forKey: sessionID) ?? [] { left.isTaken.yield(false) }
+        }
+        var result = try await sendRequest(
             method: "session/prompt",
             params: params
         )
+        // The turn is over once the last thing said in it was answered.
+        while followUps[sessionID]?.isEmpty == false, let next = followUps[sessionID]?.removeFirst() {
+            next.isTaken.yield(true)
+            do {
+                result = try await next.answer.value
+            } catch {
+                throw error as? ACPError ?? .cancelled
+            }
+        }
+        if let spent = result["usage"] {
+            usageBySession[sessionID, default: TurnUsage()].takeTokens(acpUsage: spent)
+        }
         return result["stopReason"]?.stringValue ?? "end_turn"
     }
 
@@ -359,6 +478,13 @@ actor ACPClient: ACPClientProtocol {
             method: "session/cancel",
             params: params
         )
+        // An agent that is only beginning the turn may miss it, and would work on unseen.
+        guard let turn = turns[sessionID] else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            guard turns[sessionID] == turn else { return }
+            try? await sendNotification(method: "session/cancel", params: params)
+        }
     }
 
     func respondToPermission(
@@ -536,7 +662,8 @@ actor ACPClient: ACPClientProtocol {
 
     private func handleSessionUpdate(_ params: JSONValue) {
         guard let sessionID = params["sessionId"]?.stringValue,
-              let update = params["update"] else { return }
+              let update = params["update"],
+              !loadingSessions.contains(sessionID) else { return }
 
         let kind = update["sessionUpdate"]?.stringValue
             ?? update["type"]?.stringValue
@@ -545,6 +672,11 @@ actor ACPClient: ACPClientProtocol {
         switch kind {
         case "agent_message_chunk", "agent_message":
             if let text = Self.extractText(from: update) {
+                let messageID = update["messageId"]?.stringValue
+                if let last = lastMessageIDs[sessionID], last != messageID {
+                    updatesYield.yield(.agentMessageEnded(sessionID: sessionID))
+                }
+                lastMessageIDs[sessionID] = messageID
                 updatesYield.yield(
                     .agentMessageChunk(
                         sessionID: sessionID,
@@ -671,6 +803,7 @@ actor ACPClient: ACPClientProtocol {
         guard generation == transportGeneration else { return }
         failAllPending(with: .processNotRunning)
         optionIDsBySession.removeAll()
+        lastMessageIDs.removeAll()
         advertisedOptionsBySession.removeAll()
         knownRemoteSessionIDs.removeAll()
         usageBySession.removeAll()
@@ -731,277 +864,5 @@ actor ACPClient: ACPClientProtocol {
             return text
         }
         return nil
-    }
-
-    // MARK: - Session Options Parsing
-
-    private static func parseSessionOptions(
-        from json               : JSONValue,
-        advertisesDynamicOptions: Bool,
-        fallback                : ACPSessionOptions? = nil
-    ) -> ACPSessionOptions? {
-        var modelID         : String?
-        var reasoningEffort : ReasoningEffort?
-        var models          : [ModelInfo] = []
-        var sawModelsField  = false
-        var sessionEfforts  : [ReasoningEffort] = []
-        var sawAnyOptionData = false
-
-        // Top-level model / effort fields
-        if let rawModel = trimmedNonEmpty(json["currentModelId"]?.stringValue)
-            ?? trimmedNonEmpty(json["modelId"]?.stringValue)
-            ?? trimmedNonEmpty(json["model"]?.stringValue) {
-            modelID = rawModel
-            sawAnyOptionData = true
-        }
-        if let effort = parseEffort(json["reasoningEffort"]?.stringValue ?? json["effort"]?.stringValue) {
-            reasoningEffort = effort
-            sawAnyOptionData = true
-        }
-
-        // `models` field (object or array)
-        if let modelsNode = json["models"] {
-            sawAnyOptionData = true
-            switch modelsNode {
-            case .object:
-                if modelID == nil,
-                   let rawModel = trimmedNonEmpty(modelsNode["currentModelId"]?.stringValue)
-                    ?? trimmedNonEmpty(modelsNode["modelId"]?.stringValue) {
-                    modelID = rawModel
-                }
-                if let array = modelsNode["availableModels"]?.arrayValue ?? modelsNode["models"]?.arrayValue {
-                    models = parseModelList(array)
-                    sawModelsField = true
-                }
-            case .array(let array):
-                models = parseModelList(array)
-                sawModelsField = true
-            default:
-                break
-            }
-        }
-
-        // `options` field (object or ACP config option array)
-        if let optionsNode = json["options"] {
-            sawAnyOptionData = true
-            switch optionsNode {
-            case .object:
-                if modelID == nil,
-                   let rawModel = trimmedNonEmpty(optionsNode["currentModelId"]?.stringValue)
-                    ?? trimmedNonEmpty(optionsNode["modelId"]?.stringValue)
-                    ?? trimmedNonEmpty(optionsNode["model"]?.stringValue) {
-                    modelID = rawModel
-                }
-                if reasoningEffort == nil,
-                   let effort = parseEffort(optionsNode["reasoningEffort"]?.stringValue ?? optionsNode["effort"]?.stringValue) {
-                    reasoningEffort = effort
-                }
-                if let array = optionsNode["availableModels"]?.arrayValue ?? optionsNode["models"]?.arrayValue {
-                    models = parseModelList(array)
-                    sawModelsField = true
-                }
-                if let effortArray = optionsNode["efforts"]?.arrayValue ?? optionsNode["reasoningEfforts"]?.arrayValue {
-                    sessionEfforts = parseEffortList(effortArray)
-                }
-            case .array(let descriptors):
-                let parsed = parseConfigOptionDescriptors(descriptors)
-                if modelID == nil { modelID = parsed.modelID }
-                if reasoningEffort == nil { reasoningEffort = parsed.reasoningEffort }
-                if parsed.sawModels {
-                    models = parsed.models
-                    sawModelsField = true
-                }
-                if !parsed.efforts.isEmpty {
-                    sessionEfforts = parsed.efforts
-                }
-            default:
-                break
-            }
-        }
-
-        // `configOptions` field (ACP config option array)
-        if let descriptors = json["configOptions"]?.arrayValue {
-            sawAnyOptionData = true
-            let parsed = parseConfigOptionDescriptors(descriptors)
-            if modelID == nil { modelID = parsed.modelID }
-            if reasoningEffort == nil { reasoningEffort = parsed.reasoningEffort }
-            if parsed.sawModels {
-                models = parsed.models
-                sawModelsField = true
-            }
-            if !parsed.efforts.isEmpty {
-                sessionEfforts = parsed.efforts
-            }
-        }
-
-        guard sawAnyOptionData else { return nil }
-
-        var resolvedModels = sawModelsField ? models : (fallback?.availableModels ?? [])
-        if !sessionEfforts.isEmpty, !resolvedModels.isEmpty {
-            resolvedModels = resolvedModels.map { model in
-                guard model.efforts.isEmpty else { return model }
-                return ModelInfo(
-                    id           : model.id,
-                    title        : model.title,
-                    efforts      : sessionEfforts,
-                    defaultEffort: model.defaultEffort,
-                    contextWindow: model.contextWindow,
-                    isDeprecated : model.isDeprecated
-                )
-            }
-        }
-
-        return ACPSessionOptions(
-            modelID                 : modelID ?? fallback?.modelID,
-            reasoningEffort         : reasoningEffort ?? fallback?.reasoningEffort,
-            availableModels         : resolvedModels,
-            advertisesDynamicOptions: advertisesDynamicOptions
-        )
-    }
-
-    private static func parseModelList(_ array: [JSONValue]) -> [ModelInfo] {
-        var result: [ModelInfo] = []
-        var seenIDs: Set<String> = []
-        for entry in array {
-            guard let id = trimmedNonEmpty(entry["modelId"]?.stringValue ?? entry["id"]?.stringValue),
-                  seenIDs.insert(id).inserted else {
-                continue
-            }
-            let title = trimmedNonEmpty(
-                entry["name"]?.stringValue
-                    ?? entry["title"]?.stringValue
-                    ?? entry["label"]?.stringValue
-            ) ?? id
-            let efforts = parseEffortList(
-                entry["efforts"]?.arrayValue
-                    ?? entry["reasoningEfforts"]?.arrayValue
-                    ?? entry["supportedEfforts"]?.arrayValue
-                    ?? []
-            )
-            let defaultEffort = parseEffort(
-                entry["defaultEffort"]?.stringValue
-                    ?? entry["default_effort"]?.stringValue
-            )
-            let rawContext = entry["contextWindow"]?.intValue
-                ?? entry["context_window"]?.intValue
-                ?? entry["maxContextTokens"]?.intValue
-            let contextWindow = rawContext.flatMap { $0 > 0 ? $0 : nil }
-            let isDeprecated = entry["isDeprecated"]?.boolValue
-                ?? entry["deprecated"]?.boolValue
-                ?? false
-
-            result.append(
-                ModelInfo(
-                    id           : id,
-                    title        : title,
-                    efforts      : efforts,
-                    defaultEffort: defaultEffort,
-                    contextWindow: contextWindow,
-                    isDeprecated : isDeprecated
-                )
-            )
-        }
-        return result
-    }
-
-    private static func parseConfigOptionDescriptors(
-        _ descriptors: [JSONValue]
-    ) -> (modelID: String?, reasoningEffort: ReasoningEffort?, models: [ModelInfo], sawModels: Bool, efforts: [ReasoningEffort]) {
-        var modelID        : String?
-        var reasoningEffort: ReasoningEffort?
-        var models         : [ModelInfo] = []
-        var sawModels      = false
-        var efforts        : [ReasoningEffort] = []
-
-        for descriptor in descriptors {
-            let category = (descriptor["category"]?.stringValue ?? "").lowercased()
-            let id       = (descriptor["id"]?.stringValue ?? "").lowercased()
-            let current  = trimmedNonEmpty(descriptor["currentValue"]?.stringValue)
-
-            if category == "model" || id == "model" {
-                if let current { modelID = current }
-                if let rawOptions = descriptor["options"]?.arrayValue {
-                    models = parseOptionModels(flattenConfigOptions(rawOptions))
-                    sawModels = true
-                }
-            } else if category == "thought_level"
-                || id == "thought_level"
-                || id == "reasoning_effort"
-                || id == "effort" {
-                if let effort = parseEffort(current) {
-                    reasoningEffort = effort
-                }
-                if let rawOptions = descriptor["options"]?.arrayValue {
-                    let values = flattenConfigOptions(rawOptions).compactMap { entry -> ReasoningEffort? in
-                        parseEffort(entry["value"]?.stringValue ?? entry["id"]?.stringValue)
-                    }
-                    efforts = deduplicateEfforts(values)
-                }
-            }
-        }
-        return (modelID, reasoningEffort, models, sawModels, efforts)
-    }
-
-    private static func flattenConfigOptions(_ array: [JSONValue]) -> [JSONValue] {
-        var flattened: [JSONValue] = []
-        for entry in array {
-            if let nested = entry["options"]?.arrayValue {
-                flattened.append(contentsOf: nested)
-            } else {
-                flattened.append(entry)
-            }
-        }
-        return flattened
-    }
-
-    private static func parseOptionModels(_ array: [JSONValue]) -> [ModelInfo] {
-        var result: [ModelInfo] = []
-        var seenIDs: Set<String> = []
-        for entry in array {
-            guard let id = trimmedNonEmpty(
-                entry["value"]?.stringValue
-                    ?? entry["modelId"]?.stringValue
-                    ?? entry["id"]?.stringValue
-            ),
-                  seenIDs.insert(id).inserted else {
-                continue
-            }
-            let title = trimmedNonEmpty(
-                entry["name"]?.stringValue
-                    ?? entry["label"]?.stringValue
-                    ?? entry["title"]?.stringValue
-            ) ?? id
-            result.append(ModelInfo(id: id, title: title, efforts: []))
-        }
-        return result
-    }
-
-    private static func parseEffortList(_ array: [JSONValue]) -> [ReasoningEffort] {
-        let parsed = array.compactMap { entry -> ReasoningEffort? in
-            parseEffort(entry.stringValue ?? entry["value"]?.stringValue ?? entry["id"]?.stringValue)
-        }
-        return deduplicateEfforts(parsed)
-    }
-
-    private static func deduplicateEfforts(_ values: [ReasoningEffort]) -> [ReasoningEffort] {
-        var result: [ReasoningEffort] = []
-        var seen: Set<ReasoningEffort> = []
-        for value in values where seen.insert(value).inserted {
-            result.append(value)
-        }
-        return result
-    }
-
-    private static func parseEffort(_ raw: String?) -> ReasoningEffort? {
-        guard let trimmed = trimmedNonEmpty(raw) else { return nil }
-        return ReasoningEffort(rawValue: trimmed.lowercased())
-    }
-
-    private static func trimmedNonEmpty(_ raw: String?) -> String? {
-        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !trimmed.isEmpty else {
-            return nil
-        }
-        return trimmed
     }
 }

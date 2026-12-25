@@ -50,6 +50,7 @@ actor ACPProviderRegistry {
                     transport        : StdioACPTransport(profile: profile),
                     permissionHandler: handler,
                     diagnostics      : diagnostics,
+                    steersByPrompting: profile.provider == .antigravity,
                     startingMode     : profile.provider == .claudeCode ? "default" : nil
                 )
             case .claudeCLI:
