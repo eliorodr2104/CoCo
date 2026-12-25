@@ -345,15 +345,30 @@ actor ClaudeSessionClient: ACPClientProtocol {
     }
 
     private func tellMissingServers(in id: String) {
+        let secrets = chats[id]?.mcpServers.flatMap(\.secretValues) ?? []
         for (name, reason) in chats[id]?.missing ?? [:] where chats[id]?.toldMissing.insert(name).inserted == true {
-            let notice = ACPToolCallUpdate(
-                toolCallID: "mcp-server-\(name)",
-                title     : "MCP server “\(name)” is not available",
-                kind      : .other,
-                status    : .failed,
-                output    : reason.stringValue
-            )
-            updatesYield.yield(.toolCallUpdate(sessionID: id, update: notice))
+            updatesYield.yield(.notice(sessionID: id, .serverFailed(name, reason: reason.stringValue, hiding: secrets)))
+        }
+    }
+
+    /// The servers of the person's own settings, which Claude tells of as each turn begins.
+    private func noteServers(_ greeting: JSONValue, in id: String) {
+        for server in greeting["mcp_server_errors"]?.arrayValue ?? [] {
+            if let name = server["name"]?.stringValue { chats[id]?.missing[name] = server["message"] ?? .null }
+        }
+        for server in greeting["mcp_servers"]?.arrayValue ?? [] where server["status"]?.stringValue == "failed" {
+            if let name = server["name"]?.stringValue, chats[id]?.missing[name] == nil { chats[id]?.missing[name] = .null }
+        }
+        if chats[id]?.end != nil { tellMissingServers(in: id) }
+    }
+
+    /// What Claude says went wrong with a request that it sends again.
+    private static func reason(ofRetry json: JSONValue) -> String {
+        switch json["error"]?.stringValue {
+        case "rate_limit":   "too many requests"
+        case "overloaded":   "the model is overloaded"
+        case "server_error": "the server failed"
+        default:             json["error_status"]?.intValue.map { "the request failed with status \($0)" } ?? "no answer from the server"
         }
     }
 
@@ -488,12 +503,16 @@ actor ClaudeSessionClient: ACPClientProtocol {
             }
 
         case "user":
-            for item in json["message"]?["content"]?.arrayValue ?? [] where item["type"]?.stringValue == "tool_result" {
+            let results = (json["message"]?["content"]?.arrayValue ?? []).filter { $0["type"]?.stringValue == "tool_result" }
+            // It does not say which of several it is about.
+            let diff    = results.count == 1 ? ToolDiff.patch(claudeResult: json["tool_use_result"]) : nil
+            for item in results {
                 guard let callID = item["tool_use_id"]?.stringValue else { continue }
                 let update = ACPToolCallUpdate(
                     toolCallID: callID,
                     status    : item["is_error"]?.boolValue == true ? .failed : .completed,
-                    output    : ACPToolCallUpdate.text(of: item["content"])
+                    output    : ACPToolCallUpdate.text(of: item["content"]),
+                    diff      : diff
                 )
                 updatesYield.yield(.toolCallUpdate(sessionID: id, update: update.merged(into: chats[id]?.calls.removeValue(forKey: callID))))
             }
@@ -505,8 +524,31 @@ actor ClaudeSessionClient: ACPClientProtocol {
             // Also when Claude leaves a mode by itself, as once its plan was approved.
             if let mode = json["permissionMode"]?.stringValue { chats[id]?.modes.move(to: mode) }
 
+        case "system" where json["subtype"]?.stringValue == "init":
+            noteServers(json, in: id)
+
+        case "system" where json["subtype"]?.stringValue == "api_retry":
+            updatesYield.yield(.notice(
+                sessionID: id,
+                .retrying(Self.reason(ofRetry: json), attempt: json["attempt"]?.intValue, of: json["max_retries"]?.intValue)
+            ))
+
+        // Not that of a subagent, after which the chat goes on with its own.
+        case "system" where json["subtype"]?.stringValue == "model_refusal_fallback" && json["scope"]?.stringValue != "local":
+            if let old = json["original_model"]?.stringValue, let new = json["fallback_model"]?.stringValue {
+                updatesYield.yield(.notice(sessionID: id, .modelChanged(from: old, to: new)))
+            }
+
         case "rate_limit_event":
-            limits = ProviderLimits(claudeEvent: json) ?? limits
+            if let news = ProviderLimits(claudeEvent: json) {
+                let known = news.merged(with: limits)
+                limits = known
+                updatesYield.yield(.limitsUpdated(known))
+            }
+            if json["rate_limit_info"]?["status"]?.stringValue == "rejected" {
+                let reset = json["rate_limit_info"]?["resetsAt"]?.doubleValue.map(Date.init(timeIntervalSince1970:))
+                updatesYield.yield(.notice(sessionID: id, .limitReached(resetsAt: reset)))
+            }
 
         case "command_lifecycle":
             guard let message = json["command_uuid"]?.stringValue else { return }
@@ -531,6 +573,7 @@ actor ClaudeSessionClient: ACPClientProtocol {
             var usage    = TurnUsage(claudeResult: json).after(chats[id]?.usage)
             usage.limits = limits
             chats[id]?.usage = usage
+            if let cost = usage.cost { updatesYield.yield(.costUpdated(sessionID: id, cost)) }
             endIfOver(id)
 
         default:

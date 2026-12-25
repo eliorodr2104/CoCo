@@ -31,6 +31,13 @@ nonisolated struct MCPServerConfig: Sendable, Hashable, Codable, Identifiable {
         if case .stdio = transport { false } else { true }
     }
 
+    /// The values of its variables or headers, any of which can be a secret.
+    var secretValues: [String] {
+        switch transport {
+        case .stdio(_, _, let values), .http(_, let values), .sse(_, let values): Array(values.values)
+        }
+    }
+
     /// Encodes this server configuration in ACP v1 `session/new` `mcpServers` format.
     func acpJSONValue() -> JSONValue {
         switch transport {

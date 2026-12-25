@@ -743,9 +743,7 @@ actor ACPClient: ACPClientProtocol {
             }
 
         case "plan":
-            let entries = update["entries"]?.arrayValue?.compactMap { entry in
-                entry["content"]?.stringValue ?? entry["title"]?.stringValue
-            } ?? []
+            let entries = update["entries"]?.arrayValue?.compactMap(PlanStep.init(json:)) ?? []
             if !entries.isEmpty {
                 updatesYield.yield(
                     .plan(
@@ -756,14 +754,21 @@ actor ACPClient: ACPClientProtocol {
             }
 
         case "usage_update":
-            let usage = TurnUsage(acpUpdate: update)
+            var usage = TurnUsage(acpUpdate: update)
+            if let cost = usage.cost { updatesYield.yield(.costUpdated(sessionID: sessionID, cost)) }
+            usage.cost = usage.cost ?? usageBySession[sessionID]?.cost
             usageBySession[sessionID] = usage
             if let tokens = usage.contextTokens {
                 updatesYield.yield(.contextUpdated(sessionID: sessionID, tokens: tokens, window: usage.contextWindow))
             }
 
         case "config_option_update", "current_model_update":
+            let known = advertisedOptionsBySession[sessionID]?.modelID
             noteOptions(in: update, of: sessionID)
+            // CoCo only sets the model between two turns, so this is the agent's own doing.
+            if turns[sessionID] != nil, let known, let model = advertisedOptionsBySession[sessionID]?.modelID, model != known {
+                updatesYield.yield(.notice(sessionID: sessionID, .modelChanged(from: known, to: model)))
+            }
 
         case "current_mode_update":
             if let mode = update["currentModeId"]?.stringValue { permissionModesBySession[sessionID]?.move(to: mode) }

@@ -44,6 +44,9 @@ final class ConversationViewModel {
     /// Called once for every turn that reached its agent, however it ended.
     var onTurnMeasured: ((ConversationTurn, TurnMeasure) -> Void)?
 
+    /// Called when an agent says, at any time, how much of its plan is used.
+    var onLimitsUpdated: ((_ provider: ModelProvider, _ limits: ProviderLimits) -> Void)?
+
     /// Called when an agent begins or ceases to wait for the person, for an approval or for the answer to a question.
     var onAwaitingChange: ((_ conversationID: UUID, _ isAwaiting: Bool) -> Void)?
 
@@ -1956,6 +1959,7 @@ final class ConversationViewModel {
             for await update in stream {
                 guard let self else { break }
 
+                if case .limitsUpdated(let limits) = update { self.onLimitsUpdated?(provider, limits) }
                 if let sessionID = Self.sessionID(of: update) {
                     let key = SessionAdapterKey(
                         provider            : provider,
@@ -1995,11 +1999,13 @@ final class ConversationViewModel {
              .plan(let id, _),
              .contextUpdated(let id, _, _),
              .contextCompacted(let id),
+             .notice(let id, _),
+             .costUpdated(let id, _),
              .turnCompleted(let id, _):
             id
         case .permissionRequested(let request):
             request.sessionID
-        case .connectionStateChanged:
+        case .connectionStateChanged, .limitsUpdated:
             nil
         }
     }

@@ -245,6 +245,21 @@ nonisolated enum ConversationProjection {
                         )
                     )
                     lastMessageDate = nil
+                case .planUpdated, .notice:
+                    // It goes over the tool line under way, which it does not interrupt.
+                    let steps = event.type == .planUpdated ? PlanStep.read(event.summary) : []
+                    guard event.type == .notice || !steps.isEmpty else { continue }
+                    ensureDaySeparator(for: event.timestamp)
+                    items.append(
+                        TranscriptItem(
+                            id: .event(event.id),
+                            kind: event.type == .notice ? .notice(event.summary) : .plan(steps),
+                            date: event.timestamp,
+                            authorID: event.authorID,
+                            continuesGroup: false
+                        )
+                    )
+                    lastMessageDate = nil
                 case .interaction:
                     guard let interaction = event.interaction else { continue }
                     flushToolRun(ending: nil)

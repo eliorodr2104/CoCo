@@ -194,6 +194,13 @@ nonisolated struct ToolStep: Sendable, Hashable {
         return GitReport(command: command, output: output)
     }
 
+    /// What it changed in files, when the agent said.
+    var diff: ToolDiff? {
+        guard kind != .command, state == .completed else { return nil }
+
+        return output.flatMap(ToolDiff.init)
+    }
+
     var failure: ToolFailure? {
         state == .failed ? ToolFailure(exitCode: exitCode, output: output) : nil
     }

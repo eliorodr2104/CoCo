@@ -18,6 +18,8 @@ nonisolated struct TurnUsage: Sendable, Hashable {
     /// The model that answered, used when the turn did not ask for one.
     var model : String?
     var limits: ProviderLimits?
+    /// What the whole session has cost by now, not this turn alone.
+    var cost  : AgentCost?
 
     var hasTokens: Bool {
         inputTokens != nil || cachedTokens != nil || outputTokens != nil
@@ -30,7 +32,8 @@ nonisolated struct TurnUsage: Sendable, Hashable {
         contextTokens: Int? = nil,
         contextWindow: Int? = nil,
         model        : String? = nil,
-        limits       : ProviderLimits? = nil
+        limits       : ProviderLimits? = nil,
+        cost         : AgentCost? = nil
     ) {
         self.inputTokens   = inputTokens
         self.cachedTokens  = cachedTokens
@@ -39,13 +42,14 @@ nonisolated struct TurnUsage: Sendable, Hashable {
         self.contextWindow = contextWindow
         self.model         = model
         self.limits        = limits
+        self.cost          = cost
     }
 
     /// Reads the `result` event of `claude --output-format=stream-json`.
     ///
     /// Its `usage` covers this run alone, also with `--resume`. `modelUsage` and `total_cost_usd`
-    /// keep growing with the session, so only the model's name and, when it says one, the size of its context
-    /// are taken from there.
+    /// keep growing with the session, so only the model's name, the size of its context when it says one, and the
+    /// session's cost are taken from there.
     init(claudeResult json: JSONValue) {
         let usage   = json["usage"]
         let written = Self.count(usage?["cache_creation_input_tokens"])
@@ -55,7 +59,8 @@ nonisolated struct TurnUsage: Sendable, Hashable {
             cachedTokens: Self.count(usage?["cache_read_input_tokens"]),
             outputTokens: Self.count(usage?["output_tokens"]),
             contextWindow: models.count == 1 ? Self.count(models.values.first?["contextWindow"]) : nil,
-            model       : models.count == 1 ? models.keys.first : nil
+            model       : models.count == 1 ? models.keys.first : nil,
+            cost        : AgentCost(amount: json["total_cost_usd"]?.doubleValue, currency: "USD")
         )
     }
 
@@ -71,11 +76,12 @@ nonisolated struct TurnUsage: Sendable, Hashable {
         )
     }
 
-    /// Reads ACP's `usage_update`, which describes the context and not the tokens spent.
+    /// Reads ACP's `usage_update`, which describes the context and the session's cost, and not the tokens spent.
     init(acpUpdate json: JSONValue) {
         self.init(
             contextTokens: Self.count(json["used"]),
-            contextWindow: Self.count(json["size"])
+            contextWindow: Self.count(json["size"]),
+            cost         : AgentCost(amount: json["cost"]?["amount"]?.doubleValue, currency: json["cost"]?["currency"]?.stringValue)
         )
     }
 
@@ -133,6 +139,7 @@ nonisolated struct TurnUsage: Sendable, Hashable {
         turn.inputTokens  = sum(\.inputTokens)
         turn.cachedTokens = sum(\.cachedTokens)
         turn.outputTokens = sum(\.outputTokens)
+        turn.cost         = cost ?? earlier.cost
         return turn
     }
 

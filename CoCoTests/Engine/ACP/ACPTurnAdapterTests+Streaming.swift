@@ -48,6 +48,10 @@ extension ACPTurnAdapterTests {
             writes.append("event: \(summary)")
         }
 
+        func updateEvent(_ id: UUID, in conversation: UUID, detail: String?) {
+            writes.append("detail: \(detail ?? "-")")
+        }
+
         func appendInteraction(_ interaction: AgentInteraction, in conversation: UUID, authorID: UUID?) -> ConversationEvent {
             ConversationEvent(conversationID: conversation, timestamp: .now, localOrder: 0, type: .interaction)
         }

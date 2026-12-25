@@ -26,6 +26,15 @@ nonisolated struct ProviderLimits: Sendable, Hashable {
         ProviderLimits(windows: windows.filter { ($0.resetsAt ?? .distantFuture) > now }, readAt: readAt)
     }
 
+    /// All that is known from both, the newest of each window: a provider may tell only the one that changed.
+    func merged(with other: ProviderLimits?) -> ProviderLimits {
+        guard let other else { return self }
+
+        let (newer, older) = readAt >= other.readAt ? (self, other) : (other, self)
+        let windows = newer.windows + older.windows.filter { old in !newer.windows.contains { $0.minutes == old.minutes } }
+        return ProviderLimits(windows: windows, readAt: newer.readAt) ?? newer
+    }
+
     /// Reads Claude Code's `rate_limit_event`.
     init?(claudeEvent json: JSONValue, readAt: Date = .now) {
         let windows = json["rate_limit_info"]?["unifiedWindows"]
@@ -43,9 +52,11 @@ nonisolated struct ProviderLimits: Sendable, Hashable {
         )
     }
 
-    /// Reads the result of Codex's `account/rateLimits/read`. The account it names is left out.
+    /// Reads the result of Codex's `account/rateLimits/read`, or its `account/rateLimits/updated`. The account it names is left out.
     init?(codexResult json: JSONValue, readAt: Date = .now) {
         let limits = json["rateLimits"]
+        // Some models have an allowance of their own, which is not the plan's.
+        if let id = limits?["limitId"]?.stringValue, id != "codex" { return nil }
         self.init(
             windows: ["primary", "secondary"].compactMap { key in
                 guard let window  = limits?[key],

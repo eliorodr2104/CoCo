@@ -284,7 +284,7 @@ final class AppServices {
     /// Counts a finished turn in the usage history and keeps the plan limits that came with it.
     func recordTurn(_ turn: ConversationTurn, _ measure: TurnMeasure) {
         if let limits = measure.usage?.limits {
-            planLimits[turn.provider] = limits
+            noteLimits(limits, of: turn.provider)
         }
         let requested = turn.model.flatMap { $0.isEmpty ? nil : $0 }
         writes.add { [usageLedger] in
@@ -303,12 +303,16 @@ final class AppServices {
         }
     }
 
+    func noteLimits(_ limits: ProviderLimits, of provider: ModelProvider) {
+        planLimits[provider] = limits.merged(with: planLimits[provider])
+    }
+
     /// Reads Codex's plan limits for the empty chat; between two questions it repeats the last answer.
     func refreshCodexLimits() async {
         guard let profile = await acpRegistry.profile(for: .codex),
               let limits = await codexLimits.limits(for: profile) else { return }
 
-        planLimits[.codex] = limits
+        noteLimits(limits, of: .codex)
     }
 
     func repairMalformedPreferences() {

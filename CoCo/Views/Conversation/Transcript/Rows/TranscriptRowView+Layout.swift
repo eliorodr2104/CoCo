@@ -41,7 +41,7 @@ extension TranscriptRowView {
         switch row.item.kind {
         case .personMessage:
             return (now.start + now.width - placed.start - placed.width).rounded()
-        case .daySeparator, .contextSeparator, .providerChanged, .activityNotShown:
+        case .daySeparator, .contextSeparator, .providerChanged, .notice, .activityNotShown:
             return (now.start + now.width / 2 - placed.start - placed.width / 2).rounded()
         default:
             return now.start - placed.start

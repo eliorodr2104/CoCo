@@ -57,6 +57,13 @@ nonisolated protocol ConversationWriting: Sendable {
         summary        : String
     ) async
 
+    /// Changes what stands under an event that is there already.
+    func updateEvent(
+        _ id           : UUID,
+        in conversation: UUID,
+        detail         : String?
+    ) async
+
     func updateInteraction(
         _ interaction  : AgentInteraction,
         in conversation: UUID

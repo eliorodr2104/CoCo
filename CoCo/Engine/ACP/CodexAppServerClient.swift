@@ -17,7 +17,13 @@ actor CodexAppServerClient: ACPClientProtocol {
         var before   : TurnUsage?
         /// What it is doing, by item: a request to change files names its item, and not the files.
         var calls    : [String: ACPToolCallUpdate] = [:]
+        /// What its commands under way printed, by item, and the items of which some was not told yet.
+        var printed  : [String: LiveOutput] = [:]
+        var untold   : Set<String> = []
     }
+
+    /// Between two looks at what a command prints, which can come in thousands of pieces a second.
+    private static let outputInterval = Duration.milliseconds(100)
 
     let provider: ModelProvider
     let updates : AsyncStream<ACPSessionUpdate>
@@ -33,6 +39,13 @@ actor CodexAppServerClient: ACPClientProtocol {
     /// All that each thread read and wrote so far. Told right after a thread is picked up again, too.
     private var totals : [String: TurnUsage] = [:]
     private var models : [ModelInfo] = []
+    /// Codex tells it when it changes, and then may tell a part.
+    private var limits : ProviderLimits?
+    /// MCP servers that did not start, by thread and name, until the next turn tells of them: they start before one,
+    /// and some before their thread has an answer. Under no thread are those of them all.
+    private var failedServers: [String: [String: AgentNotice]] = [:]
+    /// The values of the servers' variables and headers, which are to be in no notice.
+    private var secrets      : Set<String> = []
 
     init(
         provider         : ModelProvider = .codex,
@@ -107,6 +120,7 @@ actor CodexAppServerClient: ACPClientProtocol {
         mcpServers : [MCPServerConfig],
         from origin: SessionOrigin
     ) async throws(ACPError) -> OpenedSession {
+        secrets.formUnion(mcpServers.flatMap(\.secretValues))
         var config: [String: JSONValue] = ["mcp_servers": Self.servers(mcpServers)]
         if let modelProvider {
             config["model_providers"] = .object([CodexModelProvider.id: modelProvider.json])
@@ -197,6 +211,7 @@ actor CodexAppServerClient: ACPClientProtocol {
         threads[sessionID]?.end       = end
         threads[sessionID]?.usage     = nil
         threads[sessionID]?.calls     = [:]
+        threads[sessionID]?.printed   = [:]
         threads[sessionID]?.isStopped = false
         defer {
             threads[sessionID]?.end    = nil
@@ -209,6 +224,11 @@ actor CodexAppServerClient: ACPClientProtocol {
         let known = models.first { $0.id == thread.selection?.model }
         if let effort = thread.selection?.acceptedEffort(offered: known?.efforts ?? []), known?.efforts.contains(effort) != false {
             params["effort"] = .string(effort.rawValue)
+        }
+        for key in [sessionID, ""] {
+            for notice in (failedServers.removeValue(forKey: key) ?? [:]).values.sorted(by: { $0.key < $1.key }) {
+                updatesYield.yield(.notice(sessionID: sessionID, notice))
+            }
         }
         try await peer.ask("turn/start", params)
         // In a task of its own: only Codex ends its turn, not the cancelling of the one who waits for it.
@@ -257,6 +277,15 @@ actor CodexAppServerClient: ACPClientProtocol {
         let params = message.params
         let id     = params["threadId"]?.stringValue ?? ""
         if message.method == "thread/tokenUsage/updated" { totals[id] = Self.usage(params["tokenUsage"]?["total"]) }
+        if message.method == "account/rateLimits/updated" {
+            guard let news = ProviderLimits(codexResult: params) else { return }
+
+            let known = news.merged(with: limits)
+            limits = known
+            updatesYield.yield(.limitsUpdated(known))
+            return
+        }
+        if message.method == "mcpServer/startupStatus/updated" { return noteServer(params, of: id) }
         guard let thread = threads[id] else {
             return await peer.refuse(message)
         }
@@ -288,14 +317,30 @@ actor CodexAppServerClient: ACPClientProtocol {
             default:
                 guard let call = Self.call(item, isOver: isOver) else { return }
                 threads[id]?.calls[call.toolCallID] = isOver ? nil : call
+                if isOver { threads[id]?.printed[call.toolCallID] = nil }
                 updatesYield.yield(.toolCallUpdate(sessionID: id, update: call))
             }
+        case "item/commandExecution/outputDelta":
+            guard let itemID = params["itemId"]?.stringValue, let text = params["delta"]?.stringValue, thread.calls[itemID] != nil else { return }
+            threads[id]?.printed[itemID, default: LiveOutput()].append(text)
+            tellOutput(of: itemID, in: id)
+        case "turn/plan/updated":
+            let steps = (params["plan"]?.arrayValue ?? []).compactMap(PlanStep.init(json:))
+            if !steps.isEmpty { updatesYield.yield(.plan(sessionID: id, entries: steps)) }
+        // One that is not tried again ends the turn, which tells it.
+        case "error" where params["willRetry"]?.boolValue == true:
+            let reason = params["error"]?["message"]?.stringValue ?? "the request failed"
+            updatesYield.yield(.notice(sessionID: id, .retrying(reason)))
+        case "model/rerouted":
+            guard let old = params["fromModel"]?.stringValue, let new = params["toModel"]?.stringValue else { return }
+            updatesYield.yield(.notice(sessionID: id, .modelChanged(from: old, to: new)))
         case "thread/tokenUsage/updated":
             // Each request of the turn has a `last` of its own: the turn is what the total grew by.
             guard var usage = totals[id]?.since(thread.before),
                   let tokens = params["tokenUsage"]?["last"]?["totalTokens"]?.intValue else { return }
             usage.contextTokens = tokens
             usage.contextWindow = params["tokenUsage"]?["modelContextWindow"]?.intValue
+            usage.limits        = limits
             threads[id]?.usage  = usage
             updatesYield.yield(.contextUpdated(sessionID: id, tokens: tokens, window: usage.contextWindow))
         case "turn/completed":
@@ -325,6 +370,39 @@ actor CodexAppServerClient: ACPClientProtocol {
             askPermission(message, for: Self.mcpCall(params), in: id, answer: Self.mcpAnswer)
         default:
             await peer.refuse(message)
+        }
+    }
+
+    private func noteServer(_ params: JSONValue, of thread: String) {
+        guard let name = params["name"]?.stringValue else { return }
+        guard params["status"]?.stringValue == "failed" else {
+            // Trying again it may have come up after all.
+            failedServers[thread]?[name] = nil
+            return
+        }
+
+        let notice = AgentNotice.serverFailed(name, reason: params["error"]?.stringValue, hiding: Array(secrets))
+        if threads[thread]?.end != nil {
+            updatesYield.yield(.notice(sessionID: thread, notice))
+        } else {
+            failedServers[thread, default: [:]][name] = notice
+        }
+    }
+
+    /// Tells the end of what the command printed, in a moment and with all that comes until then.
+    private func tellOutput(of itemID: String, in id: String) {
+        guard threads[id]?.untold.insert(itemID).inserted == true else { return }
+
+        Task {
+            try? await Task.sleep(for: Self.outputInterval)
+            threads[id]?.untold.remove(itemID)
+            // Over by now, it told the whole itself.
+            guard let output = threads[id]?.printed[itemID] else { return }
+
+            updatesYield.yield(.toolCallUpdate(
+                sessionID: id,
+                update   : ACPToolCallUpdate(toolCallID: itemID, status: .inProgress, output: output.tail)
+            ))
         }
     }
 
@@ -383,7 +461,8 @@ actor CodexAppServerClient: ACPClientProtocol {
                 title     : paths.joined(separator: ", "),
                 kind      : isDeletion ? .delete : .edit,
                 status    : status,
-                locations : paths
+                locations : paths,
+                diff      : ToolDiff.patch(codexChanges: changes)
             )
         case "mcpToolCall":
             return ACPToolCallUpdate(

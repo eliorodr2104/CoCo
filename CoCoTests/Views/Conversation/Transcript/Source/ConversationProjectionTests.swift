@@ -45,6 +45,32 @@ struct ConversationProjectionTests {
         #expect(ConversationProjection.project(answering).filter(\.isRunningTools).isEmpty)
     }
 
+    @Test("A plan and a notice are rows of their own, over the tools under way, which they do not part")
+    func plansAndNotices() async throws {
+        let source = InMemoryConversationSource()
+        let id     = UUID()
+        let start  = Date(timeIntervalSince1970: 1_000)
+        let steps  = [PlanStep("Look", .completed), PlanStep("Fix", .inProgress), PlanStep("Test")]
+        await source.appendEvent(in: id, type: .executionStarted, timestamp: start)
+        await source.appendEvent(in: id, type: .toolStarted, summary: "Ran make…", detail: "so far", timestamp: start + 1)
+        await source.appendEvent(in: id, type: .planUpdated, summary: PlanStep.written(steps), timestamp: start + 2)
+        await source.appendEvent(in: id, type: .notice, summary: "Trying again", timestamp: start + 3)
+        let working = ConversationProjection.project(try await TranscriptWindow.opening(id, around: nil, from: source))
+        #expect(working.dropFirst().prefix(2).map(\.kind) == [.plan(steps), .notice("Trying again")])
+        #expect(working.count == 4 && working.last?.isRunningTools == true)
+        guard case .toolRun(let running, _, _, _)? = working.last?.kind else { return #expect(Bool(false), "No tools") }
+        #expect(running.map(\.output) == ["so far"])
+
+        await source.appendEvent(in: id, type: .toolCompleted, summary: "Ran make", detail: "all of it", timestamp: start + 4)
+        let done = ConversationProjection.project(try await TranscriptWindow.opening(id, around: nil, from: source))
+        guard case .toolRun(let ended, _, _, _)? = done.last?.kind else { return #expect(Bool(false), "No tools") }
+        #expect(ended.map(\.output) == ["all of it"] && ended.map(\.duration) == [3])
+
+        let text = RowPreparation.preparedText(for: done[1], assistantName: "", pipeline: MarkdownContent()).string
+        #expect(text == "Plan   1 of 3 done\n✓\tLook\n▸\tFix\n○\tTest")
+        #expect(TranscriptWording.accessibilityLabel(for: done[1], assistantName: "", content: nil) == "Plan, 1 of 3 done: Look, done; Fix, in progress; Test, not started")
+    }
+
     @Test("One line at a time says the agent is at work, and none does while it waits for the person")
     func workingLine() async throws {
         let source = InMemoryConversationSource()

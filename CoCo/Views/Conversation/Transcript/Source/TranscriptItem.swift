@@ -34,6 +34,8 @@ nonisolated struct TranscriptItem: Sendable, Hashable, Identifiable {
         case daySeparator(label: String)
         case contextSeparator(ContextChange)
         case providerChanged(ProviderHandoff)
+        case plan([PlanStep])
+        case notice(String)
         case executionFailed(reason: String, suggestions: [TerminalCommandSuggestion] = [])
         /// The end of a turn whose last word was no message, which would say it itself (`turn`).
         case turnEnded(TurnStatus)
@@ -109,6 +111,10 @@ nonisolated struct TranscriptItem: Sendable, Hashable, Identifiable {
             TranscriptWording.context(change, at: date)
         case .providerChanged(let handoff):
             TranscriptWording.handoff(handoff)
+        case .plan(let steps):
+            PlanStep.written(steps)
+        case .notice(let text):
+            text
         case .executionFailed(let reason, _):
             reason
         case .activityNotShown:

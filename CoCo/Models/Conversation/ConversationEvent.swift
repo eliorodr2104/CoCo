@@ -15,6 +15,10 @@ nonisolated enum ConversationEventType: String, Sendable, Hashable, Codable {
     case interaction
     /// Another agent goes on with the chat.
     case providerChanged
+    /// The agent's plan, whose steps are the event's summary (`PlanStep.written`).
+    case planUpdated
+    /// What an `AgentNotice` says.
+    case notice
 
     /// Whether a turn starts or ends with it.
     var isTurnEdge: Bool {

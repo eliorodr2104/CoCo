@@ -235,5 +235,61 @@ struct CodexAppServerClientTests {
         await client.disconnect()
         _ = await outcome(of: turn)
     }
+
+    @Test("A turn tells its plan, its edits, what a command prints and what went wrong, and no secret")
+    func tellsRicherTurns() async throws {
+        let (client, transport) = try await open()
+        let servers = [MCPServerConfig(name: "db", transport: .stdio(command: "mcp", args: [], env: ["PASS": "hunter-two"]))]
+        _ = try await client.openSession(cwd: "/tmp", mcpServers: servers, from: .new)
+        // Before any turn, and one of them comes up after all.
+        await say(transport, "mcpServer/startupStatus/updated", #""name":"db","status":"failed","error":"login hunter-two refused""#)
+        await say(transport, "mcpServer/startupStatus/updated", #""name":"slow","status":"failed","error":"timeout""#)
+        await say(transport, "mcpServer/startupStatus/updated", #""name":"slow","status":"ready""#)
+        await transport.emitRaw(Data(#"{"method":"account/rateLimits/updated","params":{"rateLimits":{"limitId":"codex","primary":{"usedPercent":40,"windowDurationMins":300},"secondary":{"usedPercent":7,"windowDurationMins":10080}}}}"#.utf8))
+        await transport.emitRaw(Data(#"{"method":"account/rateLimits/updated","params":{"rateLimits":{"primary":{"usedPercent":41,"windowDurationMins":300}}}}"#.utf8))
+        await transport.emitRaw(Data(#"{"method":"account/rateLimits/updated","params":{"rateLimits":{"limitId":"other","primary":{"usedPercent":99,"windowDurationMins":300}}}}"#.utf8))
+
+        var updates = await client.updates.makeAsyncIterator()
+        var limits: [[Double]] = []
+        while limits.count < 2, let update = await updates.next() {
+            if case .limitsUpdated(let known) = update { limits.append(known.windows.map(\.used)) }
+        }
+        #expect(limits == [[0.4, 0.07], [0.41, 0.07]])
+
+        let turn = Task { try await client.prompt(sessionID: "t", blocks: [.text("go")]) }
+        _ = await sent("turn/start", on: transport)
+        await say(transport, "turn/started", #""turn":{"id":"1"}"#)
+        await say(transport, "turn/plan/updated", #""turnId":"1","plan":[{"step":"Look","status":"completed"},{"step":"Fix","status":"inProgress"},{"step":"Test","status":"pending"}]"#)
+        await say(transport, "item/started", #""turnId":"1","item":{"type":"commandExecution","id":"c","command":"make","status":"inProgress"}"#)
+        for piece in ["one\\n", "two\\n"] { await say(transport, "item/commandExecution/outputDelta", #""turnId":"1","itemId":"c","delta":"\#(piece)""#) }
+        await say(transport, "error", #""turnId":"1","willRetry":true,"error":{"message":"Reconnecting... 1/5"}"#)
+        await say(transport, "error", #""turnId":"1","willRetry":false,"error":{"message":"Told by the end of the turn"}"#)
+        await say(transport, "model/rerouted", #""turnId":"1","fromModel":"a","toModel":"b","reason":"highRiskCyberActivity""#)
+
+        var told: [ACPSessionUpdate] = []
+        while told.count < 6, let update = await updates.next() { told.append(update) }
+        #expect(told[0] == .notice(sessionID: "t", .serverFailed("db", reason: "login \(SecretRedaction.mark) refused", hiding: [])))
+        #expect(told[1] == .plan(sessionID: "t", entries: [PlanStep("Look", .completed), PlanStep("Fix", .inProgress), PlanStep("Test")]))
+        #expect(told[3] == .notice(sessionID: "t", .retrying("Reconnecting... 1/5")))
+        #expect(told[4] == .notice(sessionID: "t", .modelChanged(from: "a", to: "b")))
+        // Both pieces at once, and only the end of what is printed.
+        guard case .toolCallUpdate(_, let call) = told[5] else { return #expect(Bool(false), "No output") }
+        #expect(call.toolCallID == "c" && call.status == .inProgress && call.output == "one\ntwo\n")
+
+        await say(transport, "item/commandExecution/outputDelta", #""turnId":"1","itemId":"c","delta":"late""#)
+        await say(transport, "item/completed", #""turnId":"1","item":{"type":"commandExecution","id":"c","command":"make","status":"completed","aggregatedOutput":"all","exitCode":0}"#)
+        await say(transport, "item/completed", #""turnId":"1","item":{"type":"fileChange","id":"f","status":"completed","changes":[{"path":"a.txt","kind":{"type":"update"},"diff":"@@ -1 +1 @@\n-old\n+new\n"}]}"#)
+        guard case .toolCallUpdate(_, let done)? = await updates.next(), case .toolCallUpdate(_, let edit)? = await updates.next() else {
+            return #expect(Bool(false), "Not told")
+        }
+        #expect(done.status == .completed && done.output == "all")
+        #expect(edit.diff.flatMap(ToolDiff.init)?.lines.suffix(2) == [.init(kind: .deletion, text: "old"), .init(kind: .addition, text: "new")])
+        // What was still untold of the command is not told after its end.
+        try await Task.sleep(for: .milliseconds(250))
+        await say(transport, "turn/completed", #""turn":{"id":"1","status":"completed"}"#)
+        #expect(await updates.next() == .turnCompleted(sessionID: "t", stopReason: "end_turn"))
+        _ = await outcome(of: turn)
+        await client.disconnect()
+    }
 }
 #endif

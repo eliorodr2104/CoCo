@@ -9,11 +9,16 @@ nonisolated enum ACPSessionUpdate: Sendable, Hashable {
     case agentThoughtChunk(sessionID: String, text: String)
     case toolCall(sessionID: String, update: ACPToolCallUpdate)
     case toolCallUpdate(sessionID: String, update: ACPToolCallUpdate)
-    case plan(sessionID: String, entries: [String])
+    case plan(sessionID: String, entries: [PlanStep])
+    case notice(sessionID: String, AgentNotice)
     case permissionRequested(ACPPermissionRequest)
     /// How full the session's context is, and its size when the agent says that too.
     case contextUpdated(sessionID: String, tokens: Int, window: Int?)
     case contextCompacted(sessionID: String)
+    /// What the session has cost so far.
+    case costUpdated(sessionID: String, AgentCost)
+    /// How much of the plan is used, which is the account's and no session's.
+    case limitsUpdated(ProviderLimits)
     /// The last word on a turn, however it ended: nothing more of it comes.
     case turnCompleted(sessionID: String, stopReason: String)
     case connectionStateChanged(provider: ModelProvider, state: ACPConnectionState)

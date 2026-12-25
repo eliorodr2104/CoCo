@@ -34,6 +34,8 @@ nonisolated struct ACPToolCallUpdate: Sendable, Hashable {
     let command   : String?
     let directory : String?
     let address   : String?
+    /// What it changed in files, as `ToolDiff` writes it.
+    let diff      : String?
 
     init(
         toolCallID: String,
@@ -45,7 +47,8 @@ nonisolated struct ACPToolCallUpdate: Sendable, Hashable {
         exitCode  : Int? = nil,
         command   : String? = nil,
         directory : String? = nil,
-        address   : String? = nil
+        address   : String? = nil,
+        diff      : String? = nil
     ) {
         self.toolCallID = toolCallID
         self.title      = title
@@ -57,6 +60,7 @@ nonisolated struct ACPToolCallUpdate: Sendable, Hashable {
         self.command    = command
         self.directory  = directory
         self.address    = address
+        self.diff       = diff
     }
 
     init?(json: JSONValue) {
@@ -78,7 +82,8 @@ nonisolated struct ACPToolCallUpdate: Sendable, Hashable {
             exitCode  : json["rawOutput"]?["exit_code"]?.intValue ?? json["rawOutput"]?["exitCode"]?.intValue,
             command   : Self.command(in: input),
             directory : input?["cwd"]?.stringValue ?? input?["workdir"]?.stringValue,
-            address   : input?["url"]?.stringValue
+            address   : input?["url"]?.stringValue,
+            diff      : ToolDiff.patch(acpContent: json["content"])
         )
     }
 
@@ -96,7 +101,8 @@ nonisolated struct ACPToolCallUpdate: Sendable, Hashable {
             exitCode  : exitCode ?? known.exitCode,
             command   : command ?? known.command,
             directory : directory ?? known.directory,
-            address   : address ?? known.address
+            address   : address ?? known.address,
+            diff      : diff ?? known.diff
         )
     }
 

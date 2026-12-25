@@ -22,7 +22,7 @@ extension ConversationViewModel {
         )
     }
 
-    /// Keeps what an agent says of its context while it works.
+    /// Keeps what an agent says of its context and its cost while it works.
     func noteContext(
         _ update: ACPSessionUpdate,
         in id   : UUID
@@ -32,6 +32,8 @@ extension ConversationViewModel {
             sessionUsage[id]?.noteContext(tokens: tokens, window: window)
         case .contextCompacted:
             sessionUsage[id]?.noteCompaction()
+        case .costUpdated(_, let cost):
+            sessionUsage[id]?.noteCost(cost)
         default:
             break
         }

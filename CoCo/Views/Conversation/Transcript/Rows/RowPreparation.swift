@@ -211,6 +211,10 @@ nonisolated enum RowPreparation {
             return PreparedText(TranscriptWording.context(change, at: item.date), role: .caption)
         case .providerChanged(let handoff):
             return PreparedText(TranscriptWording.handoff(handoff), role: .caption)
+        case .plan(let steps):
+            return plan(steps)
+        case .notice(let text):
+            return PreparedText(text, role: .caption)
         case .executionFailed(let reason, _):
             var titleBlock = PreparedBlock(kind: .text)
             titleBlock.append(TranscriptWording.failed(by: assistantName), role: .alert)

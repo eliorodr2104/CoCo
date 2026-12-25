@@ -228,6 +228,23 @@ actor InMemoryConversationSource: ConversationWindowSource, ConversationWriting 
         in conversation: UUID,
         summary: String
     ) {
+        rewriteEvent(id, in: conversation, summary: { _ in summary }, detail: { $0 })
+    }
+
+    func updateEvent(
+        _ id: UUID,
+        in conversation: UUID,
+        detail: String?
+    ) {
+        rewriteEvent(id, in: conversation, summary: { $0 }, detail: { _ in detail })
+    }
+
+    private func rewriteEvent(
+        _ id: UUID,
+        in conversation: UUID,
+        summary: (String) -> String,
+        detail: (String?) -> String?
+    ) {
         guard let index = eventsByConversation[conversation]?.lastIndex(where: { $0.id == id }),
               let existing = eventsByConversation[conversation]?[index] else { return }
 
@@ -238,8 +255,8 @@ actor InMemoryConversationSource: ConversationWindowSource, ConversationWriting 
             timestamp: existing.timestamp,
             localOrder: existing.localOrder,
             type: existing.type,
-            summary: summary,
-            detail: existing.detail,
+            summary: summary(existing.summary),
+            detail: detail(existing.detail),
             interaction: existing.interaction,
             suggestions: existing.suggestions,
             handoff: existing.handoff

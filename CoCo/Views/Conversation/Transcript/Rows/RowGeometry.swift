@@ -502,9 +502,9 @@ nonisolated struct RowGeometry: Sendable, Hashable {
         case .agentInteraction(let interaction):
             interaction.isCollapsed ? .line : .interactiveBubble
         case .assistantReply: .document
-        case .executionFailed: .card
+        case .executionFailed, .plan: .card
         case .toolRun, .thinking, .turnEnded: .line
-        case .daySeparator, .contextSeparator, .providerChanged, .activityNotShown: .divider
+        case .daySeparator, .contextSeparator, .providerChanged, .notice, .activityNotShown: .divider
         }
     }
 

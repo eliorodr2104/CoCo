@@ -43,10 +43,14 @@ struct UsagePopover: View {
                 }
             }
 
-            if let usage, usage.turns > 0 {
+            if let usage, usage.turns > 0 || usage.cost != nil {
                 section("This session", detail: Self.turns(usage.turns)) {
                     if usage.turnsWithTokens > 0 {
                         tokens(of: usage)
+                    }
+                    if let cost = usage.cost {
+                        Text("\(UsageWording.cost(cost)) estimated cost")
+                            .usageCaption()
                     }
                 }
             }

@@ -129,6 +129,9 @@ final class ShellModel {
         conversation.onTurnMeasured = { [weak services] turn, measure in
             services?.recordTurn(turn, measure)
         }
+        conversation.onLimitsUpdated = { [weak services] provider, limits in
+            services?.noteLimits(limits, of: provider)
+        }
         conversation.onAwaitingChange = { [weak sidebar, weak conversation] id, isAwaiting in
             if isAwaiting {
                 sidebar?.updateStatus(

@@ -56,6 +56,7 @@ nonisolated extension RowPreparation {
         guard step.kind == .command else {
             block.append(step.name, role: step.isCode ? .toolTarget : kind == .toolSummary ? .toolTitle : .toolCaption)
             if let place = step.place { block.append("  \(place)", role: .toolPlace) }
+            if let diff = step.diff { appendCounts(of: diff, to: &block) }
             return block
         }
 
@@ -85,6 +86,7 @@ nonisolated extension RowPreparation {
             append(step.command.formatted, to: &command)
             blocks.append(command)
         }
+        if let diff = step.diff { return diffBlocks(diff, index: index) }
         if let report = step.report { return blocks + gitBlocks(report, graph: step.graph, index: index) }
 
         let outcome = step.output.map { ToolOutcome($0, isFailure: step.state == .failed) }

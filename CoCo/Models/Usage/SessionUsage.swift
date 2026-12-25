@@ -44,6 +44,8 @@ nonisolated struct SessionUsage: Sendable, Hashable {
     private(set) var cachedTokens   = 0
     private(set) var outputTokens   = 0
     private(set) var points         : [Point] = []
+    /// Of the whole session, when the agent says.
+    private(set) var cost           : AgentCost?
 
     private var contextTokens: Int?
     private var contextWindow: Int?
@@ -86,6 +88,10 @@ nonisolated struct SessionUsage: Sendable, Hashable {
         hasNewContext = true
     }
 
+    mutating func noteCost(_ cost: AgentCost) {
+        self.cost = cost
+    }
+
     mutating func noteCompaction() {
         hasCompacted = true
     }
@@ -106,6 +112,7 @@ nonisolated struct SessionUsage: Sendable, Hashable {
                 contextWindow = window
             }
             hasCompacted = hasCompacted || usage.wasCompacted
+            cost         = usage.cost ?? cost
         }
         if hasNewContext, let contextTokens {
             points.append(Point(turn: turns, tokens: contextTokens, wasCompacted: hasCompacted))

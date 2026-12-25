@@ -65,6 +65,38 @@ struct TurnUsageTests {
         #expect(!usage.hasTokens)
     }
 
+    @Test("A cost is the session's: the last one told counts, and one that is no amount is none")
+    func costs() throws {
+        let acp = TurnUsage(acpUpdate: try json(#"{"used":1,"size":2,"cost":{"amount":0.5,"currency":"EUR"}}"#))
+        #expect(acp.cost == AgentCost(amount: 0.5, currency: "EUR"))
+        let first = TurnUsage(claudeResult: try json(#"{"total_cost_usd":0.2}"#))
+        let later = TurnUsage(claudeResult: try json(#"{"total_cost_usd":0.3}"#))
+        #expect(later.after(first).cost?.amount == 0.3)
+        #expect(TurnUsage().after(first).cost?.amount == 0.2)
+        for text in [#"{}"#, #"{"total_cost_usd":null}"#, #"{"total_cost_usd":-1}"#, #"{"total_cost_usd":"1"}"#] {
+            #expect(TurnUsage(claudeResult: try json(text)).cost == nil)
+        }
+
+        var session = SessionUsage(provider: .claudeCode)
+        session.finishTurn(later)
+        session.finishTurn(nil)
+        #expect(session.cost?.amount == 0.3)
+        #expect(UsageWording.cost(try #require(AgentCost(amount: 0.0002, currency: "USD"))).hasPrefix("<"))
+        #expect(UsageWording.cost(try #require(AgentCost(amount: 12.5, currency: "credits"))).hasSuffix(" credits"))
+    }
+
+    @Test("Limits told in parts add up, and an old answer does not undo a newer one")
+    func mergesLimits() throws {
+        func limits(_ windows: String, at time: TimeInterval) throws -> ProviderLimits {
+            try #require(ProviderLimits(codexResult: try json("{\"rateLimits\":{\(windows)}}"), readAt: Date(timeIntervalSince1970: time)))
+        }
+        let both = try limits(#""primary":{"usedPercent":10,"windowDurationMins":300},"secondary":{"usedPercent":20,"windowDurationMins":10080}"#, at: 1)
+        let part = try limits(#""primary":{"usedPercent":30,"windowDurationMins":300}"#, at: 2)
+        for merged in [part.merged(with: both), both.merged(with: part)] {
+            #expect(merged.windows.map(\.used) == [0.3, 0.2] && merged.readAt == part.readAt)
+        }
+    }
+
     @Test("Plan limits read both providers' shapes and ignore incomplete windows")
     func planLimits() throws {
         let claude = ProviderLimits(claudeEvent: try json("""

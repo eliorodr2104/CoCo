@@ -23,6 +23,16 @@ nonisolated enum UsageWording {
         }
     }
 
+    /// `$1.20`, `<$0.01`, `12.5 credits`.
+    static func cost(_ cost: AgentCost) -> String {
+        guard cost.currency.count == 3 else {
+            return "\(cost.amount.formatted(.number.precision(.fractionLength(0...2)))) \(cost.currency)"
+        }
+        let smallest = 0.01
+        return (cost.amount > 0 && cost.amount < smallest ? "<" : "")
+            + max(cost.amount, cost.amount > 0 ? smallest : 0).formatted(.currency(code: cost.currency))
+    }
+
     /// `5 hours`, `1 week`.
     static func window(of minutes: Int) -> String {
         Duration.seconds(minutes * 60).formatted(.units(allowed: [.weeks, .days, .hours, .minutes], width: .wide, maximumUnitCount: 1))

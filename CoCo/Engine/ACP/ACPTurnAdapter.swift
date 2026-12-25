@@ -31,6 +31,15 @@ final class ACPTurnAdapter {
     /// What each call said of itself, which an agent need not say again as it ends.
     private var calls             = [String: ACPToolCallUpdate]()
     private var startedTools      = Set<String>()
+    /// The event each command under way has, and what it printed that the store does not know of yet.
+    private var runningEvents     = [String: UUID]()
+    private var unwrittenOutput   = [String: String]()
+    /// Commands whose event has some of their output under it.
+    private var shownOutput       = Set<String>()
+    private var outputWriting     : Task<Void, Never>?
+    /// The turn's one plan, and the notices by what they are about: a later one changes what is there.
+    private var planEventID       : UUID?
+    private var noticeEventIDs    = [String: UUID]()
     /// The turn was cut loose: what its agent still says is not written.
     private(set) var isDetached   = false
     private var isDrained         = false
@@ -89,6 +98,10 @@ final class ACPTurnAdapter {
         case .toolCall(_, let reported), .toolCallUpdate(_, let reported):
             let call = reported.merged(into: calls[reported.toolCallID])
             calls[call.toolCallID] = call
+            if call.kind == .execute, call.status != .completed, call.status != .failed, let output = reported.output, runningEvents[call.toolCallID] != nil {
+                unwrittenOutput[call.toolCallID] = output
+                writeOutputSoon()
+            }
             // Only a new call: one that ends late may do so in the middle of a sentence.
             if startedTools.insert(call.toolCallID).inserted {
                 await endMessage()
@@ -109,13 +122,21 @@ final class ACPTurnAdapter {
             let key = "\(call.toolCallID):\(call.status?.rawValue ?? "none"):\(summary)"
             guard seenToolCallIDs.insert(key).inserted else { return }
 
-            _ = await store.appendEvent(
+            unwrittenOutput[call.toolCallID] = eventType == .toolStarted ? unwrittenOutput[call.toolCallID] : nil
+            let event = await store.appendEvent(
                 in      : conversationID,
                 authorID: assistantID,
                 type    : eventType,
                 summary : summary,
                 detail  : Self.detail(of: call)
             )
+            if eventType == .toolStarted {
+                // The first of them is the one its step begins with.
+                runningEvents[call.toolCallID] = runningEvents[call.toolCallID] ?? event.id
+            } else if let running = runningEvents.removeValue(forKey: call.toolCallID), shownOutput.remove(call.toolCallID) != nil {
+                // All of it stands under the end now, and need not be saved twice.
+                await store.updateEvent(running, in: conversationID, detail: nil)
+            }
             onRefresh()
 
         case .agentMessageChunk(_, let text):
@@ -140,9 +161,59 @@ final class ACPTurnAdapter {
         case .agentMessageEnded:
             await endMessage()
 
-        case .turnCompleted, .plan, .permissionRequested, .contextUpdated, .contextCompacted, .connectionStateChanged:
+        case .plan(_, let steps):
+            await writeNow()
+            planEventID = await say(PlanStep.written(steps), as: .planUpdated, over: planEventID)
+
+        case .notice(_, let notice):
+            await writeNow()
+            noticeEventIDs[notice.key] = await say(notice.text, as: .notice, over: noticeEventIDs[notice.key])
+
+        case .turnCompleted, .permissionRequested, .contextUpdated, .contextCompacted, .connectionStateChanged, .costUpdated, .limitsUpdated:
             await writeNow()
         }
+    }
+
+    /// Writes `summary` in the event `known`, or in a new one, and returns which.
+    private func say(
+        _ summary : String,
+        as type   : ConversationEventType,
+        over known: UUID?
+    ) async -> UUID {
+        defer { onRefresh() }
+        if let known {
+            await store.updateEvent(known, in: conversationID, summary: summary)
+            return known
+        }
+        return await store.appendEvent(in: conversationID, authorID: assistantID, type: type, summary: summary).id
+    }
+
+    /// Puts what commands printed under their lines, with all that they print within `writeInterval`.
+    private func writeOutputSoon() {
+        guard outputWriting == nil else { return }
+
+        outputWriting = Task {
+            while !unwrittenOutput.isEmpty {
+                try? await Task.sleep(for: writeInterval)
+                let printed = unwrittenOutput
+                unwrittenOutput = [:]
+                for (call, output) in printed {
+                    let tail = await Self.tail(of: output)
+                    // It can have ended meanwhile, or the turn with it.
+                    guard !isDetached, !hasFinished, let event = runningEvents[call] else { continue }
+
+                    shownOutput.insert(call)
+                    await store.updateEvent(event, in: conversationID, detail: tail)
+                    onRefresh()
+                }
+            }
+            outputWriting = nil
+        }
+    }
+
+    @concurrent
+    nonisolated private static func tail(of output: String) async -> String {
+        LiveOutput.tail(of: output)
     }
 
     /// Writes the words that came, with all that follow them within `writeInterval`.
@@ -331,8 +402,9 @@ final class ACPTurnAdapter {
     /// The most characters of a tool's output kept at each end, as every one of them is saved with the chat.
     private static let keptOutput = (start: 6_000, end: 6_000)
 
-    /// What a command printed, or what any tool failed with; not what a tool read, which is in the file.
+    /// What an edit changed, what a command printed, or what any tool failed with; not what a tool read, which is in the file.
     private static func detail(of call: ACPToolCallUpdate) -> String? {
+        if call.status == .completed, call.kind != .execute, let diff = call.diff { return diff }
         guard call.status == .failed || call.status == .completed && call.kind == .execute else { return nil }
 
         var text = call.output ?? ""

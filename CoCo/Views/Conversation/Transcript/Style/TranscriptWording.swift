@@ -50,6 +50,18 @@ nonisolated enum TranscriptWording {
         return "\(name) continues from \(handoff.from.title), with this chat’s history"
     }
 
+    static func plan(_ steps: [PlanStep]) -> String {
+        "\(steps.count { $0.state == .completed }) of \(steps.count) done"
+    }
+
+    static func planStep(_ step: PlanStep) -> String {
+        switch step.state {
+        case .pending:    "\(step.text), not started"
+        case .inProgress: "\(step.text), in progress"
+        case .completed:  "\(step.text), done"
+        }
+    }
+
     static func failed(by name: String) -> String {
         name.isEmpty ? "The response failed." : "\(name) could not finish this response."
     }
@@ -196,6 +208,10 @@ nonisolated enum TranscriptWording {
             return context(change, at: item.date)
         case .providerChanged(let handoff):
             return self.handoff(handoff)
+        case .plan(let steps):
+            return "Plan, \(plan(steps)): \(steps.map(planStep).joined(separator: "; "))"
+        case .notice(let text):
+            return text
         case .executionFailed(let reason, _):
             return reason.isEmpty ? failed(by: assistantName) : "\(failed(by: assistantName)) \(reason)"
         case .turnEnded(let status):

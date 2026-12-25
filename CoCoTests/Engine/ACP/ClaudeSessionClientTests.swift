@@ -454,6 +454,50 @@ struct ClaudeSessionClientTests {
         await client.disconnect()
     }
 
+    /// As Claude Code 2.1.353 says them, but for what a test has no use for.
+    @Test("Servers that failed, requests sent again, another model, edits, limits and costs are told as they come")
+    func tellsRicherTurns() async throws {
+        let claude = Claude()
+        let (client, id) = try await open(claude)
+        let turn = Task { try await client.prompt(sessionID: id, blocks: [.text("one")]) }
+        _ = await claude.message("one")
+        let greeting = #"{"type":"system","subtype":"init","mcp_servers":[{"name":"broken","status":"failed"},{"name":"fine","status":"connected"}],"mcp_server_errors":[{"name":"invalid","type":"invalid_config","message":"bad header Authorization: Bearer abc123"}]}"#
+        await claude.say(
+            // Each turn begins with it, and what is known is not told again.
+            greeting, greeting,
+            #"{"type":"system","subtype":"api_retry","attempt":2,"max_retries":10,"retry_delay_ms":527,"error_status":529,"error":"overloaded"}"#,
+            #"{"type":"system","subtype":"model_refusal_fallback","scope":"local","original_model":"a","fallback_model":"b"}"#,
+            #"{"type":"system","subtype":"model_refusal_fallback","scope":"session","original_model":"a","fallback_model":"b"}"#,
+            #"{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","unifiedWindows":{"five_hour":{"utilization":1}}}}"#,
+            #"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"e","name":"Edit","input":{"file_path":"/a.txt"}}]}}"#,
+            #"{"type":"user","message":{"content":[{"tool_use_id":"e","type":"tool_result","content":"done"}]},"tool_use_result":{"filePath":"/a.txt","structuredPatch":[{"oldStart":1,"oldLines":2,"newStart":1,"newLines":2,"lines":[" one","-two","+TWO"]}]}}"#,
+            #"{"type":"result","total_cost_usd":0.25,"usage":{}}"#
+        )
+        var told : [String] = []
+        var edits: [ToolDiff] = []
+        for await update in client.updates {
+            switch update {
+            case .notice(_, let notice):       told.append(notice.text)
+            case .limitsUpdated(let limits):   told.append("limits \(limits.windows.map(\.used))")
+            case .costUpdated(_, let cost):    told.append("cost \(cost.amount) \(cost.currency)")
+            case .toolCallUpdate(_, let call): edits += [call.diff.flatMap(ToolDiff.init)].compactMap(\.self)
+            default:                           break
+            }
+            if told.last?.hasPrefix("cost") == true { break }
+        }
+        #expect(Set(told.prefix(2)) == [
+            "MCP server “broken” is not available",
+            "MCP server “invalid” is not available: bad header Authorization: Bearer [hidden]",
+        ])
+        #expect(told.dropFirst(2) == [
+            "Trying again (2 of 10): the model is overloaded", "Model changed from a to b", "limits [1.0]", "Plan limit reached", "cost 0.25 USD",
+        ])
+        #expect(edits.map(\.added) == [1] && edits.map(\.removed) == [1])
+        #expect(await client.lastTurnUsage(for: id)?.cost == AgentCost(amount: 0.25, currency: "USD"))
+        await client.disconnect()
+        _ = await outcome(of: turn)
+    }
+
     @Test("The registry answers for Claude's own command line with this client")
     func isWhatTheRegistryBuilds() async throws {
         let profile = ACPAgentProfile(provider: .claudeCode, bridge: .claudeCLI, executable: "/bin/sh")
