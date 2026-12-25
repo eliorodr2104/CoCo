@@ -120,6 +120,22 @@ nonisolated struct TurnUsage: Sendable, Hashable {
         return turn
     }
 
+    /// This and what the same turn had spent before.
+    func after(_ earlier: TurnUsage?) -> TurnUsage {
+        guard let earlier else { return self }
+
+        func sum(_ path: KeyPath<TurnUsage, Int?>) -> Int? {
+            guard let now = self[keyPath: path], let before = earlier[keyPath: path] else { return nil }
+
+            return now + before
+        }
+        var turn = self
+        turn.inputTokens  = sum(\.inputTokens)
+        turn.cachedTokens = sum(\.cachedTokens)
+        turn.outputTokens = sum(\.outputTokens)
+        return turn
+    }
+
     private static func count(_ value: JSONValue?) -> Int? {
         value?.intValue.flatMap { $0 >= 0 ? $0 : nil }
     }

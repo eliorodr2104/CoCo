@@ -70,7 +70,7 @@ Captured directly from CoCo on an M4 MacBook Pro built-in **120 Hz** display via
 
 ## Key Features
 
-- **Unified ACP & CLI registry** — stdio JSON-RPC (`ACPClient`), Claude Code stream-JSON adapter (`ClaudeCLIClient`), Codex exec adapter (`CodexCLIClient`), and bidirectional permission bridging (`ACPPermissionBridge`), plus an optional **`CLIProxyAPI`** endpoint configuration with Keychain-bound secrets and `/v1/models` discovery (chat routing arrives in M5).
+- **Unified ACP & CLI registry** — stdio JSON-RPC (`ACPClient`), Claude Code two-way stream-JSON client (`ClaudeSessionClient`), Codex exec adapter (`CodexCLIClient`), and bidirectional permission bridging (`ACPPermissionBridge`), plus an optional **`CLIProxyAPI`** endpoint configuration with Keychain-bound secrets and `/v1/models` discovery (chat routing arrives in M5).
 - **Native AppKit transcript** (`TranscriptHost`) — bounded timeline projection, prepared text layout, hit-tested file links and actions, syntax-highlighted code blocks, inline Git commit graphs with blended branch lanes, failure rows with `Ask to fix` proposals, and Metal/Core Animation progress cues honoring Reduce Motion.
 - **Composer, multi-quote & attachments** — keyboard navigation, model/effort picker, pasteboard and full-composer drag-and-drop image/file attachments with persistent draft thumbnails and failure retention, multi-quote extraction in Metal with note editing and composer absorption, queue/steer shoulder, and inline approval banners.
 - **Chat toolbar, usage popover & handoff** — clean thread title with rename, scroll-under blur fade, live context ring opening a charts-driven `Context & Usage` popover, empty-chat usage dashboard, and inline provider-handoff dividers when switching agents with preserved history.
@@ -114,7 +114,7 @@ Every provider implements `ACPClientProtocol` (`CoCo/Core/ACP/ACPClientProtocol.
 | Provider | Bridge | Default Command | Auth / Login | MCP Injection |
 | --- | --- | --- | --- | --- |
 | Antigravity (`antigravity`) | `.acp` (`ACPClient`) | `agy acp` | `agy acp --login` | `session/new` (`mcpServers`) |
-| Claude Code (`claudeCode`) | `.claudeCLI` (`ClaudeCLIClient`) | `claude --print --output-format=stream-json --verbose` | `claude` | Temporary `--mcp-config <file>` (`0600`) |
+| Claude Code (`claudeCode`) | `.claudeCLI` (`ClaudeSessionClient`) | `claude --print --verbose --input-format=stream-json --output-format=stream-json` | `claude` | `mcp_set_servers` over standard input |
 | Codex (`codex`) | `.codexCLI` (`CodexCLIClient`) | `codex exec --json --skip-git-repo-check` | `codex login` | Managed by Codex config |
 | Gemini (`gemini`) | `.acp` (`ACPClient`) | `gemini --acp` | Provider CLI login | `session/new` (`mcpServers`) |
 | OpenCode / Mistral / Kimi | `.acp` (`ACPClient`) | Profile-configured | Provider CLI login | `session/new` (`mcpServers`) |

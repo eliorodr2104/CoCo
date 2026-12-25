@@ -9,7 +9,7 @@ CoCo routes every provider through a single `ACPClientProtocol` interface (`CoCo
 | Provider | Bridge | Default Command | Auth / Login Command | MCP Injection |
 |---|---|---|---|---|
 | Antigravity (`antigravity`) | `.acp` (`ACPClient` + `StdioACPTransport`) | `agy acp` | `agy acp --login` | `session/new` → `mcpServers` (`env` as `{name, value}[]`) |
-| Claude Code (`claudeCode`) | `.claudeCLI` (`ClaudeCLIClient`) | `claude --print --output-format=stream-json --verbose` | `claude` | Temporary `--mcp-config <file.json>` |
+| Claude Code (`claudeCode`) | `.claudeCLI` (`ClaudeSessionClient`) | `claude --print --verbose --input-format=stream-json --output-format=stream-json` | `claude` | `mcp_set_servers` over standard input |
 | Codex (`codex`) | `.codexCLI` (`CodexCLIClient`) | `codex exec --json --skip-git-repo-check` | `codex login` | Managed by Codex `config.toml` / future `app-server` bridge |
 | Gemini (`gemini`) | `.acp` (`ACPClient` + `StdioACPTransport`) | `gemini --acp` | Provider CLI login | `session/new` → `mcpServers` |
 
@@ -54,7 +54,7 @@ Onboarding should mark each provider as one of:
 - Shared configs live in `MCPServerConfig` (`CoCo/Models/ACP/MCPServerConfig.swift`), supporting `stdio`, `http`, and `sse` transports.
 - Disabled servers (`isEnabled == false`) are filtered out before session creation.
 - **ACP format (`session/new`):** `env` and `headers` are encoded as arrays of `{"name": "...", "value": "..."}`.
-- **Claude CLI format (`--mcp-config`):** `env` and `headers` are encoded as JSON objects in a temporary file only this account can read (`0600`), deleted when the turn ends. What a crash leaves behind is removed at the next launch.
+- **Claude CLI format (`mcp_set_servers`):** `env` and `headers` are encoded as JSON objects and sent on standard input when the process of a chat starts, with nothing written to disk.
 - **Prompts** reach both CLI bridges on standard input, never as an argument other processes could list.
 
 ## 6. Observed Machine Verification (2026-12-21)

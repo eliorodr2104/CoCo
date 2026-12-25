@@ -21,6 +21,7 @@ actor StdioACPTransport: ACPTransport {
     private let executable : String
     private let arguments  : [String]
     private let environment: [String: String]
+    private let directory  : String?
     private let writeLimit : Duration
     private let lineYield  : AsyncStream<Data>.Continuation
     /// A write waits for the agent to read, which must not keep the actor from stopping it.
@@ -43,11 +44,13 @@ actor StdioACPTransport: ACPTransport {
         executable : String,
         arguments  : [String] = [],
         environment: [String: String] = [:],
+        directory  : String? = nil,
         writeLimit : Duration = .seconds(10)
     ) {
         self.executable  = executable
         self.arguments   = arguments
         self.environment = environment
+        self.directory   = directory
         self.writeLimit  = writeLimit
 
         var capturedContinuation: AsyncStream<Data>.Continuation?
@@ -84,6 +87,7 @@ actor StdioACPTransport: ACPTransport {
         proc.arguments      = arguments
         proc.environment    = Self.mergedEnvironment(with: environment)
         proc.standardInput  = stdin
+        if let directory { proc.currentDirectoryURL = URL(filePath: directory) }
         proc.standardOutput = stdout
         proc.standardError  = stderr
 

@@ -54,7 +54,14 @@ actor ACPProviderRegistry {
                     startingMode     : profile.provider == .claudeCode ? "default" : nil
                 )
             case .claudeCLI:
-                ClaudeCLIClient(profile: profile)
+                ClaudeSessionClient(provider: profile.provider, executable: profile.executable, permissionHandler: handler) { arguments, folder in
+                    StdioACPTransport(
+                        executable : profile.executable,
+                        arguments  : profile.arguments + arguments,
+                        environment: profile.environment,
+                        directory  : folder
+                    )
+                }
             case .codexCLI:
                 CodexAppServerClient(
                     provider         : profile.provider,
