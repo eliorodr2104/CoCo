@@ -55,13 +55,16 @@ nonisolated struct ACPElicitationForm: Sendable {
         }
     }
 
+    /// What is said when the agent has no words of its own. Antigravity sends just these, with the question in the title.
+    private static let wordless = "The agent has a question."
+
     /// The agent's words over all of it.
     private let message: String
     private let fields : [Field]
 
     /// Nil when the agent needs something no card can ask for.
     init?(_ params: JSONValue) {
-        message = params["message"]?.stringValue ?? "The agent has a question."
+        message = params["message"]?.stringValue ?? Self.wordless
 
         let schema   = params["requestedSchema"]
         let known    = schema?["properties"]?.objectValue ?? [:]
@@ -99,13 +102,14 @@ nonisolated struct ACPElicitationForm: Sendable {
             }
             let title  = field["title"]?.stringValue
             let about  = field["description"]?.stringValue
-            let prompt = asked.count == 1 ? message : title ?? about ?? name
+            let isSaid = asked.count == 1 && message != Self.wordless
+            let prompt = isSaid ? message : title ?? about ?? (asked.count == 1 ? message : name)
             let hint: String? = switch kind {
             case .number:  "Answer with a number."
             case .integer: "Answer with a whole number."
             default:       nil
             }
-            let detail = [title, about ?? message, hint].compactMap(\.self).filter { !$0.isEmpty && $0 != prompt }
+            let detail = [title, about ?? message, hint].compactMap(\.self).filter { !$0.isEmpty && $0 != prompt && $0 != Self.wordless }
             fields.append(
                 Field(
                     name       : name,

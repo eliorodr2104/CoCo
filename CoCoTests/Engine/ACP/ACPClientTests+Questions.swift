@@ -20,9 +20,9 @@ extension ACPClientTests {
         return (client, transport)
     }
 
-    private func ask(_ properties: String, required: String = "[]", id: Int = 9, session: String = "s", on transport: ScriptedACPTransport) async {
+    private func ask(_ properties: String, required: String = "[]", id: Int = 9, session: String = "s", message: String = "Pick", on transport: ScriptedACPTransport) async {
         await transport.emitRaw(Data(
-            #"{"jsonrpc":"2.0","id":\#(id),"method":"elicitation/create","params":{"mode":"form","sessionId":"\#(session)","message":"Pick","requestedSchema":{"type":"object","properties":{\#(properties)},"required":\#(required)}}}"#.utf8
+            #"{"jsonrpc":"2.0","id":\#(id),"method":"elicitation/create","params":{"mode":"form","sessionId":"\#(session)","message":"\#(message)","requestedSchema":{"type":"object","properties":{\#(properties)},"required":\#(required)}}}"#.utf8
         ))
     }
 
@@ -106,6 +106,13 @@ extension ACPClientTests {
             prompt: "Sizes", detail: "Which sizes?",
             options: [.init(id: "s", label: "Small"), .init(id: "l", label: "Large")],
             allowsMultipleSelection: true, allowsOther: false
+        ))
+        // Antigravity's own words over a single question, which is then in its title.
+        await ask(#""q1":{\#(Self.one)}"#, id: 11, message: "The agent has a question.", on: transport)
+        #expect(await person.question(3)?.kind == .question(
+            prompt: "Color", detail: nil,
+            options: [.init(id: "r", label: "Red", detail: "Warm"), .init(id: "b", label: "Blue")],
+            allowsMultipleSelection: false, allowsOther: false
         ))
         await client.disconnect()
     }
