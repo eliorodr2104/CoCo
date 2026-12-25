@@ -14,6 +14,8 @@ nonisolated enum ModelProvider: String, Sendable, CaseIterable, Codable, Identif
     case gemini
     case openRouter
     case ollama
+    case cliProxy
+    case customAPI
 
     var id: String { rawValue }
 
@@ -41,6 +43,10 @@ nonisolated enum ModelProvider: String, Sendable, CaseIterable, Codable, Identif
                 "Gemini"
             case .ollama:
                 "Ollama"
+            case .cliProxy:
+                "CLIProxyAPI"
+            case .customAPI:
+                "Custom API"
         }
     }
 
@@ -61,7 +67,7 @@ nonisolated enum ModelProvider: String, Sendable, CaseIterable, Codable, Identif
                 "ProviderKimi"
             case .gemini:
                 "ProviderGemini"
-            case .openRouter, .ollama:
+            case .openRouter, .ollama, .cliProxy, .customAPI:
                 nil
         }
     }
@@ -71,7 +77,7 @@ nonisolated enum ModelProvider: String, Sendable, CaseIterable, Codable, Identif
         switch self {
             case .openAIAPI, .anthropic, .gemini, .openRouter:
                 "API"
-            case .antigravity, .claudeCode, .codex, .openCode, .mistral, .kimi, .ollama:
+            case .antigravity, .claudeCode, .codex, .openCode, .mistral, .kimi, .ollama, .cliProxy, .customAPI:
                 nil
         }
     }
@@ -99,6 +105,10 @@ nonisolated enum ModelProvider: String, Sendable, CaseIterable, Codable, Identif
                 "sparkles"
             case .ollama:
                 "desktopcomputer"
+            case .cliProxy:
+                "arrow.triangle.branch"
+            case .customAPI:
+                "server.rack"
         }
     }
 
@@ -106,7 +116,7 @@ nonisolated enum ModelProvider: String, Sendable, CaseIterable, Codable, Identif
     /// account has is not for CoCo to know. Claude's names always mean its newest ones.
     var defaultModels: [String] {
         switch self {
-            case .antigravity, .codex, .gemini, .openCode, .mistral, .kimi:
+            case .antigravity, .codex, .gemini, .openCode, .mistral, .kimi, .cliProxy, .customAPI:
                 [""]
             case .claudeCode:
                 ["", "opus", "sonnet", "haiku"]

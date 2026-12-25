@@ -1374,7 +1374,10 @@ final class ConversationViewModel {
 
                 // Reconcile advertised session options and apply the requested selection without
                 // silently swapping models on rejection (`COCO-009`).
-                let advertised = await client.sessionOptions(sessionID: sessionID)
+                // The tool that carries an API profile only knows its own maker's models, not the server's.
+                let advertised = APIProfileKind(provider: provider) == nil
+                    ? await client.sessionOptions(sessionID: sessionID)
+                    : .providerDefault
                 guard self.owns(turn) else { return }
                 if self.conversationID == activeConversationID {
                     self.composer.applyLiveSessionOptions(advertised, for: provider)

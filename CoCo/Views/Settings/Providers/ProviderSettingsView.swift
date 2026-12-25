@@ -20,6 +20,10 @@ struct ProviderSettingsView: View {
     @State
     private var openProvider: ModelProvider?
 
+    /// The API profile shown, one at a time.
+    @State
+    private var shownProfile = APIProfileKind.cliProxy
+
     @State
     private var isRefreshing = false
 
@@ -47,7 +51,8 @@ struct ProviderSettingsView: View {
                 .disabled(isRefreshing)
                 .help("Re-scan local agent executables.")
             } content: {
-                ForEach(results) { result in
+                // The others are servers, and have their own section.
+                ForEach(results.filter { APIProfileKind(provider: $0.provider) == nil }) { result in
                     let availability = ProviderAvailability(result: result, connection: connections[result.provider])
                     let guide = ProviderGuide(
                         result            : result,
@@ -85,13 +90,21 @@ struct ProviderSettingsView: View {
             }
             .animation(reducesMotion ? nil : .smooth(duration: 0.3), value: openProvider)
 
-            CLIProxySettingsForm(store: services.cliProxy)
+            if let store = services.apiProfiles.first(where: { $0.kind == shownProfile }) {
+                CLIProxySettingsForm(store: store, kind: $shownProfile)
+            }
         }
         .task {
             await refresh()
         }
         .onChange(of: arrival, initial: true) {
-            if case .agent(let provider) = arrival?.item { openProvider = provider }
+            guard case .agent(let provider) = arrival?.item else { return }
+
+            if let kind = APIProfileKind(provider: provider) {
+                shownProfile = kind
+            } else {
+                openProvider = provider
+            }
         }
     }
 

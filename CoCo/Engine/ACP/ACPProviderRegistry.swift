@@ -9,6 +9,8 @@ actor ACPProviderRegistry {
     private let mcpStore         : MCPServerStore?
     private var profiles         : [ModelProvider: ACPAgentProfile]
     private var overrides        : [ModelProvider: ACPAgentProfile] = [:]
+    /// The servers of the person's that chats can go to. Their keys are not here: each is read when its tool starts.
+    private var apiProfiles      : [APIProfileKind: CLIProxyConfiguration] = [:]
     private var mcpServers       : [MCPServerConfig]
     private var projectMCP       : [UUID: [MCPServerConfig]] = [:]
     private var clients          : [ModelProvider: any ACPClientProtocol] = [:]
@@ -70,7 +72,8 @@ actor ACPProviderRegistry {
                         arguments  : profile.arguments + ["app-server"],
                         environment: profile.environment
                     ),
-                    permissionHandler: handler
+                    permissionHandler: handler,
+                    modelProvider    : profile.modelProvider
                 )
             }
         }
@@ -111,12 +114,49 @@ actor ACPProviderRegistry {
     }
 
     func profile(for provider: ModelProvider) -> ACPAgentProfile? {
-        profiles[provider]
+        #if os(macOS)
+        if let kind = APIProfileKind(provider: provider), let settings = apiProfiles[kind], let tool = tool(of: settings) {
+            return settings.agentProfile(of: kind, through: tool)
+        }
+        #endif
+        return profiles[provider]
+    }
+
+    #if os(macOS)
+    /// Applies to the next connection, as `setProfile(_:)` does.
+    func setAPIProfile(
+        _ settings: CLIProxyConfiguration,
+        for kind  : APIProfileKind
+    ) async {
+        let isKept = keepForTurns(kind.provider)
+        apiProfiles[kind] = settings
+        if !isKept {
+            await disconnect(provider: kind.provider)
+        }
+    }
+
+    /// The person's own Claude or Codex, wherever they said it is. One reached through an ACP adapter cannot do it.
+    private func tool(of settings: CLIProxyConfiguration) -> ACPAgentProfile? {
+        let runner = settings.usedRunner
+        let own    = profiles[runner.provider]
+        return own?.bridge == runner.bridge ? own : ACPAgentProfile.defaultProfiles[runner.provider]
+    }
+    #endif
+
+    /// What the agent is started with, the key of an API profile included: it goes to the client and is not kept.
+    private func launchProfile(for provider: ModelProvider) throws(ACPError) -> ACPAgentProfile {
+        #if os(macOS)
+        if let kind = APIProfileKind(provider: provider), let settings = apiProfiles[kind], let tool = tool(of: settings) {
+            return try settings.launchProfile(of: kind, through: tool, secret: secret)
+        }
+        #endif
+        guard let profile = profiles[provider] else { throw .unsupportedProvider(provider) }
+        return profile
     }
 
     /// What the agent that answers now was started with: the profile in use, unless it changed under a turn.
     func connectedProfile(for provider: ModelProvider) -> ACPAgentProfile? {
-        outgoing[provider] ?? profiles[provider]
+        outgoing[provider] ?? profile(for: provider)
     }
 
     /// Applies to the next connection. Turns under way finish on the one they have.
@@ -285,10 +325,7 @@ actor ACPProviderRegistry {
         if let existing = clients[provider] {
             return existing
         }
-        guard let profile = profiles[provider] else {
-            throw .unsupportedProvider(provider)
-        }
-        let created = clientFactory(profile, permissionHandler, diagnostics)
+        let created = clientFactory(try launchProfile(for: provider), permissionHandler, diagnostics)
         clients[provider]  = created
         outgoing[provider] = nil
         return created
@@ -299,11 +336,15 @@ actor ACPProviderRegistry {
         provider  : ModelProvider,
         for turnID: UUID? = nil
     ) async throws(ACPError) -> any ACPClientProtocol {
-        if let turnID {
-            turns[turnID] = provider
-        } else if outgoing[provider] != nil {
+        // A new turn may join the earlier connection, but not when that one leads to a server the person has left.
+        if turnID != nil, APIProfileKind(provider: provider) != nil {
+            // The turn before it can be over and not have let go of it yet.
+            for _ in 0..<20 where outgoing[provider] != nil { try? await Task.sleep(for: .milliseconds(50)) }
+        }
+        if outgoing[provider] != nil, turnID == nil || APIProfileKind(provider: provider) != nil {
             throw .notReady("\(provider.title) is still answering with its earlier settings. Try again once it is done.")
         }
+        if let turnID { turns[turnID] = provider }
         if let opening = connecting[provider] {
             return try await opening.value.get()
         }

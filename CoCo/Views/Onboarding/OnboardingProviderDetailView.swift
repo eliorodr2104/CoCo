@@ -163,7 +163,11 @@ struct OnboardingProviderDetailView: View {
                 .contentTransition(.opacity)
 
             if !OnboardingViewModel.answersInChats(provider) {
-                Text("You can prepare it now. CoCo will chat with it once it supports direct APIs and local models.")
+                Text(
+                    APIProfileKind(provider: provider) == nil
+                        ? "You can prepare it now. CoCo will chat with it once it supports direct APIs and local models."
+                        : "To chat with it, set up its API profile in Settings → Providers."
+                )
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)

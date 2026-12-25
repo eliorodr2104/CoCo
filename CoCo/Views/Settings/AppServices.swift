@@ -22,7 +22,8 @@ final class AppServices {
     let importedUsage    : UsageLedger
     let sessionReader    : LocalSessionReader
     let attachmentStore  : AttachmentStore
-    let cliProxy         : CLIProxyStore
+    /// The servers chats can go to, one for each `APIProfileKind`.
+    let apiProfiles      : [CLIProxyStore]
     let appearanceTransition = AppearanceTransition()
     #if DEBUG
     let debugPreview = DebugPreviewState()
@@ -130,7 +131,12 @@ final class AppServices {
         self.importedUsage     = importedUsage
         self.sessionReader     = sessionReader
         self.attachmentStore   = attachmentStore
-        self.cliProxy          = cliProxy ?? CLIProxyStore()
+        let proxy        = cliProxy ?? CLIProxyStore()
+        let apiProfiles  = APIProfileKind.allCases.map { $0 == proxy.kind ? proxy : proxy.sibling($0) }
+        self.apiProfiles = apiProfiles
+        for profile in apiProfiles {
+            profile.onChange = { [kind = profile.kind] in await registry.setAPIProfile($0, for: kind) }
+        }
 
         var initialAllowSafeReads = false
         var stateFile = PreservedJSONFile(url: stateURL)
@@ -151,7 +157,7 @@ final class AppServices {
 
         restoration = Task {
             await registry.loadPersistedState()
-            await self.cliProxy.load()
+            for profile in apiProfiles { await profile.load() }
             await permissionPolicy.load()
             await permissionPolicy.setAllowsSafeReads(initialAllowSafeReads)
             let loaded = await preferencesStore.load()
@@ -272,7 +278,7 @@ final class AppServices {
     func finishWrites() async {
         await writes.finish()
         await acpRegistry.finishWrites()
-        await cliProxy.finishWrites()
+        for profile in apiProfiles { await profile.finishWrites() }
     }
 
     /// Counts a finished turn in the usage history and keeps the plan limits that came with it.

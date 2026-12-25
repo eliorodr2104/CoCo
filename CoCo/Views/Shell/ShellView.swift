@@ -308,6 +308,9 @@ struct ShellView: View {
         .onChange(of: services.projectOverrides) {
             model.applyPreferredProvider()
         }
+        .onChange(of: services.apiProfiles.map(\.configuration), initial: true) {
+            model.offerAPIProfiles()
+        }
         #endif
     }
 

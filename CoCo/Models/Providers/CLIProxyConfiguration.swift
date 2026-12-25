@@ -1,17 +1,29 @@
 import Foundation
 
-/// What CoCo remembers about the person's CLIProxyAPI server. The API key is not here: it is in the Keychain,
-/// under the server it was given for.
+/// What CoCo remembers about a server chats can go to, CLIProxyAPI or another `APIProfileKind`. The API key is not
+/// here: it is in the Keychain, under the server it was given for.
 nonisolated struct CLIProxyConfiguration: Sendable, Codable, Equatable {
-
-    /// Where CLIProxyAPI listens unless told otherwise. Only shown as a hint, never used by itself.
-    static let suggestedBaseURL = "http://127.0.0.1:8317"
 
     var isEnabled     = false
     var baseURLString = ""
     /// The `CLIProxyEndpoint.origin` the saved API key belongs to; nil when none is saved.
     var keyOrigin     : String?
     var lastTestedAt  : Date?
+    /// Nil in files of earlier versions, as is `modelIDs`.
+    var runner        : APIRunner?
+    /// What the server listed when it was last tested, to choose from in a chat.
+    var modelIDs      : [String]?
+
+    var usedRunner: APIRunner { runner ?? .claude }
+
+    /// Chats can be sent to it.
+    var isInUse: Bool { isEnabled && endpoint != nil }
+
+    /// Until the server has listed its models, the choice is left to the tool.
+    var offeredModels: [ModelInfo] {
+        let ids = modelIDs ?? []
+        return (ids.isEmpty ? [""] : ids).map { CLIProxyModel(id: $0).info }
+    }
 
     var endpoint: CLIProxyEndpoint? {
         try? CLIProxyEndpoint(baseURLString)

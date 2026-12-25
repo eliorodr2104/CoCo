@@ -178,6 +178,16 @@ final class ShellModel {
         }
     }
 
+    /// Offers the API profiles that are in use, with the models their servers listed.
+    func offerAPIProfiles() {
+        let composer = conversation.composer
+        for profile in services.apiProfiles {
+            composer.catalogues[profile.kind.provider] = profile.configuration.offeredModels
+        }
+        let unused = services.apiProfiles.filter { !$0.configuration.isInUse }.map(\.kind.provider)
+        composer.offeredProviders = ModelProvider.allCases.filter { !unused.contains($0) }
+    }
+
     /// Selects a project's preferred provider for the next session; a running chat is left alone.
     func applyPreferredProvider() {
         let composer = conversation.composer

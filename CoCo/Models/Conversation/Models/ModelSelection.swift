@@ -39,7 +39,7 @@ nonisolated struct ModelSelection: Sendable, Hashable, Codable {
                 [.low, .medium, .high]
             case .ollama:
                 [.low, .high]
-            case .openRouter, .openCode, .mistral, .kimi:
+            case .openRouter, .openCode, .mistral, .kimi, .cliProxy, .customAPI:
                 []
         }
     }

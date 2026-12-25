@@ -2,10 +2,12 @@
 import Foundation
 import Observation
 
-/// The person's CLIProxyAPI server: its settings, its key and what the last test said. It connects only when asked to.
+/// One server chats can go to: its settings, its key and what the last test said. It connects only when asked to.
 @Observable
 @MainActor
 final class CLIProxyStore {
+
+    let kind: APIProfileKind
 
     private(set) var configuration = CLIProxyConfiguration()
     private(set) var state         = CLIProxyConnectionState.unconfigured
@@ -17,8 +19,13 @@ final class CLIProxyStore {
     private(set) var saveError     : String?
 
     private let file    : CLIProxyConfigurationFile
-    private let keychain: CLIProxyKeychain
+    private var keychain: CLIProxyKeychain
     private let client  : CLIProxyClient
+
+    /// Told, in order, of the settings once they are read and of every change that matters to a chat. A key that was
+    /// replaced is one too, though the settings are the same.
+    @ObservationIgnored
+    var onChange: (@Sendable (CLIProxyConfiguration) async -> Void)?
 
     @ObservationIgnored
     private var writes = SerialTasks()
@@ -27,19 +34,34 @@ final class CLIProxyStore {
     private var probing: Task<Void, Never>?
 
     init(
+        kind    : APIProfileKind = .cliProxy,
         file    : CLIProxyConfigurationFile = CLIProxyConfigurationFile(),
         keychain: CLIProxyKeychain = CLIProxyKeychain(),
         client  : CLIProxyClient = CLIProxyClient()
     ) {
+        self.kind     = kind
         self.file     = file
         self.keychain = keychain
         self.client   = client
+        self.keychain.scope = kind.keychainScope
+    }
+
+    /// Another profile, which keeps its settings beside this one's.
+    func sibling(_ kind: APIProfileKind) -> CLIProxyStore {
+        CLIProxyStore(kind: kind, file: file.sibling(for: kind), keychain: keychain, client: client)
     }
 
     func load() async {
         configuration = await file.load()
         state         = configuration.restingState
         isLoaded      = true
+        await onChange?(configuration)
+    }
+
+    func setRunner(_ runner: APIRunner) {
+        guard runner != configuration.usedRunner else { return }
+
+        update { $0.runner = runner }
     }
 
     func setEnabled(_ isEnabled: Bool) {
@@ -56,6 +78,7 @@ final class CLIProxyStore {
         update {
             $0.baseURLString = address
             $0.lastTestedAt  = nil
+            $0.modelIDs      = nil
         }
         keyError = nil
         forgetTest()
@@ -147,7 +170,10 @@ final class CLIProxyStore {
             guard !Task.isCancelled else { return }
 
             state = result
-            update { $0.lastTestedAt = .now }
+            update(isForChats: false) {
+                $0.lastTestedAt = .now
+                if case .connected(let models) = result { $0.modelIDs = models.map(\.id) }
+            }
         }
         probing = task
         await task.value
@@ -167,15 +193,21 @@ final class CLIProxyStore {
         await writes.finish()
     }
 
-    private func update(_ change: (inout CLIProxyConfiguration) -> Void) {
+    /// `isForChats` is false for what the test found: the tools under way go on as they are.
+    private func update(
+        isForChats: Bool = true,
+        _ change  : (inout CLIProxyConfiguration) -> Void
+    ) {
         change(&configuration)
-        writes.add { [weak self, file, configuration] in
+        writes.add { [weak self, file, configuration, onChange = isForChats ? onChange : nil] in
             do {
                 try await file.save(configuration)
                 await self?.saved(nil)
             } catch {
                 await self?.saved("These settings work until you quit CoCo, but could not be saved. \(error.localizedDescription)")
             }
+            // Last, as it can wait for a tool to end.
+            await onChange?(configuration)
         }
     }
 

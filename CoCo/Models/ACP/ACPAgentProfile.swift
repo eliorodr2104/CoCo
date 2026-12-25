@@ -16,6 +16,8 @@ nonisolated struct ACPAgentProfile: Sendable, Hashable, Codable, Identifiable {
     var arguments  : [String]
     var environment: [String: String]
     var loginHint  : String?
+    /// For Codex through a server of the person's; nil is OpenAI's own.
+    var modelProvider: CodexModelProvider?
 
     var id: ModelProvider { provider }
 

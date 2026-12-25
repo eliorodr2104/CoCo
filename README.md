@@ -70,7 +70,7 @@ Captured directly from CoCo on an M4 MacBook Pro built-in **120 Hz** display via
 
 ## Key Features
 
-- **Unified ACP & CLI registry** — stdio JSON-RPC (`ACPClient`), Claude Code two-way stream-JSON client (`ClaudeSessionClient`), Codex exec adapter (`CodexCLIClient`), and bidirectional permission bridging (`ACPPermissionBridge`), plus an optional **`CLIProxyAPI`** endpoint configuration with Keychain-bound secrets and `/v1/models` discovery (chat routing arrives in M5).
+- **Unified ACP & CLI registry** — stdio JSON-RPC (`ACPClient`), Claude Code two-way stream-JSON client (`ClaudeSessionClient`), Codex exec adapter (`CodexCLIClient`), and bidirectional permission bridging (`ACPPermissionBridge`), plus **API profiles** (`CLIProxyAPI`, Ollama, OpenRouter, custom) that run chats through Claude Code or Codex against your own server, with Keychain-bound secrets and `/v1/models` discovery.
 - **Native AppKit transcript** (`TranscriptHost`) — bounded timeline projection, prepared text layout, hit-tested file links and actions, syntax-highlighted code blocks, inline Git commit graphs with blended branch lanes, failure rows with `Ask to fix` proposals, and Metal/Core Animation progress cues honoring Reduce Motion.
 - **Composer, multi-quote & attachments** — keyboard navigation, model/effort picker, pasteboard and full-composer drag-and-drop image/file attachments with persistent draft thumbnails and failure retention, multi-quote extraction in Metal with note editing and composer absorption, queue/steer shoulder, and inline approval banners.
 - **Chat toolbar, usage popover & handoff** — clean thread title with rename, scroll-under blur fade, live context ring opening a charts-driven `Context & Usage` popover, empty-chat usage dashboard, and inline provider-handoff dividers when switching agents with preserved history.
@@ -118,9 +118,9 @@ Every provider implements `ACPClientProtocol` (`CoCo/Core/ACP/ACPClientProtocol.
 | Codex (`codex`) | `.codexCLI` (`CodexCLIClient`) | `codex exec --json --skip-git-repo-check` | `codex login` | Managed by Codex config |
 | Gemini (`gemini`) | `.acp` (`ACPClient`) | `gemini --acp` | Provider CLI login | `session/new` (`mcpServers`) |
 | OpenCode / Mistral / Kimi | `.acp` (`ACPClient`) | Profile-configured | Provider CLI login | `session/new` (`mcpServers`) |
-| `CLIProxyAPI` | `CLIProxyClient` (discovery) | Loopback `http://` or remote `https://` | Optional API key in Keychain (bound to `scheme://host:port`) | Model discovery (`/v1/models`) today; chat routing in M5 |
+| API profiles: `CLIProxyAPI`, Ollama, OpenRouter, custom | `.claudeCLI` or `.codexCLI`, as chosen; `CLIProxyClient` lists `/v1/models` | `claude` or `codex app-server`, against a loopback `http://` or remote `https://` server | Optional API key in Keychain (bound to `scheme://host:port`), passed only in the child environment | As the chosen bridge |
 
-OpenAI API, Anthropic API, OpenRouter, and Ollama profiles are listed in Settings as direct-API / local slots for M5. See [docs/onboarding/ACP_SETUP.md](docs/onboarding/ACP_SETUP.md) for binary discovery locations, capability flags, permission flow, and verification notes.
+OpenAI API and Anthropic API are listed in Settings as direct-API slots for M5. See [docs/onboarding/ACP_SETUP.md](docs/onboarding/ACP_SETUP.md) for binary discovery locations, capability flags, permission flow, and verification notes.
 
 </details>
 
@@ -184,7 +184,7 @@ Work is tracked locally in [docs/issues/INDEX.md](docs/issues/INDEX.md) across s
 2. **M2 · Sidebar UI/UX Rework** *(done)* — Living Glass Tree, node-aligned selection capsule, pill search, compact filter boxes, waiting-chat alerts, `Pinned` / `Archived`.
 3. **M3 · File Inspector & In-App Terminal** *(backlog)* — native file reader/editor drawer (`COCO-016`) and in-app PTY terminal.
 4. **M4 · Settings UI/UX Rework** *(done)* — native macOS shell with CoCo polish, sliding segmented picker, scope/override badges, guided provider & MCP setup, readable permissions & diagnostics (`COCO-008`).
-5. **M5 · Real Provider Chat, Direct APIs & Proxy** *(backlog)* — direct HTTP clients (`OpenAI API`, `Anthropic API`, `OpenRouter`, `Ollama`), `CLIProxyAPI` chat routing, and full E2E verification.
+5. **M5 · Real Provider Chat, Direct APIs & Proxy** *(backlog)* — API profiles through Claude Code and Codex (done), `OpenAI API` and `Anthropic API` slots, and full E2E verification.
 6. **M6 · Multi-Agent UI/UX & Orchestration** *(backlog)* — live parallel agent overview, delegated tasks, permission routing, comparison & handoff (`COCO-021`).
 7. **M7 · Power Features & Productivity** *(backlog)* — transcript find (`⌘F`), advanced worktrees/PR views, reusable prompts & skills, command palette (`⌘K`), context compaction, opt-in preview.
 

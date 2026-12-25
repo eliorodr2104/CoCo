@@ -25,6 +25,8 @@ actor CodexAppServerClient: ACPClientProtocol {
     private let updatesYield     : AsyncStream<ACPSessionUpdate>.Continuation
     private let peer             : JSONRPCPeer
     private let permissionHandler: (any ACPPermissionHandling)?
+    /// The server its threads talk to; nil is the one Codex is set up for.
+    private let modelProvider    : CodexModelProvider?
 
     private var state  : ACPConnectionState = .disconnected
     private var threads: [String: Thread] = [:]
@@ -35,11 +37,13 @@ actor CodexAppServerClient: ACPClientProtocol {
     init(
         provider         : ModelProvider = .codex,
         transport        : any ACPTransport,
-        permissionHandler: (any ACPPermissionHandling)? = nil
+        permissionHandler: (any ACPPermissionHandling)? = nil,
+        modelProvider    : CodexModelProvider? = nil
     ) {
         self.provider          = provider
         self.peer              = JSONRPCPeer(transport: transport)
         self.permissionHandler = permissionHandler
+        self.modelProvider     = modelProvider
         (updates, updatesYield) = AsyncStream.makeStream()
     }
 
@@ -103,13 +107,18 @@ actor CodexAppServerClient: ACPClientProtocol {
         mcpServers : [MCPServerConfig],
         from origin: SessionOrigin
     ) async throws(ACPError) -> OpenedSession {
-        let settings: [String: JSONValue] = [
+        var config: [String: JSONValue] = ["mcp_servers": Self.servers(mcpServers)]
+        if let modelProvider {
+            config["model_providers"] = .object([CodexModelProvider.id: modelProvider.json])
+        }
+        var settings: [String: JSONValue] = [
             "cwd"              : .string(cwd),
             "approvalPolicy"   : .string("on-request"),
             "approvalsReviewer": .string("user"),
             "sandbox"          : .string("workspace-write"),
-            "config"           : .object(["mcp_servers": Self.servers(mcpServers)]),
+            "config"           : .object(config),
         ]
+        if modelProvider != nil { settings["modelProvider"] = .string(CodexModelProvider.id) }
         let known: (method: String, id: String)? = switch origin {
         case .new:            nil
         case .resume(let id): ("thread/resume", id)

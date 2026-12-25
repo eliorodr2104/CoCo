@@ -1,12 +1,17 @@
 #if os(macOS)
 import SwiftUI
 
-/// Sets up the person's CLIProxyAPI server: its address, its key, and a test of both. Its cards go in a `SettingsPane`.
+/// Sets up a server chats can go to: its address, what carries the chats, its key, and a test. Its cards go in a
+/// `SettingsPane`.
 struct CLIProxySettingsForm: View {
 
     private static let shownModels = 6
 
     let store: CLIProxyStore
+
+    /// Which profile is shown; `store` is that one's.
+    @Binding
+    var kind: APIProfileKind
 
     @State
     private var addressDraft = ""
@@ -40,21 +45,25 @@ struct CLIProxySettingsForm: View {
             connectionSection
         }
         .disabled(!store.isLoaded)
-        .onChange(of: configuration.baseURLString, initial: true) {
-            addressDraft = configuration.baseURLString
+        .onChange(of: configuration.baseURLString, initial: true, showAddress)
+        .onChange(of: store.kind) {
+            // What was typed for one server is not for the next.
+            showAddress()
+            endKeyEntry()
         }
     }
 
     private var serverSection: some View {
         SettingsSection(
-            title : "CLIProxyAPI",
-            footer: "Lists the models of a server you run. Chats do not go through it yet."
+            title : "API Profiles",
+            footer: "Chats run in Claude Code or Codex on this Mac, and ask this server for the answers.",
+            item  : .agent(store.kind.provider)
         ) {
-            StatusPill(title: "Proxy")
+            SettingsSegmented(title: "API profile", values: APIProfileKind.allCases, label: \.title, selection: $kind)
         } content: {
-            SettingsRow(.proxyServer, detail: "Plain http:// works only on this Mac. When off, CoCo asks nothing of it.") {
+            SettingsRow(.proxyServer, detail: "Shows \(store.kind.title) in the model picker. When off, CoCo asks nothing of it.") {
                 Toggle(
-                    "Enable CLIProxyAPI",
+                    SettingsItem.proxyServer.title,
                     isOn: Binding(
                         get: { configuration.isEnabled },
                         set: { store.setEnabled($0) }
@@ -62,10 +71,22 @@ struct CLIProxySettingsForm: View {
                 )
             }
 
+            SettingsRow("Runs through", detail: "Claude needs the Messages API on the server, Codex the Responses API.") {
+                SettingsSegmented(
+                    title    : "Runs through",
+                    values   : APIRunner.allCases,
+                    label    : \.title,
+                    selection: Binding(
+                        get: { configuration.usedRunner },
+                        set: { store.setRunner($0) }
+                    )
+                )
+            }
+
             HStack(alignment: .top, spacing: 10) {
                 CoCoTextField(
                     title       : "Base URL",
-                    placeholder : "e.g. \(CLIProxyConfiguration.suggestedBaseURL)",
+                    placeholder : store.kind.suggestedBaseURL.isEmpty ? "https://…" : "e.g. \(store.kind.suggestedBaseURL)",
                     text        : $addressDraft,
                     isMonospaced: true,
                     error       : addressProblem?.localizedDescription
@@ -103,7 +124,7 @@ struct CLIProxySettingsForm: View {
             } else {
                 VStack(alignment: .leading, spacing: 10) {
                     CoCoAPIKeyField(
-                        title               : "API key (if the server asks for one)",
+                        title               : store.kind.needsKey ? "API key" : "API key (if the server asks for one)",
                         key                 : $keyDraft,
                         showsKeychainCaption: true,
                         onSave              : saveKey
@@ -133,7 +154,7 @@ struct CLIProxySettingsForm: View {
 
     private func strandedKeyNotice(_ earlier: String) -> some View {
         SettingsNotice(
-            message: "The saved key was given for \(earlier). CoCo does not send it to any other server. "
+            message: "The saved key was given for \(earlier). CoCo does not send it to any other server, and chats wait. "
                 + "Enter it again, or confirm that this server may have it."
         ) {
             if configuration.endpoint != nil {
@@ -213,6 +234,12 @@ struct CLIProxySettingsForm: View {
         return rest > 0 ? "\(names) and \(rest) more" : names
     }
 
+    /// A profile without an address starts from the usual one, which is only used once it is saved.
+    private func showAddress() {
+        let saved    = configuration.baseURLString
+        addressDraft = saved.isEmpty ? store.kind.suggestedBaseURL : saved
+    }
+
     private func saveAddress() {
         // What is wrong with it is already shown under the field.
         try? store.setBaseURL(addressDraft)
@@ -233,9 +260,14 @@ struct CLIProxySettingsForm: View {
     }
 }
 
-#Preview("CLIProxyAPI · Dark") {
+#Preview("API Profiles · Dark") {
+    @Previewable @State var kind = APIProfileKind.cliProxy
+    @Previewable @State var services = AppServices.makePreviewServices()
+
     SettingsPane {
-        CLIProxySettingsForm(store: AppServices.makePreviewServices().cliProxy)
+        if let store = services.apiProfiles.first(where: { $0.kind == kind }) {
+            CLIProxySettingsForm(store: store, kind: $kind)
+        }
     }
     .frame(width: 640, height: 640)
         .preferredColorScheme(.dark)

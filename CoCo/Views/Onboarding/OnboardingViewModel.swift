@@ -251,7 +251,7 @@ final class OnboardingViewModel {
         switch provider {
         case .claudeCode, .codex, .antigravity, .openCode, .mistral, .kimi:
             .cli
-        case .openAIAPI, .anthropic, .gemini, .openRouter:
+        case .openAIAPI, .anthropic, .gemini, .openRouter, .cliProxy, .customAPI:
             .api
         case .ollama:
             .localServer
