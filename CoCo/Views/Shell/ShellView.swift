@@ -46,9 +46,17 @@ struct ShellView: View {
     @State
     private var isLeavingOnboarding: Bool = false
 
+    /// The way out before a restart into a new version, and the way in after it.
+    @State
+    private var curtain = UpdateCurtain()
+
     /// Whether the sidebar is there.
     @State
     private var columns: NavigationSplitViewVisibility = .automatic
+
+    /// Where the chat is in the window, for its title to make room when something comes to the toolbar.
+    @State
+    private var pane: CGRect = .zero
 
     /// The usage under the toolbar's ring.
     @State
@@ -103,6 +111,23 @@ struct ShellView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: showsOnboarding)
+        .overlay {
+            if let highlights = services.updates.whatsNew, !showsOnboarding {
+                WhatsNewCard(
+                    highlights: highlights,
+                    onOpen    : { tab in
+                        services.requestedSettingsTab = tab
+                        openSettings()
+                    },
+                    onDismiss : services.updates.dismissWhatsNew
+                )
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: services.updates.whatsNew == nil)
+        .background {
+            WindowAnchor(view: curtain.anchor(isArriving: services.updates.isArriving))
+        }
         .departureMark(departure.marks.window)
         .environment(\.departureMarks, departure.marks)
         .environment(\.cocoTheme, services.activeTheme)
@@ -143,6 +168,14 @@ struct ShellView: View {
         }
         .onChange(of: onboarding.defaultPermissionMode) {
             syncPreferencesToServices()
+        }
+        .task {
+            services.updates.closeCurtain = { [curtain] in await curtain.close() }
+            services.updates.openCurtain  = { [curtain] in curtain.reopen() }
+            guard services.updates.isArriving else { return }
+
+            await curtain.open(ground: NSColor(Color(services.activeTheme.groundColorName))) { model.isRestored }
+            services.updates.noteArrival()
         }
         .task {
             await model.restore()
@@ -212,6 +245,13 @@ struct ShellView: View {
                     }
 
                     ToolbarSpacer(.flexible)
+
+                    if services.updates.showsBadge {
+                        ToolbarItem(placement: .primaryAction) {
+                            UpdateBadge(model: services.updates, theme: services.activeTheme)
+                        }
+                        .sharedBackgroundVisibility(.hidden)
+                    }
 
                     ToolbarItemGroup(placement: .primaryAction) {
                         contextButton
@@ -557,7 +597,11 @@ struct ShellView: View {
         .onGeometryChange(for: CGRect.self) { proxy in
             proxy.frame(in: .global)
         } action: { frame in
-            toolbar.place(in: frame)
+            pane = frame
+            toolbar.place(in: frame, taken: services.updates.showsBadge ? UpdateBadge.width : 0)
+        }
+        .onChange(of: services.updates.showsBadge) { _, showsBadge in
+            toolbar.place(in: pane, taken: showsBadge ? UpdateBadge.width : 0)
         }
         .task(id: [conversation.conversationID.uuidString, conversation.composer.modelSelection.provider.rawValue]) {
             await conversation.offerPermissionModes()

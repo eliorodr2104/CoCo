@@ -322,6 +322,13 @@ final class ShellModel {
         return snapshot
     }
 
+    /// Whether an agent works, or waits for an answer, in any chat.
+    var hasRunningTurn: Bool {
+        sidebar.projects.contains { project in
+            project.threads.contains { $0.status == .working || $0.status == .waiting }
+        }
+    }
+
     /// Saves everything as it is, half an answer included, then ends the agents, which outlive the app otherwise.
     func prepareToQuit() async {
         await saver.saveNow()

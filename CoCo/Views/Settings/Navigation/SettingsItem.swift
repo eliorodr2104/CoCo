@@ -47,6 +47,7 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
     case diagnostics
 
     case version
+    case softwareUpdate
     case privacy
     case support
 
@@ -62,7 +63,7 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
         .mcpServers, .addMCPServer,
         .openLinks, .isolatedPreview, .agentBrowser,
         .safeReads, .savedRules, .diagnostics,
-        .version, .privacy, .support,
+        .version, .softwareUpdate, .privacy, .support,
     ]
 
     var id: Self { self }
@@ -79,7 +80,7 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
         case .mcpServers, .addMCPServer:                                                              .mcpTools
         case .openLinks, .isolatedPreview, .agentBrowser:                                             .browser
         case .safeReads, .savedRules, .diagnostics:                                                   .permissions
-        case .version, .privacy, .support:                                                            .about
+        case .version, .softwareUpdate, .privacy, .support:                                           .about
         }
     }
 
@@ -121,6 +122,7 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
         case .savedRules:            "Saved Project Rules"
         case .diagnostics:           "Redacted Diagnostics"
         case .version:               "Version"
+        case .softwareUpdate:        "Software Update"
         case .privacy:               "Local-First Privacy"
         case .support:               "Support"
         }
@@ -165,6 +167,7 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
         case .savedRules:            "allow deny revoke approval"
         case .diagnostics:           "log events report connection"
         case .version:               "build number"
+        case .softwareUpdate:        "check for updates new version upgrade download install restart release"
         case .privacy:               "telemetry analytics keychain data"
         case .support:               "diagnostics report data folder"
         }

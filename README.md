@@ -88,8 +88,9 @@ The capture used `ScreenCaptureKit` on the built-in **120 Hz** display of an M4 
 - **Settings (`COCO-008`).** Search the `NavigationSplitView` sidebar with `⌘F`. Use the sliding segmented controls to set defaults for `This Mac` or override them per project. `Reset` clears an override in one click. Provider setup keeps `Advanced` options collapsed. MCP settings warn when a secret's destination changes. Permissions use plain language, and diagnostics redact sensitive values.
 - **Onboarding and themes.** CoCo finds local CLIs and walks you through sign-in, workspace folders, and MCP setup. Preview all six themes in light or dark mode (`Graphite`, `Tokyo Night`, `Nord`, `Monokai`, `Gruvbox`, and `Solarized`). A glass droplet animation leads into the first chat.
 - **Local storage.** CoCo writes projects, threads, messages, drafts, and usage records atomically to JSON files with `0600` permissions. It stores secrets in the macOS Keychain. Active turns keep running when you switch chats.
+- **Updates.** CoCo asks GitHub for a new version once a day, checks its [Sparkle](https://sparkle-project.org) signature, and installs it when you choose to restart. It sends no system profile. To set up signing, see [packaging/updates](packaging/updates/README.md).
 - **Installer cleanup.** When you launch CoCo from `Applications`, it offers to eject the disk image and move the DMG to the Trash.
-- **Tests.** `CoCoTests` mirrors the source tree and contains 765 passing tests, including parameterized tests and opt-in live agent tests.
+- **Tests.** `CoCoTests` mirrors the source tree and contains 794 passing tests, including parameterized tests and opt-in live agent tests.
 
 ## Why CoCo
 
@@ -143,7 +144,7 @@ CoCo/
   Components/      Reusable native surfaces, Metal shaders, icons, motion views
   Assets.xcassets/ Themes, syntax palettes, provider marks
   AppIcon.icon/    Native Icon Composer bundle (frameless editor, concentric continuous curves)
-CoCoTests/         Unit tests mirroring CoCo/ (765 tests)
+CoCoTests/         Unit tests mirroring CoCo/ (794 tests)
 CoCoUITests/       UI tests mirroring CoCo/
 packaging/
   dmg/             Graphite horizon installer background & layout scripts

@@ -7,6 +7,8 @@ struct DebugCommands: Commands {
     @Bindable
     var state: DebugPreviewState
 
+    let updates: UpdateModel
+
     var body: some Commands {
         CommandMenu("Debug") {
             Toggle("Show Sample Usage Dashboard", isOn: $state.showsSampleUsageDashboard)
@@ -49,6 +51,11 @@ struct DebugCommands: Commands {
                 .disabled(!state.showsSteer)
             Button("Trigger Rim Wave", action: state.sendWave)
             Button("Flash Sidebar Reply Sheen", action: state.flashSheen)
+
+            Divider()
+
+            Button("Play Sample Update") { updates.check() }
+            Button("Show What’s New") { ReleaseHighlights.all.last.map(updates.present) }
         }
     }
 }

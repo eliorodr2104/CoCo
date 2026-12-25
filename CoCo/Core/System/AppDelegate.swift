@@ -7,6 +7,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// What is to be done before the app goes, set once by `MyApp`.
     var beforeQuit: (() async -> Void)?
+    /// What waits for the app to be up, set once by `MyApp`.
+    var afterLaunch: (() -> Void)?
     var timeout   : Duration = .seconds(5)
     var reply     : (Bool) -> Void = { NSApplication.shared.reply(toApplicationShouldTerminate: $0) }
 
@@ -15,6 +17,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         InstallerImageCleanup.checkAndOfferCleanup()
         Task.detached(priority: .utility) { CLITemporaryFile.removeLeftovers() }
+        afterLaunch?()
+    }
+
+    /// Saves and ends the agents as quitting does, in no more time, for a restart that is about to ask to quit. Quitting
+    /// does it once more, with little left to do.
+    func prepareToRestart() async {
+        guard let beforeQuit else { return }
+
+        await withCheckedContinuation { continuation in
+            var waiting: CheckedContinuation<Void, Never>? = continuation
+            func goOn() {
+                waiting?.resume()
+                waiting = nil
+            }
+            Task {
+                await beforeQuit()
+                goOn()
+            }
+            Task {
+                try? await Task.sleep(for: timeout)
+                goOn()
+            }
+        }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

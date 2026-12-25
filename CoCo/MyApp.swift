@@ -10,12 +10,31 @@ import SwiftUI
     private var shell: ShellModel
 
     init() {
-        let shell = ShellModel(services: AppServices())
+        let updates = Self.makeUpdates()
+        let shell   = ShellModel(services: AppServices(updates: updates))
         shell.conversation.preopenDelay = .milliseconds(300)
         _shell = State(initialValue: shell)
         delegate.beforeQuit = {
             await shell.prepareToQuit()
         }
+        updates.noteLaunch(isNewInstall: !shell.onboarding.isCompleted)
+        updates.hasRunningTurn   = { shell.hasRunningTurn }
+        updates.prepareToRestart = { [delegate] in await delegate.prepareToRestart() }
+        delegate.afterLaunch     = { updates.start() }
+    }
+
+    /// Tests and previews have no updater and keep no history: nothing goes to the network, nor to the disk.
+    private static func makeUpdates() -> UpdateModel {
+        let environment = ProcessInfo.processInfo.environment
+        guard environment["XCTestConfigurationFilePath"] == nil, environment["XCODE_RUNNING_FOR_PREVIEWS"] != "1" else {
+            return UpdateModel()
+        }
+        #if DEBUG
+        let updater: any SoftwareUpdating = DebugUpdater()
+        #else
+        let updater: any SoftwareUpdating = UpdateController()
+        #endif
+        return UpdateModel(updater: updater, historyURL: CoCoAppSupport.fileURL(named: "updates.json"))
     }
     #endif
 
@@ -27,6 +46,9 @@ import SwiftUI
         }
         .windowStyle(.hiddenTitleBar)
         .commands {
+            CommandGroup(after: .appInfo) {
+                CheckForUpdatesCommand(model: shell.services.updates)
+            }
             CommandGroup(after: .appSettings) {
                 Button("Set Up Agents…") {
                     shell.services.isOnboardingPresented = true
@@ -40,7 +62,7 @@ import SwiftUI
                 .keyboardShortcut("w")
             }
             #if DEBUG
-            DebugCommands(state: shell.services.debugPreview)
+            DebugCommands(state: shell.services.debugPreview, updates: shell.services.updates)
             #endif
         }
 

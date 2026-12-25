@@ -24,6 +24,8 @@ final class AppServices {
     let attachmentStore  : AttachmentStore
     /// The servers chats can go to, one for each `APIProfileKind`.
     let apiProfiles      : [CLIProxyStore]
+    /// The app's own next version.
+    let updates          : UpdateModel
     let appearanceTransition = AppearanceTransition()
     #if DEBUG
     let debugPreview = DebugPreviewState()
@@ -111,6 +113,7 @@ final class AppServices {
         sessionReader    : LocalSessionReader = LocalSessionReader(),
         attachmentStore  : AttachmentStore = AttachmentStore(folder: CoCoAppSupport.fileURL(named: "Attachments")),
         cliProxy         : CLIProxyStore? = nil,
+        updates          : UpdateModel? = nil,
         stateURL         : URL? = CoCoAppSupport.fileURL(named: "onboarding-state.json")
     ) {
         let bridge = permissionBridge ?? ACPPermissionBridge()
@@ -131,6 +134,7 @@ final class AppServices {
         self.importedUsage     = importedUsage
         self.sessionReader     = sessionReader
         self.attachmentStore   = attachmentStore
+        self.updates           = updates ?? UpdateModel()
         let proxy        = cliProxy ?? CLIProxyStore()
         let apiProfiles  = APIProfileKind.allCases.map { $0 == proxy.kind ? proxy : proxy.sibling($0) }
         self.apiProfiles = apiProfiles

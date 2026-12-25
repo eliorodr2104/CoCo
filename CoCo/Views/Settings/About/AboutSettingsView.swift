@@ -36,6 +36,10 @@ struct AboutSettingsView: View {
             .frame(maxWidth: .infinity)
             .settingsLanding(.version, cornerRadius: CoCoRadii.codeBox)
 
+            SettingsSection(title: SettingsItem.softwareUpdate.title) {
+                UpdateSettingsRow(model: services.updates)
+            }
+
             SettingsSection(title: SettingsItem.privacy.title, item: .privacy) {
                 privacyRow("No telemetry", detail: "CoCo collects no analytics. Agents you run talk to their own providers.", symbol: "eye.slash")
                 privacyRow("Secrets stay in Keychain", detail: "API keys and MCP secrets are never in CoCo’s saved files.", symbol: "key")

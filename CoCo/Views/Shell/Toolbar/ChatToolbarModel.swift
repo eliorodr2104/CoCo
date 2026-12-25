@@ -57,9 +57,10 @@ final class ChatToolbarModel {
         WorkspaceStatus.evaluate(folder)
     }
 
-    /// Follows the chat's pane, in steps, so that resizing a window does not lay the title out at every point.
-    func place(in pane: CGRect) {
-        let room = pane.width - Self.trailing - max(0, Self.windowButtons - pane.minX)
+    /// Follows the chat's pane, in steps, so that resizing a window does not lay the title out at every point. `taken` is
+    /// the room of whatever else came to the toolbar.
+    func place(in pane: CGRect, taken: CGFloat = 0) {
+        let room = pane.width - Self.trailing - taken - max(0, Self.windowButtons - pane.minX)
         let step = max(80, (room / 16).rounded(.down) * 16)
         if step != titleWidth { titleWidth = step }
     }

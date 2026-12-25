@@ -1,0 +1,6 @@
+Live Plan: see each step as the agent takes it
+Question Cards: answer an agent right in the chat
+Permission Picker: decide what an agent may do
+/ Commands: find the agent’s commands and skills
+API Profiles: use Ollama, OpenRouter or your own
+110–119 fps: smoother diffs, Details and typing

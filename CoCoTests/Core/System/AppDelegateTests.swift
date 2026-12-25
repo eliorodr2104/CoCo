@@ -39,6 +39,25 @@ struct AppDelegateTests {
         #expect(!delegate.applicationShouldTerminateAfterLastWindowClosed(.shared))
     }
 
+    @Test("A restart waits for the save, and no longer than quitting would", arguments: [true, false])
+    func preparesToRestart(ends: Bool) async {
+        let delegate = AppDelegate()
+        var isSaved = false
+        delegate.timeout    = ends ? .seconds(30) : .milliseconds(50)
+        delegate.beforeQuit = {
+            try? await Task.sleep(for: ends ? .milliseconds(20) : .seconds(1))
+            isSaved = true
+        }
+        await delegate.prepareToRestart()
+        #expect(isSaved == ends)
+    }
+
+    @Test("The app's menu checks for updates")
+    func updateCommand() {
+        let titles = NSApplication.shared.mainMenu?.items.first?.submenu?.items.map(\.title) ?? []
+        #expect(titles.contains("Check for Updates…"))
+    }
+
     @Test("⌘N belongs to CoCo alone: no menu opens a second window, and ⌘W still closes the one there is")
     func windowCommands() {
         func items(of menu: NSMenu) -> [NSMenuItem] {

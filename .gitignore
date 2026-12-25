@@ -26,7 +26,6 @@ build/
 .build/
 .swiftpm/
 Packages/
-Package.resolved
 
 # Local scratch, logs, and editor state
 .scratch/
