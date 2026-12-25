@@ -56,11 +56,14 @@ actor ACPProviderRegistry {
             case .claudeCLI:
                 ClaudeCLIClient(profile: profile)
             case .codexCLI:
-                CodexCLIClient(
-                    profile      : profile,
-                    contextReader: CodexContextReader(
-                        environment: StdioACPTransport.mergedEnvironment(with: profile.environment)
-                    )
+                CodexAppServerClient(
+                    provider         : profile.provider,
+                    transport        : StdioACPTransport(
+                        executable : profile.executable,
+                        arguments  : profile.arguments + ["app-server"],
+                        environment: profile.environment
+                    ),
+                    permissionHandler: handler
                 )
             }
         }

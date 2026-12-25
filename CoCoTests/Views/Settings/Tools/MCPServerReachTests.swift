@@ -12,15 +12,15 @@ struct MCPServerReachTests {
     @Test("A command is for the agents that take servers from CoCo")
     func command() {
         let reach = MCPServerReach(of: local, in: [local, remote])
-        #expect(reach.agents.map(\.state) == [.usable, .usable, .unsupported])
-        #expect(reach.summary == "2 of 3 agents")
+        #expect(reach.agents.map(\.state) == [.usable, .usable, .usable])
+        #expect(reach.summary == "3 of 3 agents")
     }
 
     @Test("An address promises no more than an agent may support")
     func address() {
         let reach = MCPServerReach(of: remote, in: [local, remote])
-        #expect(reach.agents.map(\.state) == [.ifSupported("HTTP"), .usable, .unsupported])
-        #expect(reach.summary == "Up to 2 of 3 agents")
+        #expect(reach.agents.map(\.state) == [.ifSupported("HTTP"), .usable, .ifSupported("HTTP")])
+        #expect(reach.summary == "Up to 3 of 3 agents")
     }
 
     @Test("One that is off, or cannot be used at all, says so")

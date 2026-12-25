@@ -44,11 +44,11 @@ nonisolated struct MCPServerReach: Sendable, Equatable {
             let found = MCPServerResolver.resolve(global: servers, project: [], bridge: bridge)
                 .first { $0.id == server.id }?.state ?? .disabled
             let state: State = switch found {
-            case .active where bridge == .acp && server.isRemote: .ifSupported(server.transport.kindTitle)
-            case .active:                                         .usable
-            case .disabled:                                       .off
-            case .unsupported:                                    .unsupported
-            case .invalid(let reason):                            .invalid(reason)
+            case .active where bridge != .claudeCLI && server.isRemote: .ifSupported(server.transport.kindTitle)
+            case .active:                                               .usable
+            case .disabled:                                             .off
+            case .unsupported:                                          .unsupported
+            case .invalid(let reason):                                  .invalid(reason)
             }
             return Agent(name: name, state: state)
         }

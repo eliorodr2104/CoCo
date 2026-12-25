@@ -1,0 +1,470 @@
+#if os(macOS)
+import Foundation
+
+/// Speaks to `codex app-server`: one process holds every chat, each a thread of its own.
+actor CodexAppServerClient: ACPClientProtocol {
+
+    private struct Thread {
+
+        var selection: ModelSelection?
+        /// The turn under way. What Codex says of any other is late, and not told.
+        var turnID   : String?
+        /// Stopped before Codex named the turn, without which it cannot be told.
+        var isStopped = false
+        var end      : AsyncStream<Result<String, ACPError>>.Continuation?
+        var usage    : TurnUsage?
+        /// What the thread had read and written when the turn began.
+        var before   : TurnUsage?
+        /// What it is doing, by item: a request to change files names its item, and not the files.
+        var calls    : [String: ACPToolCallUpdate] = [:]
+    }
+
+    let provider: ModelProvider
+    let updates : AsyncStream<ACPSessionUpdate>
+
+    private let updatesYield     : AsyncStream<ACPSessionUpdate>.Continuation
+    private let peer             : JSONRPCPeer
+    private let permissionHandler: (any ACPPermissionHandling)?
+
+    private var state  : ACPConnectionState = .disconnected
+    private var threads: [String: Thread] = [:]
+    /// All that each thread read and wrote so far. Told right after a thread is picked up again, too.
+    private var totals : [String: TurnUsage] = [:]
+    private var models : [ModelInfo] = []
+
+    init(
+        provider         : ModelProvider = .codex,
+        transport        : any ACPTransport,
+        permissionHandler: (any ACPPermissionHandling)? = nil
+    ) {
+        self.provider          = provider
+        self.peer              = JSONRPCPeer(transport: transport)
+        self.permissionHandler = permissionHandler
+        (updates, updatesYield) = AsyncStream.makeStream()
+    }
+
+    // MARK: - Connection
+
+    func connectionState() async -> ACPConnectionState {
+        state
+    }
+
+    func connect() async throws(ACPError) {
+        if state.isReady { return }
+
+        setState(.starting)
+        do throws(ACPError) {
+            try await peer.start { [weak self] in await self?.handle($0) }
+            try await peer.ask("initialize", [
+                "clientInfo"  : .object(["name": .string("coco"), "title": .string("CoCo"), "version": .string("0.1.0")]),
+                // `thread/backgroundTerminals/clean` is behind it, without which a stopped command runs on.
+                "capabilities": .object(["experimentalApi": .bool(true)]),
+            ])
+            try await peer.tell("initialized")
+            models = Self.models(in: try await peer.ask("model/list"))
+        } catch {
+            // Told first, as stopping ends the updates.
+            setState(.failed(reason: error.localizedDescription))
+            await peer.stop()
+            throw error
+        }
+        setState(
+            .ready(
+                agentName   : "Codex",
+                capabilities: ACPAgentCapabilities(
+                    resumeSession  : true,
+                    forkSession    : true,
+                    imageInput     : true,
+                    embeddedText   : true,
+                    supportsMCPHTTP: true,
+                    steering       : true
+                )
+            )
+        )
+    }
+
+    func disconnect() async {
+        await peer.stop()
+        setState(.disconnected)
+        updatesYield.finish()
+    }
+
+    // MARK: - Sessions
+
+    func newSession(
+        cwd       : String,
+        mcpServers: [MCPServerConfig]
+    ) async throws(ACPError) -> String {
+        try await openSession(cwd: cwd, mcpServers: mcpServers, from: .new).id
+    }
+
+    func openSession(
+        cwd        : String,
+        mcpServers : [MCPServerConfig],
+        from origin: SessionOrigin
+    ) async throws(ACPError) -> OpenedSession {
+        let settings: [String: JSONValue] = [
+            "cwd"              : .string(cwd),
+            "approvalPolicy"   : .string("on-request"),
+            "approvalsReviewer": .string("user"),
+            "sandbox"          : .string("workspace-write"),
+            "config"           : .object(["mcp_servers": Self.servers(mcpServers)]),
+        ]
+        let known: (method: String, id: String)? = switch origin {
+        case .new:            nil
+        case .resume(let id): ("thread/resume", id)
+        case .fork(let id):   ("thread/fork", id)
+        }
+        if let known,
+           let answer = try? await peer.ask(known.method, settings.merging(["threadId": .string(known.id)]) { $1 }),
+           let id = answer["thread"]?["id"]?.stringValue {
+            threads[id] = Thread()
+            return OpenedSession(id: id, remembers: true)
+        }
+        let answer = try await peer.ask("thread/start", settings)
+        guard let id = answer["thread"]?["id"]?.stringValue else {
+            throw .invalidResponse("Missing thread in thread/start result")
+        }
+        threads[id] = Thread()
+        return OpenedSession(id: id, remembers: false)
+    }
+
+    func sessionOptions(sessionID: String) async -> ACPSessionOptions {
+        ACPSessionOptions(modelID: threads[sessionID]?.selection?.model, availableModels: models, advertisesDynamicOptions: true)
+    }
+
+    /// Goes with the next turn, which is where Codex takes it.
+    func configureSession(
+        sessionID: String,
+        selection: ModelSelection
+    ) async throws(ACPError) {
+        guard threads[sessionID] != nil else { throw .processNotRunning }
+
+        threads[sessionID]?.selection = selection
+    }
+
+    func remoteSessionID(for sessionID: String) async -> String? {
+        threads[sessionID].map { _ in sessionID }
+    }
+
+    func lastTurnUsage(for sessionID: String) async -> TurnUsage? {
+        threads[sessionID]?.usage
+    }
+
+    // MARK: - Turns
+
+    @discardableResult
+    func prompt(
+        sessionID: String,
+        blocks   : [ACPContentBlock]
+    ) async throws(ACPError) -> String {
+        do throws(ACPError) {
+            let reason = try await answer(sessionID: sessionID, blocks: blocks)
+            updatesYield.yield(.turnCompleted(sessionID: sessionID, stopReason: reason))
+            return reason
+        } catch {
+            updatesYield.yield(.turnCompleted(sessionID: sessionID, stopReason: "error"))
+            throw error
+        }
+    }
+
+    private func answer(
+        sessionID: String,
+        blocks   : [ACPContentBlock]
+    ) async throws(ACPError) -> String {
+        guard let thread = threads[sessionID] else { throw .processNotRunning }
+        // Stopped before it began: that `cancel` found no turn to end.
+        guard !Task.isCancelled else { return "cancelled" }
+
+        // Ready before the question: a turn can be over by the time its beginning is told.
+        let (ends, end) = AsyncStream<Result<String, ACPError>>.makeStream()
+        threads[sessionID]?.end       = end
+        threads[sessionID]?.usage     = nil
+        threads[sessionID]?.calls     = [:]
+        threads[sessionID]?.isStopped = false
+        defer {
+            threads[sessionID]?.end    = nil
+            threads[sessionID]?.turnID = nil
+        }
+        var params: [String: JSONValue] = ["threadId": .string(sessionID), "input": Self.input(blocks)]
+        if let model = thread.selection?.model, !model.isEmpty { params["model"] = .string(model) }
+        let known = models.first { $0.id == thread.selection?.model }
+        if let effort = thread.selection?.acceptedEffort, known?.efforts.contains(effort) != false {
+            params["effort"] = .string(effort.rawValue)
+        }
+        try await peer.ask("turn/start", params)
+        // In a task of its own: only Codex ends its turn, not the cancelling of the one who waits for it.
+        guard let result = await Task(operation: { await ends.first { _ in true } }).value else {
+            throw .processNotRunning
+        }
+        return try result.get()
+    }
+
+    func steer(
+        sessionID: String,
+        blocks   : [ACPContentBlock]
+    ) async -> Bool {
+        guard let turnID = threads[sessionID]?.turnID else { return false }
+
+        // Refused when that turn is over by now.
+        let answer = try? await peer.ask("turn/steer", [
+            "threadId"      : .string(sessionID),
+            "expectedTurnId": .string(turnID),
+            "input"         : Self.input(blocks),
+        ])
+        return answer != nil
+    }
+
+    func cancel(sessionID: String) async throws(ACPError) {
+        guard threads[sessionID]?.end != nil else { return }
+        guard let turnID = threads[sessionID]?.turnID else {
+            threads[sessionID]?.isStopped = true
+            return
+        }
+
+        try await peer.ask("turn/interrupt", ["threadId": .string(sessionID), "turnId": .string(turnID)])
+        // The command it was running goes on without it.
+        try await peer.ask("thread/backgroundTerminals/clean", ["threadId": .string(sessionID)])
+    }
+
+    // MARK: - What Codex says
+
+    private func handle(_ message: JSONRPCPeer.Message?) async {
+        guard let message else {
+            for thread in threads.values { thread.end?.finish() }
+            if state.isReady { setState(.disconnected) }
+            updatesYield.finish()
+            return
+        }
+        let params = message.params
+        let id     = params["threadId"]?.stringValue ?? ""
+        if message.method == "thread/tokenUsage/updated" { totals[id] = Self.usage(params["tokenUsage"]?["total"]) }
+        guard let thread = threads[id] else {
+            return await peer.refuse(message)
+        }
+        if message.method == "turn/started", thread.end != nil {
+            threads[id]?.turnID = params["turn"]?["id"]?.stringValue
+            threads[id]?.before = totals[id]
+            if thread.isStopped { Task { try? await cancel(sessionID: id) } }
+            return
+        }
+        guard let turnID = params["turnId"]?.stringValue ?? params["turn"]?["id"]?.stringValue, turnID == thread.turnID else {
+            return await peer.refuse(message)
+        }
+
+        switch message.method {
+        case "item/agentMessage/delta":
+            if let text = params["delta"]?.stringValue { updatesYield.yield(.agentMessageChunk(sessionID: id, text: text)) }
+        case "item/reasoning/summaryTextDelta":
+            if let text = params["delta"]?.stringValue { updatesYield.yield(.agentThoughtChunk(sessionID: id, text: text)) }
+        case "item/reasoning/summaryPartAdded" where (params["summaryIndex"]?.intValue ?? 0) > 0:
+            updatesYield.yield(.agentThoughtChunk(sessionID: id, text: "\n\n"))
+        case "item/started", "item/completed":
+            guard let item = params["item"] else { return }
+            let isOver = message.method == "item/completed"
+            switch item["type"]?.stringValue {
+            case "agentMessage":
+                if isOver { updatesYield.yield(.agentMessageEnded(sessionID: id)) }
+            case "contextCompaction":
+                if isOver { updatesYield.yield(.contextCompacted(sessionID: id)) }
+            default:
+                guard let call = Self.call(item, isOver: isOver) else { return }
+                threads[id]?.calls[call.toolCallID] = isOver ? nil : call
+                updatesYield.yield(.toolCallUpdate(sessionID: id, update: call))
+            }
+        case "thread/tokenUsage/updated":
+            // Each request of the turn has a `last` of its own: the turn is what the total grew by.
+            guard var usage = totals[id]?.since(thread.before),
+                  let tokens = params["tokenUsage"]?["last"]?["totalTokens"]?.intValue else { return }
+            usage.contextTokens = tokens
+            usage.contextWindow = params["tokenUsage"]?["modelContextWindow"]?.intValue
+            threads[id]?.usage  = usage
+            updatesYield.yield(.contextUpdated(sessionID: id, tokens: tokens, window: usage.contextWindow))
+        case "turn/completed":
+            let turn = params["turn"]
+            let result: Result<String, ACPError> = switch turn?["status"]?.stringValue {
+            case "interrupted": .success("cancelled")
+            case "failed":      .failure(.rpcError(code: ACPError.toolFailure, message: turn?["error"]?["message"]?.stringValue ?? "Codex turn failed."))
+            default:            .success("end_turn")
+            }
+            thread.end?.yield(result)
+        case "item/commandExecution/requestApproval":
+            let command = params["command"]?.stringValue
+            let host    = params["networkApprovalContext"]?["host"]?.stringValue
+            askPermission(message, for: ACPToolCallUpdate(
+                toolCallID: params["itemId"]?.stringValue ?? "",
+                title     : host.map { "Connect to \($0)" } ?? command ?? "Run a command",
+                kind      : .execute,
+                command   : command,
+                directory : params["cwd"]?.stringValue
+            ), in: id)
+        case "item/fileChange/requestApproval":
+            let itemID = params["itemId"]?.stringValue ?? ""
+            let call   = thread.calls[itemID] ?? ACPToolCallUpdate(toolCallID: itemID, title: "Change files", kind: .edit)
+            askPermission(message, for: call, in: id)
+        // How Codex asks before a tool of an MCP server that does not say it only reads.
+        case "mcpServer/elicitation/request" where params["_meta"]?["codex_approval_kind"]?.stringValue == "mcp_tool_call":
+            askPermission(message, for: Self.mcpCall(params), in: id, answer: Self.mcpAnswer)
+        default:
+            await peer.refuse(message)
+        }
+    }
+
+    /// Asked beside the reading, which goes on meanwhile.
+    private func askPermission(
+        _ message   : JSONRPCPeer.Message,
+        for call    : ACPToolCallUpdate,
+        in sessionID: String,
+        answer      : @escaping @Sendable (String) -> JSONValue = { .object(["decision": .string($0)]) }
+    ) {
+        guard let requestID = message.id else { return }
+
+        let request = ACPPermissionRequest(
+            requestID: requestID,
+            sessionID: sessionID,
+            toolCall : call,
+            options  : [
+                ACPPermissionOption(optionID: "accept", name: "Allow", kind: .allowOnce),
+                ACPPermissionOption(optionID: "acceptForSession", name: "Allow for this chat", kind: .allowAlways),
+                ACPPermissionOption(optionID: "decline", name: "Deny", kind: .rejectOnce),
+            ],
+            provider : provider
+        )
+        updatesYield.yield(.permissionRequested(request))
+        Task { [peer, permissionHandler] in
+            let choice = await permissionHandler?.chooseOption(for: request)
+            await peer.answer(requestID, with: answer(choice ?? "decline"))
+        }
+    }
+
+    // MARK: - Shapes
+
+    private static func call(_ item: JSONValue, isOver: Bool) -> ACPToolCallUpdate? {
+        guard let id = item["id"]?.stringValue else { return nil }
+
+        let status: ACPToolCallUpdate.Status = switch item["status"]?.stringValue {
+        case "failed", "declined": .failed
+        default:                   isOver ? .completed : .inProgress
+        }
+        switch item["type"]?.stringValue {
+        case "commandExecution":
+            return ACPToolCallUpdate(
+                toolCallID: id,
+                title     : item["command"]?.stringValue,
+                kind      : .execute,
+                status    : status,
+                output    : item["aggregatedOutput"]?.stringValue,
+                exitCode  : item["exitCode"]?.intValue
+            )
+        case "fileChange":
+            let changes    = item["changes"]?.arrayValue ?? []
+            let paths      = changes.compactMap { $0["path"]?.stringValue }
+            let isDeletion = !changes.isEmpty && changes.allSatisfy { $0["kind"]?["type"]?.stringValue == "delete" }
+            return ACPToolCallUpdate(
+                toolCallID: id,
+                title     : paths.joined(separator: ", "),
+                kind      : isDeletion ? .delete : .edit,
+                status    : status,
+                locations : paths
+            )
+        case "mcpToolCall":
+            return ACPToolCallUpdate(
+                toolCallID: id,
+                title     : item["tool"]?.stringValue,
+                kind      : .other,
+                status    : status,
+                output    : item["error"]?["message"]?.stringValue
+            )
+        default:
+            return nil
+        }
+    }
+
+    /// The tool, and what it is given: all there is to decide on.
+    private static func mcpCall(_ params: JSONValue) -> ACPToolCallUpdate {
+        let server    = params["serverName"]?.stringValue ?? "MCP"
+        let tool      = params["_meta"]?["tool_name"]?.stringValue ?? "tool"
+        let input     = params["_meta"]?["tool_params"]?.objectValue ?? [:]
+        let encoder   = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let arguments = input.isEmpty ? nil : (try? encoder.encode(input)).map { String(decoding: $0, as: UTF8.self) }
+        return ACPToolCallUpdate(
+            toolCallID: "",
+            title     : ["\(server): \(tool)", arguments].compactMap(\.self).joined(separator: " "),
+            kind      : .other
+        )
+    }
+
+    private static func mcpAnswer(_ choice: String) -> JSONValue {
+        switch choice {
+        case "accept":           .object(["action": .string("accept"), "content": .object([:])])
+        case "acceptForSession": .object([
+            "action" : .string("accept"),
+            "content": .object([:]),
+            "_meta"  : .object(["persist": .string("session")]),
+        ])
+        default:                 .object(["action": .string("decline")])
+        }
+    }
+
+    private static func usage(_ total: JSONValue?) -> TurnUsage {
+        let cached = total?["cachedInputTokens"]?.intValue
+        return TurnUsage(
+            inputTokens : total?["inputTokens"]?.intValue.map { max(0, $0 - (cached ?? 0)) },
+            cachedTokens: cached,
+            outputTokens: total?["outputTokens"]?.intValue
+        )
+    }
+
+    private static func input(_ blocks: [ACPContentBlock]) -> JSONValue {
+        .array(blocks.compactMap { block in
+            if case .image(let data, let mimeType) = block {
+                return .object(["type": .string("image"), "url": .string("data:\(mimeType);base64,\(data)")])
+            }
+            return block.plainText.map { .object(["type": .string("text"), "text": .string($0)]) }
+        })
+    }
+
+    private static func servers(_ servers: [MCPServerConfig]) -> JSONValue {
+        .object(
+            servers.filter(\.isEnabled).reduce(into: [:]) { known, server in
+                // Codex leaves out, without a word, a server whose name has anything else in it.
+                var name = server.name.replacing(/[^A-Za-z0-9_-]/, with: "_")
+                while known[name] != nil { name += "_" }
+                known[name] = switch server.transport {
+                case .stdio(let command, let args, let env):
+                    .object([
+                        "command": .string(command),
+                        "args"   : .array(args.map(JSONValue.string)),
+                        "env"    : .object(env.mapValues(JSONValue.string)),
+                    ])
+                case .http(let url, let headers), .sse(let url, let headers):
+                    .object(["url": .string(url.absoluteString), "http_headers": .object(headers.mapValues(JSONValue.string))])
+                }
+            }
+        )
+    }
+
+    private static func models(in list: JSONValue) -> [ModelInfo] {
+        (list["data"]?.arrayValue ?? []).compactMap { model in
+            guard let id = model["model"]?.stringValue else { return nil }
+
+            return ModelInfo(
+                id           : id,
+                title        : model["displayName"]?.stringValue,
+                efforts      : (model["supportedReasoningEfforts"]?.arrayValue ?? []).compactMap {
+                    $0["reasoningEffort"]?.stringValue.flatMap(ReasoningEffort.init(rawValue:))
+                },
+                defaultEffort: model["defaultReasoningEffort"]?.stringValue.flatMap(ReasoningEffort.init(rawValue:))
+            )
+        }
+    }
+
+    private func setState(_ next: ACPConnectionState) {
+        guard state != next else { return }
+
+        state = next
+        updatesYield.yield(.connectionStateChanged(provider: provider, state: next))
+    }
+}
+#endif

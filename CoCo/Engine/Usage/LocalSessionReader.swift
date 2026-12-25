@@ -173,7 +173,7 @@ nonisolated struct LocalSessionReader: Sendable {
                 let session = line.decoded(CodexLine.self, by: decoder)?.payload
                 isCounted = session.map { session in
                     session.source?.isPlain == true
-                        && session.originator != "codex_exec"
+                        && !["codex_exec", "coco"].contains(session.originator?.lowercased() ?? "")
                         && !known.contains(session.id ?? "")
                 } ?? false
             } else if isCounted == true, line.contains(#""type":"turn_context""#),

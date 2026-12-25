@@ -109,8 +109,8 @@ struct MCPServerResolverTests {
         #expect(byID[badURL.id] == .invalid(reason: "Endpoint URL must use http or https with a host."))
     }
 
-    @Test("Marks servers unsupported for codexCLI bridge and unadvertised HTTP/SSE capabilities")
-    func respectsBridgeAndCapabilities() {
+    @Test("Marks servers unsupported when the agent does not advertise their transport", arguments: [ACPAgentProfile.BridgeKind.acp, .codexCLI])
+    func respectsCapabilities(bridge: ACPAgentProfile.BridgeKind) {
         let stdio = MCPServerConfig(
             name: "Stdio",
             transport: .stdio(command: "mcp", args: [], env: [:])
@@ -124,22 +124,10 @@ struct MCPServerResolverTests {
             transport: .sse(url: URL(string: "https://example.com/sse")!, headers: [:])
         )
 
-        let codexResolved = MCPServerResolver.resolve(
-            global: [stdio, http, sse],
-            project: [],
-            bridge: .codexCLI,
-            capabilities: ACPAgentCapabilities(supportsMCPHTTP: true, supportsMCPSSE: true)
-        )
-        for server in codexResolved {
-            #expect(
-                server.state == .unsupported(reason: "Codex CLI bridge does not inject session MCP configs.")
-            )
-        }
-
         let limitedResolved = MCPServerResolver.resolve(
             global: [stdio, http, sse],
             project: [],
-            bridge: .acp,
+            bridge: bridge,
             capabilities: ACPAgentCapabilities(supportsMCPHTTP: false, supportsMCPSSE: false)
         )
         let byID = Dictionary(uniqueKeysWithValues: limitedResolved.map { ($0.id, $0.state) })

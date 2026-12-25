@@ -85,14 +85,6 @@ nonisolated enum MCPServerResolver {
                 )
             }
 
-            if bridge == .codexCLI {
-                return EffectiveServer(
-                    config: config,
-                    source: source,
-                    state : .unsupported(reason: "Codex CLI bridge does not inject session MCP configs.")
-                )
-            }
-
             if let capabilities {
                 switch config.transport {
                 case .http where !capabilities.supportsMCPHTTP:

@@ -80,6 +80,7 @@ nonisolated struct LocalSessionReaderTests {
                 ".claude/projects/p/b.jsonl": Self.prompt("2", session: "known"),
                 ".claude/projects/p/c.jsonl": Self.prompt("3", session: "other"),
                 ".codex/sessions/2026/12/21/a.jsonl": Self.codex("x", originator: "codex_exec", source: #""exec""#, turns: ["t1"]),
+                ".codex/sessions/2026/12/21/e.jsonl": Self.codex("w", originator: "CoCo", source: #""vscode""#, turns: ["t6"]),
                 ".codex/sessions/2026/12/21/b.jsonl": Self.codex("known", originator: "codex-tui", source: #""cli""#, turns: ["t2"]),
                 ".codex/sessions/2026/12/21/c.jsonl": Self.codex("y", originator: "codex-tui", source: #"{"subagent":{}}"#, turns: ["t3"]),
                 ".codex/sessions/2026/12/21/d.jsonl": Self.codex("z", originator: "codex-tui", source: #""cli""#, turns: ["t4", "t4", "t5"]),
