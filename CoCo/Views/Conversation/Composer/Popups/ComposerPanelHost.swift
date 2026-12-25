@@ -256,8 +256,17 @@ struct ComposerPanelHost: ViewModifier {
                             proxy.size
                         } action: { measured in
                             size = measured
-                            if self.panel?.id == shown.id {
-                                isContentVisible ? follow() : open(shown)
+                            guard self.panel?.id == shown.id else { return }
+
+                            if !isContentVisible {
+                                open(shown)
+                            } else if shown.id == .commands, !reducesMotion {
+                                // Its list changes under each letter: the outline closes in on it, and the rows lie still.
+                                withAnimation(.spring(duration: 0.24, bounce: 0.08)) {
+                                    follow()
+                                }
+                            } else {
+                                follow()
                             }
                         }
                         .id(shown.id)

@@ -10,6 +10,10 @@ final class ComposerCommandMenu {
     /// Always one of `matches` when there are any.
     private(set) var highlighted = 0
 
+    /// Whether the pointer chose it, and not the keys.
+    @ObservationIgnored
+    private(set) var isPointed = false
+
     @ObservationIgnored
     private var commands: [AgentCommand] = []
 
@@ -46,6 +50,14 @@ final class ComposerCommandMenu {
         look()
     }
 
+    /// The pointer moved over the command at `index`.
+    func point(at index: Int) {
+        guard index != highlighted, matches.indices.contains(index) else { return }
+
+        isPointed   = true
+        highlighted = index
+    }
+
     /// Whether the menu took `key`. A name that is whole already is left to the field, which sends it.
     func press(
         _ key : ComposerTextView.PopupKey,
@@ -55,8 +67,10 @@ final class ComposerCommandMenu {
 
         switch key {
             case .up:
+                isPointed   = false
                 highlighted = (highlighted + matches.count - 1) % matches.count
             case .down:
+                isPointed   = false
                 highlighted = (highlighted + 1) % matches.count
             case .run where matches[highlighted].key == query:
                 return false
@@ -73,6 +87,7 @@ final class ComposerCommandMenu {
         guard found != matches else { return }
 
         matches     = found
+        isPointed   = false
         highlighted = 0
     }
 }

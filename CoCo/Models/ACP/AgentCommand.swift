@@ -15,6 +15,8 @@ nonisolated struct AgentCommand: Sendable, Hashable, Identifiable {
     let hint  : String?
     /// The name as it is looked for, made once and not at every key.
     let key   : String
+    /// Told apart once, where the command is read, and not where it is drawn.
+    let kind  : AgentCommandKind
 
     var id: String { name }
 
@@ -30,6 +32,7 @@ nonisolated struct AgentCommand: Sendable, Hashable, Identifiable {
         self.detail = detail.flatMap { $0.isEmpty ? nil : String($0.prefix(Self.detailLimit)) }
         self.hint   = hint.flatMap { $0.isEmpty ? nil : $0 }
         self.key    = bare.lowercased()
+        self.kind   = AgentCommandKind(key: key, detail: self.detail)
     }
 
     /// The commands in `json`, each name once. Claude has the hint under `argumentHint`, ACP under `input`.

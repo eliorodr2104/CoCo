@@ -36,8 +36,9 @@ nonisolated struct PermissionModes: Sendable, Hashable, Codable {
         chosen == nil ? current : initial
     }
 
-    func title(of id: String) -> String {
-        offered.first { $0.id == id }?.title ?? id
+    /// The mode of that name, also when it is not offered any more.
+    func mode(_ id: String) -> PermissionMode {
+        offered.first { $0.id == id } ?? PermissionMode(id: id, title: id)
     }
 
     /// The mode to ask the agent for so that `choice` holds, or nil when it does already. One that is not offered is
@@ -70,9 +71,9 @@ nonisolated extension PermissionModes {
     /// Left out are the modes where Claude does not ask at all, or has a model decide.
     static let claude = PermissionModes(
         offered: [
-            PermissionMode(id: "default", title: "Ask before changes", detail: "Asks before edits and commands."),
-            PermissionMode(id: "acceptEdits", title: "Accept edits", detail: "Edits files without asking, and asks before most commands."),
-            PermissionMode(id: "plan", title: "Plan", detail: "Reads and proposes. Changes nothing until you approve the plan."),
+            PermissionMode(id: "default", title: "Ask before changes", short: "Ask", detail: "Before edits and commands"),
+            PermissionMode(id: "acceptEdits", title: "Accept edits", short: "Edits", detail: "Edits freely, asks for most commands"),
+            PermissionMode(id: "plan", title: "Plan", detail: "Read-only until you approve"),
         ],
         initial: "default"
     )
@@ -80,8 +81,8 @@ nonisolated extension PermissionModes {
     /// Codex's approval policies. Left out is `never`.
     static let codex = PermissionModes(
         offered: [
-            PermissionMode(id: "on-request", title: "Ask when needed", detail: "Works in the project’s sandbox, and asks before leaving it."),
-            PermissionMode(id: "untrusted", title: "Ask before commands", detail: "Only commands known to be safe run without asking."),
+            PermissionMode(id: "on-request", title: "Ask when needed", short: "Ask", detail: "Before leaving the sandbox"),
+            PermissionMode(id: "untrusted", title: "Ask before commands", short: "Strict", detail: "Before all but safe commands"),
         ],
         initial: "on-request"
     )

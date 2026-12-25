@@ -47,4 +47,13 @@ struct AgentCommandTests {
         #expect(AgentCommand.matching("", in: list) == list)
         #expect(AgentCommand.matching("zzz", in: list).isEmpty)
     }
+
+    @Test("A command is told apart by its name, and by its description where the name says nothing", arguments: [
+        ("compact", nil, .session), ("Usage", nil, .session), ("model", nil, .settings), ("review", nil, .skill),
+        ("plugin:audit", "Look closely", .skill), ("deploy", "Ship it (project)", .skill), ("tidy", "A skill to tidy up", .skill),
+        ("mcp__docs__find", nil, .tool), ("docs:find", "Find a page (MCP)", .tool), ("mcp", nil, .settings), ("hello", "Say it", .general),
+    ] as [(String, String?, AgentCommandKind)])
+    func tellsKinds(name: String, detail: String?, kind: AgentCommandKind) {
+        #expect(AgentCommand(name: name, detail: detail)?.kind == kind)
+    }
 }

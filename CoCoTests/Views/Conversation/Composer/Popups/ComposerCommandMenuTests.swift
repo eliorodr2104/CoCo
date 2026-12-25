@@ -44,6 +44,21 @@ struct ComposerCommandMenuTests {
         #expect(chosen.count == 2)
     }
 
+    @Test("The pointer and the arrows move the same highlight, and other results begin at the first again")
+    func followsThePointer() {
+        let menu = makeComposer().commandMenu
+        menu.follow("/")
+        menu.point(at: 2)
+        #expect(menu.highlighted == 2 && menu.isPointed)
+        menu.point(at: 3)
+        menu.point(at: -1)
+        #expect(menu.highlighted == 2)
+        #expect(menu.press(.up) { _ in })
+        #expect(menu.highlighted == 1 && !menu.isPointed)
+        menu.follow("/r")
+        #expect(menu.highlighted == 0 && !menu.isPointed)
+    }
+
     @Test("Closed, it stays closed for this word and comes back for the next")
     func staysClosed() {
         let composer = makeComposer()
