@@ -28,11 +28,10 @@ nonisolated struct ModelInfo: Sendable, Hashable, Codable, Identifiable {
 
     /// Compact name for narrow controls, stripping vendor prefixes such as "Google: ".
     var shortTitle: String {
-        let stripped = title.replacing(
-            /^[^:]+:\s+/,
-            with: ""
-        )
-        return stripped.trimmingCharacters(in: .whitespaces)
+        // By hand, as the composer asks for it at every keystroke: a pattern would be compiled each time.
+        let parts = title.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+        let name  = parts.count == 2 && !parts[0].isEmpty && parts[1].first?.isWhitespace == true ? parts[1] : title[...]
+        return name.trimmingCharacters(in: .whitespaces)
     }
 
     /// Effort selected when switching to this model without preserving a prior value.

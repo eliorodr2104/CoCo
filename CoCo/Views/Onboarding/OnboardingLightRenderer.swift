@@ -13,6 +13,8 @@ struct OnboardingLightRenderer: View, Animatable {
     let offset: CGFloat
     /// Cancels `offset` as it goes from `0` to `1`, when the arrival is skipped.
     var landed: CGFloat
+    /// How much of a light that stands still shows; nil for one that never fades.
+    var strength: Double?
 
     @Environment(\.colorScheme)
     private var colorScheme
@@ -31,15 +33,28 @@ struct OnboardingLightRenderer: View, Animatable {
     var body: some View {
         GeometryReader { proxy in
             Group {
-                if Self.supportsShaders {
-                    Rectangle()
-                        .fill(shader)
+                if let strength {
+                    // A group fades as the picture it already is. Without it, or by its intensity, the light would be
+                    // drawn again at every step, and the main thread waits for that.
+                    light(size: proxy.size)
+                        .geometryGroup()
+                        .opacity(strength)
                 } else {
-                    meshFallback(size: proxy.size)
+                    light(size: proxy.size)
                 }
             }
             // Added to a dark ground, laid over a light one as thin ink.
             .blendMode(colorScheme == .dark ? .plusLighter : .normal)
+        }
+    }
+
+    @ViewBuilder
+    private func light(size: CGSize) -> some View {
+        if Self.supportsShaders {
+            Rectangle()
+                .fill(shader)
+        } else {
+            meshFallback(size: size)
         }
     }
 

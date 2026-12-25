@@ -22,12 +22,9 @@ struct ShellView: View {
     private var diffCard    : DiffCardModel { model.diffCard }
     private var toolbar     : ChatToolbarModel { model.toolbar }
 
+    /// Whether `Details` are there. Bound to what shows them, and never read here: the whole window would follow it.
     @State
     private var isInspectorPresented: Bool = false
-
-    /// Which comparison `Details` start from in each project.
-    @State
-    private var detailsOpening = DetailsOpening()
 
     /// Goes up whenever the project's files may have changed: a turn ended, the app is in front again.
     @State
@@ -167,11 +164,13 @@ struct ShellView: View {
     private var mainSplitView: some View {
         NavigationSplitView(columnVisibility: $columns) {
             #if os(macOS)
-            SidebarView(
-                viewModel     : sidebar,
-                onNewChat     : startNewThread,
-                onDeleteThread: model.deleteThread
-            )
+            OnboardingDeparturePart(stage: .sidebar) {
+                SidebarView(
+                    viewModel     : sidebar,
+                    onNewChat     : startNewThread,
+                    onDeleteThread: model.deleteThread
+                )
+            }
             .toolbar(removing: .sidebarToggle)
             .navigationSplitViewColumnWidth(
                 min  : 220,
@@ -217,10 +216,7 @@ struct ShellView: View {
                     ToolbarItemGroup(placement: .primaryAction) {
                         contextButton
 
-                        Button("Details", systemImage: "sidebar.trailing") {
-                            isInspectorPresented.toggle()
-                        }
-                        .help(isInspectorPresented ? "Hide the details" : "Show what changed in the project")
+                        DetailsButton(isPresented: $isInspectorPresented)
                     }
                 }
                 .inspector(isPresented: $isInspectorPresented) {
@@ -239,20 +235,15 @@ struct ShellView: View {
                         max  : 520
                     )
                 }
-                .onChange(of: showsChanges) {
-                    if showsChanges {
-                        refreshGitInspector()
-                    } else {
-                        gitInspector.cancel()
-                    }
-                }
-                .onChange(of: DetailsOpening.Moment(
-                    isPresented: isInspectorPresented,
-                    isLoading  : gitInspector.isLoading,
-                    comparisons: gitInspector.comparisons
-                )) {
-                    settleDetails()
-                }
+                .modifier(
+                    ProjectChangesReader(
+                        services    : services,
+                        changes     : gitInspector,
+                        card        : diffCard,
+                        project     : projectState,
+                        showsDetails: $isInspectorPresented
+                    )
+                )
                 .onChange(of: toolbar.git, initial: true) {
                     conversation.transcript.uncommitted = toolbar.git
                 }
@@ -263,9 +254,6 @@ struct ShellView: View {
                     projectRevision += 1
                 }
                 .task(id: projectState) {
-                    if showsChanges {
-                        refreshGitInspector()
-                    }
                     await toolbar.refresh(activeProjectFolderURL)
                 }
                 .navigationSplitViewColumnWidth(
@@ -464,25 +452,6 @@ struct ShellView: View {
         )
     }
 
-    private var showsChanges: Bool {
-        isInspectorPresented || diffCard.isOpen
-    }
-
-    private func refreshGitInspector() {
-        detailsOpening.load(activeProjectFolderURL, in: gitInspector)
-        settleDetails()
-    }
-
-    private func settleDetails() {
-        guard isInspectorPresented else { return }
-
-        if diffCard.isOpen {
-            detailsOpening.leaveAsIs()
-        } else {
-            detailsOpening.settle(on: services.appPreferences.detailsComparison, in: gitInspector)
-        }
-    }
-
     private var conversationPane: some View {
         let activeProjectID = sidebar.selectedContext?.project.id ?? sidebar.draftProjectID
         let effectivePreferences = services.effectivePreferences(for: activeProjectID)
@@ -524,15 +493,17 @@ struct ShellView: View {
 
             ZStack {
                 if isChatEmpty {
-                    ComposerHeightReader(composer: conversation.composer) { height in
-                        NewChatHomeView(
-                            services   : services,
-                            projectName: sidebar.draftProject?.name
-                        )
-                        .padding(
-                            .bottom,
-                            height + 24
-                        )
+                    OnboardingDeparturePart(stage: .home) {
+                        ComposerHeightReader(composer: conversation.composer) { height in
+                            NewChatHomeView(
+                                services   : services,
+                                projectName: sidebar.draftProject?.name
+                            )
+                            .padding(
+                                .bottom,
+                                height + 24
+                            )
+                        }
                     }
                     .transition(
                         .asymmetric(

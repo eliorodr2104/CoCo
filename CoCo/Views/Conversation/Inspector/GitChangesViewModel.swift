@@ -15,7 +15,7 @@ final class GitChangesViewModel {
     /// How far a file is looked into for what no text has, as Git does.
     nonisolated private static let binaryPeek = 8_000
 
-    private struct Loaded: Sendable {
+    nonisolated private struct Loaded: Sendable, Equatable {
 
         let set    : GitChangeSet
         let groups : [GitChangeGroup]
@@ -444,10 +444,10 @@ final class GitChangesViewModel {
                         current()?.keep(nil, for: comparison)
                         continue
                     }
-                    let read = await Self.read(changes, in: workspace.rootURL)
+                    let read = await Self.read(changes, in: workspace.rootURL, known: model.loaded[comparison])
                     guard current() != nil else { return }
 
-                    model.keep(read, for: comparison)
+                    if let read { model.keep(read, for: comparison) }
                     if comparison == model.comparison {
                         model.errorMessage = nil
                         model.settleSelection()
@@ -474,7 +474,8 @@ final class GitChangesViewModel {
     }
 
     private func keep(_ read: Loaded?, for comparison: GitComparison) {
-        loaded[comparison] = read
+        // To take out what is not there would draw the rows of the others again, too.
+        if read != nil || loaded[comparison] != nil { loaded[comparison] = read }
         let count = read?.set.changes.count
         if counts[comparison] != count { counts[comparison] = count }
         countReviewed(in: comparison)
@@ -584,8 +585,9 @@ final class GitChangesViewModel {
         DiffDocument(path: path, patch: patch)
     }
 
+    /// Nil when there is nothing in it that `known` does not say: kept again, even the same draws all its rows again.
     @concurrent
-    private nonisolated static func read(_ set: GitChangeSet, in root: URL) async -> Loaded {
+    private nonisolated static func read(_ set: GitChangeSet, in root: URL, known: Loaded?) async -> Loaded? {
         var patches = GitFilePatch.files(in: set.patch)
         var notes  : [String: String] = [:]
         var bytes  = newFilesByteLimit
@@ -614,7 +616,7 @@ final class GitChangesViewModel {
         }
         let groups  = GitChangeGroup.groups(of: set.changes)
         let cutPath = set.isTruncated ? GitFilePatch.lastPath(in: set.patch) : nil
-        return Loaded(
+        let read    = Loaded(
             set    : set,
             groups : groups,
             files  : groups.flatMap(\.files),
@@ -626,6 +628,7 @@ final class GitChangesViewModel {
             longest: patches.values.map(\.lines.count).max() ?? 0,
             notes  : notes
         )
+        return read == known ? nil : read
     }
 
     /// No more of the file is read than its limit, whatever it became since its size was asked for, and no more of its

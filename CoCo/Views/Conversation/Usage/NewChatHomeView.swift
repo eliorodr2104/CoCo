@@ -25,39 +25,43 @@ struct NewChatHomeView: View {
     }
 
     var body: some View {
-        ZStack {
-            switch home {
-                case .usage(let digest, let sampleLimits):
-                    UsageHomeView(
-                        services    : services,
-                        digest      : digest,
-                        projectName : projectName,
-                        sampleLimits: sampleLimits
-                    )
-                case .welcome:
-                    EmptyChatWelcomeView(projectName: projectName)
-                        .allowsHitTesting(false)
-                case nil:
-                    Color.clear
+        // It takes the room it is given and asks for none. The window asks for the smallest size of all that is in it at
+        // every key and every step of a panel, and each arrangement of the charts would be measured for the answer.
+        Color.clear
+            .allowsHitTesting(false)
+            .overlay {
+                switch home {
+                    case .usage(let digest, let sampleLimits):
+                        UsageHomeView(
+                            services    : services,
+                            digest      : digest,
+                            projectName : projectName,
+                            sampleLimits: sampleLimits
+                        )
+                    case .welcome:
+                        EmptyChatWelcomeView(projectName: projectName)
+                            .allowsHitTesting(false)
+                    case nil:
+                        EmptyView()
+                }
             }
-        }
-        .onChange(of: services.isRestored) {
-            home = home ?? Self.home(services)
-        }
-        // Someone turning it on or off in Settings expects to see it.
-        .onChange(of: services.showsUsageOnNewChat) {
-            guard services.isRestored else { return }
+            .onChange(of: services.isRestored) {
+                home = home ?? Self.home(services)
+            }
+            // Someone turning it on or off in Settings expects to see it.
+            .onChange(of: services.showsUsageOnNewChat) {
+                guard services.isRestored else { return }
 
-            Task {
-                await services.refreshUsageDigest()
+                Task {
+                    await services.refreshUsageDigest()
+                    home = Self.home(services)
+                }
+            }
+            #if DEBUG
+            .onChange(of: services.debugPreview.showsSampleUsageDashboard) {
                 home = Self.home(services)
             }
-        }
-        #if DEBUG
-        .onChange(of: services.debugPreview.showsSampleUsageDashboard) {
-            home = Self.home(services)
-        }
-        #endif
+            #endif
     }
 
     private static func home(_ services: AppServices) -> Home {

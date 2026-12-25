@@ -10,6 +10,9 @@ nonisolated struct EditorTypography: Sendable, Hashable {
     var lineSpacing: CGFloat = 2
 
     static let `default` = EditorTypography()
+
+    /// Of the lines of a diff, a little smaller than other code.
+    var diffPointSize: CGFloat { CGFloat(max(10, size - 1)) }
 }
 
 extension EnvironmentValues {

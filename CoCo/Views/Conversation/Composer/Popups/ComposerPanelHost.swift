@@ -104,6 +104,14 @@ struct ComposerPanelHost: ViewModifier {
             .inset(by: -swell - settle - (isHeld && !reducesMotion ? Self.dropSwell : 0))
     }
 
+    /// The outline without the panel. What is in the box never leaves it, and a rounded rectangle is clipped for far
+    /// less than the outline a panel rises in, which is a mask.
+    private var box: ComposerBodyShape {
+        var box   = shape
+        box.bulge = ComposerBulge()
+        return box
+    }
+
     private var litRim: ComposerRim {
         var lit     = rim
         lit.intakes = intakes
@@ -141,7 +149,7 @@ struct ComposerPanelHost: ViewModifier {
         content
             .modifier(Recede(isAway: recedes))
             // The blur spreads what is near an edge past it.
-            .clipShape(shape)
+            .clipShape(box)
             // Inside the view the glass belongs to: laid over it, the panel would end up behind the glass.
             .overlay {
                 panelLayer

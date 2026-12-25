@@ -7,6 +7,8 @@ struct DiffLinesView: NSViewRepresentable {
 
     let changes : GitChangesViewModel
     let document: DiffDocument
+    /// Its lines as another thread laid them out, for a view that is only made now.
+    let laidOut : DiffTextLayout?
     let reviewed: Set<Int>
     let notes   : [DiffNote]
     let pieces  : PieceFlight
@@ -21,7 +23,7 @@ struct DiffLinesView: NSViewRepresentable {
     private var colorScheme
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(pieces: pieces)
+        Coordinator(pieces: pieces, laidOut: laidOut)
     }
 
     func makeNSView(context: Context) -> DiffTextView {
@@ -48,7 +50,7 @@ struct DiffLinesView: NSViewRepresentable {
         context.coordinator.theme = theme
         text.changes = changes
         text.accent  = NSColor(Color(theme.accentColorName).legible(in: colorScheme, on: theme))
-        text.show(document, family: typography.family, pointSize: CGFloat(max(10, typography.size - 1)))
+        text.show(document, family: typography.family, pointSize: typography.diffPointSize)
         text.show(reviewed: reviewed, notes: notes)
     }
 
@@ -56,16 +58,17 @@ struct DiffLinesView: NSViewRepresentable {
     @MainActor
     final class Coordinator {
 
-        let text = DiffTextView.make()
+        let text: DiffTextView
         var theme = CoCoTheme.graphite
 
         private let pieces: PieceFlight
         private let grip  : PieceGrip
         private var scrolling: (any NSObjectProtocol)?
 
-        init(pieces: PieceFlight) {
+        init(pieces: PieceFlight, laidOut: DiffTextLayout?) {
             self.pieces = pieces
             grip        = PieceGrip(flight: pieces)
+            text        = DiffTextView.make(laidOut)
             text.onTake = { [weak self] piece, area in
                 guard let self else { return }
 

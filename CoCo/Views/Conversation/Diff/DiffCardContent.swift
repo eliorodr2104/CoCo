@@ -19,6 +19,11 @@ struct DiffCardContent: View {
     @State
     private var closed: String?
 
+    /// The files are made once the glass has set off, and well before they come: with it they would hold it up for as
+    /// long as they take.
+    @State
+    private var hasFiles = false
+
     @Environment(\.accessibilityReduceMotion)
     private var reducesMotion
 
@@ -35,7 +40,11 @@ struct DiffCardContent: View {
             .frame(height: Self.headHeight)
             .modifier(AssembledPart(order: 0, isShown: isShown))
 
-            SectionPager(sections: changes.comparisons, chosen: changes.comparison, page: list)
+            ZStack {
+                if hasFiles {
+                    SectionPager(sections: changes.comparisons, chosen: changes.comparison, page: list)
+                }
+            }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             if !changes.notesToSend.isEmpty {
@@ -45,6 +54,11 @@ struct DiffCardContent: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Changes")
         .onChange(of: opened) { closed = nil }
+        .task {
+            // For as long as a frame takes, or they would still be made in the first one.
+            try? await Task.sleep(for: .milliseconds(16))
+            hasFiles = true
+        }
     }
 
     /// The file whose lines are there. The one before stays open until they are, so that the list moves only once.

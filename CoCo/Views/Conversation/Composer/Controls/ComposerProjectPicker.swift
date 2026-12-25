@@ -20,8 +20,6 @@ struct ComposerProjectPicker: View {
     private var reducesMotion
 
     var body: some View {
-        let isLit = isHovered || isPresented
-
         Button {
             isPresented.toggle()
         } label: {
@@ -66,7 +64,7 @@ struct ComposerProjectPicker: View {
             )
             .frame(height: ComposerBox.controlHeight)
             .background(
-                .secondary.opacity(isLit ? 0.16 : 0),
+                ComposerBox.controlLight(isHovered: isHovered, isOpen: isPresented),
                 in: ComposerBox.controlShape
             )
             .contentShape(ComposerBox.controlShape)

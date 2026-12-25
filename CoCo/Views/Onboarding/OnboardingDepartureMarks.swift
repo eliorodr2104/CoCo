@@ -9,9 +9,18 @@ import SwiftUI
 @Observable
 final class OnboardingDepartureMarks {
 
+    /// The parts the workspace is built in behind the picture, one after the other. The first has what the composer
+    /// gets its place from: the drop hangs over it, and does not wait for the rest.
+    enum Stage: Int {
+        case composer, sidebar, home
+    }
+
     /// The workspace is being built behind the picture that is about to turn into it, which it has to
     /// match from the start: nothing in it may come in with a movement of its own.
     var isCovering = false
+
+    /// How far it is built. All of it, unless it takes the place of onboarding.
+    var stage = Stage.home
 
     /// Behind everything, to know the window.
     @ObservationIgnored

@@ -53,7 +53,6 @@ struct ComposerModelMenu: View {
 
     var body: some View {
         let efforts = menuContent.efforts
-        let isLit   = isHovered || isBrowsing
 
         Button {
             isBrowsing.toggle()
@@ -84,7 +83,7 @@ struct ComposerModelMenu: View {
             )
             .frame(height: ComposerBox.controlHeight)
             .background(
-                .secondary.opacity(isLit ? 0.16 : 0),
+                ComposerBox.controlLight(isHovered: isHovered, isOpen: isBrowsing),
                 in: ComposerBox.controlShape
             )
             .contentShape(ComposerBox.controlShape)

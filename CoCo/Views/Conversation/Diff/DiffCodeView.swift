@@ -13,6 +13,21 @@ struct DiffCodeView: View {
     @State
     private var reveal: CGFloat = 0
 
+    /// Whether another thread lays its lines out, which it does as they open and only for many: from then on they
+    /// change where they are.
+    @State
+    private var isAwaiting: Bool
+
+    @State
+    private var laidOut: DiffTextLayout?
+
+    /// The room for the lines that are awaited.
+    @State
+    private var width: CGFloat = 0
+
+    @Environment(\.editorTypography)
+    private var typography
+
     @Environment(\.cocoTheme)
     private var theme
 
@@ -22,17 +37,34 @@ struct DiffCodeView: View {
     @Environment(\.accessibilityReduceMotion)
     private var reducesMotion
 
+    init(changes: GitChangesViewModel, document: DiffDocument, pieces: PieceFlight, isShown: Bool) {
+        self.changes  = changes
+        self.document = document
+        self.pieces   = pieces
+        self.isShown  = isShown
+        _isAwaiting   = State(initialValue: DiffTextLayout.isLong(document))
+    }
+
     var body: some View {
         let accent = Color(theme.accentColorName).legible(in: colorScheme, on: theme)
 
         VStack(spacing: 0) {
-            DiffLinesView(
-                changes : changes,
-                document: document,
-                reviewed: changes.reviewedHunks,
-                notes   : changes.notesShown,
-                pieces  : pieces
-            )
+            if isAwaiting {
+                // As high as they are at least, which puts what is under them out of sight from the start.
+                Color.clear
+                    .frame(height: CGFloat(document.lines.count) * DiffTextView.lineHeight)
+                    .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
+                    .task(id: width) { await layOut() }
+            } else {
+                DiffLinesView(
+                    changes : changes,
+                    document: document,
+                    laidOut : laidOut,
+                    reviewed: changes.reviewedHunks,
+                    notes   : changes.notesShown,
+                    pieces  : pieces
+                )
+            }
             if document.leftOver > 0 {
                 Text(changes.isCut ? "\(document.leftOver) more lines and others are not shown" : "\(document.leftOver) more lines are not shown")
                     .font(.system(size: 11))
@@ -55,11 +87,21 @@ struct DiffCodeView: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
-        .onChange(of: isShown, initial: true) {
-            guard isShown else { return }
+        .onChange(of: isShown && !isAwaiting, initial: true) {
+            guard isShown, !isAwaiting else { return }
 
             withAnimation(reducesMotion ? SectionTransition.reduced : .smooth(duration: 0.5)) { reveal = 1 }
         }
+    }
+
+    private func layOut() async {
+        guard width > 0 else { return }
+
+        let layout = await DiffTextLayout.laidOut(document, family: typography.family, pointSize: typography.diffPointSize, width: width)
+        guard !Task.isCancelled else { return }
+
+        laidOut    = layout
+        isAwaiting = false
     }
 
     /// From the first line down, as far as a window shows of them: past that they are simply there.

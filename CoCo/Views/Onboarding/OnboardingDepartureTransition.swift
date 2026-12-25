@@ -86,14 +86,17 @@ final class OnboardingDepartureTransition {
         }
         guard isDrawing != nil, let renderer else { return false }
 
-        // The first frame is on its way to the screen. Now the workspace can be built behind it.
+        // The first frame is on its way to the screen. Now the workspace can be built behind it, what the drop has to
+        // know first and the rest while it gathers.
         try? await Task.sleep(for: .milliseconds(24))
+        marks.stage = .composer
         Self.withoutAnimation(change)
-        for _ in 0..<2 {
-            try? await Task.sleep(for: .milliseconds(16))
-            window.displayIfNeeded()
-        }
+        await Self.settle(window)
         renderer.aim(at: departure())
+        for stage in [OnboardingDepartureMarks.Stage.sidebar, .home] {
+            Self.withoutAnimation { marks.stage = stage }
+            await Self.settle(window)
+        }
         guard !cover.isCutShort, let after = await Self.workspace(of: window, scale: scale, on: queue),
               !cover.isCutShort, window.frame.size == cover.frame.size else { return false }
         // The workspace has a toolbar, which can make its window rounder.
@@ -125,6 +128,14 @@ final class OnboardingDepartureTransition {
         Self.withoutAnimation(change)
         try? await Task.sleep(for: .milliseconds(32))
         cover.leave()
+    }
+
+    /// Gives what was just built the two passes it takes to find its place.
+    private static func settle(_ window: NSWindow) async {
+        for _ in 0..<2 {
+            try? await Task.sleep(for: .milliseconds(16))
+            window.displayIfNeeded()
+        }
     }
 
     private static func withoutAnimation(_ change: () -> Void) {

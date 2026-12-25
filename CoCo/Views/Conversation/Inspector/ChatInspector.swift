@@ -33,6 +33,14 @@ struct ChatInspector: View {
     private var theme
 
     var body: some View {
+        // The column says how wide it goes. Asked for its smallest size too, as the window does at every change, it would
+        // lay out its sections as narrow as they go for the answer.
+        Color.clear
+            .overlay(alignment: .top) { content }
+            .background(Color(theme.groundColorName))
+    }
+
+    private var content: some View {
         Group {
             if changes.directoryURL == nil {
                 InspectorNote(
@@ -68,7 +76,6 @@ struct ChatInspector: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Color(theme.groundColorName))
     }
 
     @ViewBuilder

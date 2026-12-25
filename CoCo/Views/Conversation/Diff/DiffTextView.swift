@@ -5,10 +5,10 @@ import AppKit
 /// changed and what stands for the lines left out are drawn beside and under the words, and are not among them.
 final class DiffTextView: NSTextView {
 
-    static let lineHeight: CGFloat = 21
-    static let margin    : CGFloat = 20
-    private static let gapHeight : CGFloat = 38
-    private static let numberGap : CGFloat = 16
+    nonisolated static let lineHeight: CGFloat = 21
+    nonisolated static let margin    : CGFloat = 20
+    nonisolated static let gapHeight : CGFloat = 38
+    nonisolated static let numberGap : CGFloat = 16
 
     private(set) var document: DiffDocument?
     private var codeFont   = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
@@ -59,6 +59,8 @@ final class DiffTextView: NSTextView {
     /// How many pieces were made of the text, each of which goes through all of its lines.
     private(set) var pieceCount = 0
 
+    /// Whether there are buttons beside the lines. They are made with the first thing to take, and not as a file opens.
+    private var hasPills = false
     private lazy var pill     = makePill(RowAction.addPiece(block: 0).symbolName, "Put these lines in your message", #selector(takePiece))
     private lazy var notePill = makePill("plus.bubble", "Write a note here", #selector(writeNote))
 
@@ -75,18 +77,14 @@ final class DiffTextView: NSTextView {
         return pill
     }
 
-    static func make() -> DiffTextView {
-        // The text system that can say where each of its lines is without laying out all of them.
-        let storage   = NSTextStorage()
-        let manager   = NSLayoutManager()
-        let container = NSTextContainer(size: CGSize(width: 100, height: CGFloat.greatestFiniteMagnitude))
-        manager.allowsNonContiguousLayout = true
-        container.lineFragmentPadding     = 0
-        storage.addLayoutManager(manager)
-        manager.addTextContainer(container)
-
-        let view = DiffTextView(frame: .zero, textContainer: container)
-        manager.delegate             = view
+    /// With the lines of `layout`, which are its own from here on, or with none.
+    static func make(_ layout: DiffTextLayout? = nil) -> DiffTextView {
+        let storage   = layout?.storage ?? NSTextStorage()
+        let container = storage.layoutManagers.first?.textContainers.first ?? DiffTextLayout.container(showing: storage)
+        let view      = DiffTextView(frame: .zero, textContainer: container)
+        if let layout, layout.storage != nil { view.take(layout) }
+        view.layoutManager?.backgroundLayoutEnabled = true
+        view.layoutManager?.delegate = view
         view.isEditable              = false
         view.isSelectable            = true
         view.isRichText              = false
@@ -107,57 +105,19 @@ final class DiffTextView: NSTextView {
 
     /// Another file starts at its top; the same one, changed, stays where the reader is.
     func show(_ document: DiffDocument, family: EditorFontFamily, pointSize: CGFloat) {
-        let font = family.nsFont(size: pointSize)
-        guard document != self.document || font != codeFont else { return }
+        guard document != self.document || family.nsFont(size: pointSize) != codeFont else { return }
 
         let isOther = document.path != self.document?.path
-        self.document = document
-        taking    = nil
-        codeFont  = font
-        numbers = family.nsFont(size: pointSize - 1)
-        let widest = document.lines.compactMap(\.number).max() ?? 0
-        gutter  = Self.margin + (NSString(string: "\(widest)").size(withAttributes: [.font: numbers]).width).rounded(.up) + Self.numberGap
-
-        let gap    = Self.paragraph(Self.gapHeight)
-        let column = " ".size(withAttributes: [.font: font]).width
-        let whole  = document.text as NSString
-        /// The lines' style, by how far in they start.
-        var styles: [Int: NSParagraphStyle] = [:]
-        let text = NSMutableAttributedString(string: document.text, attributes: [
-            .font           : font,
-            .foregroundColor: NSColor.labelColor,
-            // The words in the middle of their line, which is taller than they are.
-            .baselineOffset : ((Self.lineHeight - (font.ascender - font.descender)) / 2).rounded(.down),
-        ])
-        for shown in document.lines {
-            if shown.kind == .hunk {
-                text.addAttribute(.paragraphStyle, value: gap, range: NSRange(location: shown.range.location, length: 1))
-                continue
-            }
-            let words = whole.rangeOfCharacter(from: Self.words, range: shown.range).location
-            let start = words == NSNotFound ? 0 : min(words - shown.range.location, 24)
-            let line  = styles[start] ?? Self.paragraph(Self.lineHeight, hanging: CGFloat(start + 2) * column)
-            styles[start] = line
-            text.addAttribute(.paragraphStyle, value: line, range: NSRange(location: shown.range.location, length: shown.range.length + 1))
-            if shown.kind == .context {
-                text.addAttribute(.foregroundColor, value: TranscriptColors.quoteText, range: shown.range)
-            }
-        }
-        /// Looked up once each, and not for every one of thousands of words.
-        var colors: [CodeToken.Kind: NSColor] = [:]
-        let length = text.length
-        for token in document.tokens where NSMaxRange(token.range) <= length {
-            let color = colors[token.kind] ?? TranscriptColors.syntax(token.kind)
-            colors[token.kind] = color
-            text.addAttribute(.foregroundColor, value: color, range: token.range)
-        }
+        let layout  = DiffTextLayout(document, family: family, pointSize: pointSize)
+        take(layout)
+        taking      = nil
         hovered     = nil
         hoveredLine = nil
         // All of it is put back on the new lines.
         reviewed    = []
         noteHeights = [:]
         noteLines   = [:]
-        textStorage?.setAttributedString(text)
+        textStorage?.setAttributedString(layout.text)
         setSelectedRange(NSRange(location: 0, length: 0))
         fit()
         placed = nil
@@ -167,15 +127,11 @@ final class DiffTextView: NSTextView {
         placePill()
     }
 
-    private static let words = CharacterSet.whitespaces.inverted
-
-    /// What does not fit on a line goes on under its own first word, a little further in.
-    private static func paragraph(_ height: CGFloat, hanging: CGFloat = 0) -> NSParagraphStyle {
-        let style = NSMutableParagraphStyle()
-        style.minimumLineHeight = height
-        style.maximumLineHeight = height
-        style.headIndent        = hanging
-        return style
+    private func take(_ layout: DiffTextLayout) {
+        document = layout.document
+        codeFont = layout.font
+        numbers  = layout.numbers
+        gutter   = layout.gutter
     }
 
     /// How high all of the lines are at that width.
@@ -210,7 +166,10 @@ final class DiffTextView: NSTextView {
     }
 
     private func fit() {
-        let width = max(40, bounds.width - gutter - Self.margin)
+        // Before it has a width, lines that are laid out already stay as they are.
+        guard bounds.width > 0 else { return }
+
+        let width = DiffTextLayout.textWidth(in: bounds.width, beside: gutter)
         if textContainer?.size.width != width {
             textContainer?.size = CGSize(width: width, height: CGFloat.greatestFiniteMagnitude)
         }
@@ -424,9 +383,14 @@ final class DiffTextView: NSTextView {
 
     /// In the margin, beside the first line in sight of what it takes: it never covers any of it.
     func placePill() {
-        place(pill, x: 1, y: offeredArea.map { min(max($0.minY, visibleRect.minY), $0.maxY - Self.lineHeight) })
+        let area = offeredArea
+        let note = linesToNote
+        guard hasPills || area != nil || note != nil else { return }
+
+        hasPills = true
+        place(pill, x: 1, y: area.map { min(max($0.minY, visibleRect.minY), $0.maxY - Self.lineHeight) })
         // In the other margin, beside the last of the lines it would be about.
-        place(notePill, x: bounds.width - Self.margin, y: linesToNote.flatMap { frame(ofLine: $0.upperBound - 1)?.minY })
+        place(notePill, x: bounds.width - Self.margin, y: note.flatMap { frame(ofLine: $0.upperBound - 1)?.minY })
     }
 
     private func place(_ pill: ActionPill, x: CGFloat, y: CGFloat?) {

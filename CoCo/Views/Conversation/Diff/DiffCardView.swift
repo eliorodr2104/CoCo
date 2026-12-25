@@ -24,34 +24,35 @@ struct DiffCardView: View {
     private var anchor = NSView()
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            Color.clear
-                .allowsHitTesting(false)
-
-            if let card = model.card {
-                DiffCardSurface(
-                    model  : model,
-                    card   : card,
-                    changes: changes,
-                    pieces : pieces,
-                    shelf  : shelf,
-                    top    : anchor.toolbarHeight - depth,
-                    space  : place
-                )
-                .id(card.id)
-                .transition(.identity)
+        // Over it and not beside it: the window asks for the smallest size of all that is in it at every change, and the
+        // card, whose place is worked out, would be laid out as narrow as it goes for the answer.
+        Color.clear
+            .allowsHitTesting(false)
+            .overlay(alignment: .topLeading) {
+                if let card = model.card {
+                    DiffCardSurface(
+                        model  : model,
+                        card   : card,
+                        changes: changes,
+                        pieces : pieces,
+                        shelf  : shelf,
+                        top    : anchor.toolbarHeight - depth,
+                        space  : place
+                    )
+                    .id(card.id)
+                    .transition(.identity)
+                }
             }
-        }
-        .background {
-            WindowAnchor(view: anchor)
-                .allowsHitTesting(false)
-        }
-        .onGeometryChange(for: CGPoint.self) { proxy in
-            proxy.frame(in: .global).origin
-        } action: {
-            place.corner = $0
-            if depth != $0.y { depth = $0.y }
-        }
+            .background {
+                WindowAnchor(view: anchor)
+                    .allowsHitTesting(false)
+            }
+            .onGeometryChange(for: CGPoint.self) { proxy in
+                proxy.frame(in: .global).origin
+            } action: {
+                place.corner = $0
+                if depth != $0.y { depth = $0.y }
+            }
     }
 }
 #endif

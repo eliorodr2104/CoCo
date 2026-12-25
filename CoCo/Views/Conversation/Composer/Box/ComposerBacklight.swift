@@ -2,7 +2,7 @@
 import SwiftUI
 
 /// The onboarding's light, come to rest behind the composer: a still glow in dark appearances, a cold
-/// shade in light ones. It is one still picture, redrawn only when its strength or place changes.
+/// shade in light ones. It is one still picture, redrawn only when its place changes.
 struct ComposerBacklight: View {
 
     /// How far above the composer the light can still be seen.
@@ -29,20 +29,17 @@ struct ComposerBacklight: View {
 
     var body: some View {
         OnboardingLightRenderer(
-            pose  : OnboardingLightPose(
+            pose    : OnboardingLightPose(
                 center   : CGPoint(x: box.midX, y: box.minY + 8),
                 radius   : box.width * 0.52,
                 horizon  : 1,
-                intensity: isCovered ? 0 : Self.intensity(
-                    isDark   : colorScheme == .dark,
-                    isFocused: isFocused,
-                    isActive : appearsActive
-                )
+                intensity: Self.intensity(isDark: colorScheme == .dark)
             ),
-            drift : 0,
-            time  : 0,
-            offset: 0,
-            landed: 1
+            drift   : 0,
+            time    : 0,
+            offset  : 0,
+            landed  : 1,
+            strength: isCovered ? 0 : Self.strength(isFocused: isFocused, isActive: appearsActive)
         )
         .animation(.easeOut(duration: 0.2), value: isFocused)
         .animation(.easeOut(duration: 0.2), value: appearsActive)
@@ -51,12 +48,17 @@ struct ComposerBacklight: View {
         .accessibilityHidden(true)
     }
 
-    nonisolated static func intensity(
-        isDark   : Bool,
+    /// At its brightest, which it is drawn at.
+    private static func intensity(isDark: Bool) -> Double {
+        isDark ? 0.1625 : 0.1
+    }
+
+    /// How much of that is left while the field, or the window, is not the one in use.
+    private static func strength(
         isFocused: Bool,
         isActive : Bool
     ) -> Double {
-        (isDark ? 0.13 : 0.08) * (isFocused ? 1.25 : 1) * (isActive ? 1 : 0.4)
+        (isFocused ? 1 : 0.8) * (isActive ? 1 : 0.4)
     }
 }
 #endif

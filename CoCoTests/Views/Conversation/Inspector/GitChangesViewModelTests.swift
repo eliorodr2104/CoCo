@@ -327,6 +327,26 @@ struct GitChangesViewModelTests {
         #expect(told.withLock { $0 } == 1)
     }
 
+    @Test("What shows the files is told only of a reading that found something else")
+    func tellsFiles() async throws {
+        let model = try await loaded()
+        let told  = Mutex(0)
+        withObservationTracking {
+            _ = model.files
+        } onChange: {
+            told.withLock { $0 += 1 }
+        }
+        model.refresh()
+        try await settle(model)
+        #expect(told.withLock { $0 } == 0)
+
+        // The same files, with another line in one of them.
+        await repository.change("README.md", to: "other")
+        model.refresh()
+        try await settle(model)
+        #expect(told.withLock { $0 } == 1)
+    }
+
     @Test("Hunks are reviewed one by one, a file once they all are, and only one that changed is to be looked at again")
     func reviewsHunks() async throws {
         await repository.change("README.md", to: "one two one")
