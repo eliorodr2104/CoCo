@@ -2,15 +2,35 @@
 
 <p align="center"><strong>Stop running a browser just to talk to your coding agents.</strong></p>
 
-<p align="center">A lightweight, native macOS workspace built with Swift, SwiftUI, AppKit, and Metal. One fast interface for Claude Code, Codex, Antigravity, or any ACP-compatible agent, with live code context, explicit approvals, and zero lock-in.</p>
+<p align="center">A lightweight, native macOS workspace built with Swift, SwiftUI, AppKit, and Metal. One fast interface for Claude Code, Codex, Antigravity, Gemini, or any ACP-compatible agent, with live code context, explicit approvals, and zero lock-in.</p>
 
 <p align="center">
   <a href="https://github.com/eliorodr2104/CoCo/releases/tag/v0.0.1"><img src="https://img.shields.io/badge/Release-v0.0.1-7C3AED?style=flat-square" alt="Download CoCo v0.0.1" /></a>
   <a href="docs/roadmap/ARCHITECTURE_AUDIT.md"><img src="https://img.shields.io/badge/Docs-Roadmap-0A84FF?style=flat-square" alt="Roadmap and architecture docs" /></a>
   <a href="docs/onboarding/ACP_SETUP.md"><img src="https://img.shields.io/badge/Protocol-ACP%20%7C%20CLI-30D158?style=flat-square" alt="ACP and CLI bridges" /></a>
   <a href="#license"><img src="https://img.shields.io/badge/License-AGPL--3.0-E5484D?style=flat-square" alt="License: AGPL-3.0" /></a>
-  <img src="https://img.shields.io/badge/Platform-macOS-1D1D1F?style=flat-square&logo=apple&logoColor=white" alt="Platform: macOS" />
+  <img src="https://img.shields.io/badge/Platform-macOS%2026.6%2B-1D1D1F?style=flat-square&logo=apple&logoColor=white" alt="Platform: macOS 26.6+" />
 </p>
+
+## Download
+
+Download the latest Apple Silicon build directly from the **[v0.0.1 Release](https://github.com/eliorodr2104/CoCo/releases/tag/v0.0.1)**:
+
+- **[`CoCo-0.0.1-arm64.dmg`](https://github.com/eliorodr2104/CoCo/releases/download/v0.0.1/CoCo-0.0.1-arm64.dmg)** (`8.83 MiB`) · [SHA-256 checksum](https://github.com/eliorodr2104/CoCo/releases/download/v0.0.1/CoCo-0.0.1-arm64.dmg.sha256)
+
+Requires **macOS 26.6 or later** on Apple Silicon. CoCo builds are currently **ad-hoc signed (not notarized)** — drag `CoCo.app` to `Applications`, then run:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/CoCo.app
+```
+
+Verify your download with:
+
+```sh
+shasum -a 256 -c CoCo-0.0.1-arm64.dmg.sha256
+```
+
+## Preview & Video
 
 <p align="center">
   <a href="https://github.com/eliorodr2104/CoCo/releases/download/v0.0.1/coco-showcase-4k120.mp4">
@@ -19,8 +39,47 @@
 </p>
 
 <p align="center">
-  <sub><a href="https://github.com/eliorodr2104/CoCo/releases/download/v0.0.1/coco-showcase-4k120.mp4"><strong>Watch the full walkthrough (4K · 120 fps · HEVC, 95 s)</strong></a> — Onboarding, Transcript &amp; Tools, Git &amp; Ask to Fix, Quote &amp; Composer, Diff &amp; Details, Living Glass Sidebar, Settings &amp; CLIProxyAPI, Dark &amp; Light themes.</sub>
+  <sub><a href="https://github.com/eliorodr2104/CoCo/releases/download/v0.0.1/coco-showcase-4k120.mp4"><strong>Watch the full walkthrough (4K · 120 fps · HEVC, 95 s)</strong></a> — Onboarding, New Chat, Transcript &amp; Tools, Git &amp; Ask to Fix, Quote &amp; Composer, Context &amp; Usage, Diff &amp; Details, Living Glass Sidebar, Settings &amp; CLIProxyAPI, Dark &amp; Light themes.</sub>
 </p>
+
+## Benchmarks
+
+Measured locally on a **Release** build (`CoCo.app`) with an isolated temporary `HOME` directory (no live provider calls), on **Apple M4 (16 GB RAM)**, **macOS 27.3 (26C62)**, **Xcode 27.3 (27C47)** using `du`, `ps`, `footprint`, `sample` (5 s), `xctrace` (`Time Profiler`, 250 ms microhang threshold), and a CoreGraphics `CGWindowListCopyWindowInfo` launch probe:
+
+| Scenario | Launch to window | Memory (`phys_footprint`) | RSS | Idle CPU (10 s delta) | Main-thread hangs (`>250 ms`) |
+| --- | --- | --- | --- | --- | --- |
+| App bundle size | n/a | 15 MB (`15,824 KB`) on disk | n/a | n/a | n/a |
+| Fresh launch (onboarding) | n/a | 55 MB | 95–100 MB | 0.1% (`0.01 s`) | n/a |
+| Empty workspace | 0.88–1.13 s (median 1.09 s) | 58–95 MB (154 MB launch spike) | 121–149 MB | 1.9% during settle, 0.0% after | n/a |
+| Loaded (12 projects, 60 threads, 1,240 msgs, 1.04 MB JSON) | 0.90–1.00 s (median 0.96 s) | 90–97 MB | 147–149 MB | 0.00% (`0.00 s`) | n/a |
+| Stress (20 projects, 200 threads, 5,275 msgs, 5.25 MB JSON) | n/a | 70–90 MB settled (169 MB launch spike) | 129–148 MB | 0.1–0.6% (`0.01–0.06 s`) | 0 (`potential-hangs`: 0, `hang-risks`: 0) |
+
+Idle main-thread sampling (5 s) showed **4,314 / 4,314** samples (empty) and **4,121 / 4,145** samples (loaded) sleeping in `mach_msg2_trap`, confirming zero idle polling loops or stray timers. `leaks` reported **0 leaks for 0 bytes** across 219,132 malloced nodes on a settled Release launch.
+
+### Measured ProMotion frame rates (`120 Hz` capture)
+
+Captured directly from CoCo on an M4 MacBook Pro built-in **120 Hz** display via `ScreenCaptureKit` (no frame interpolation):
+
+| Active area | Measured unique frames / s |
+| --- | --- |
+| Onboarding | ~100–110 fps |
+| Chat transcript | 88–99 fps |
+| Living Glass Sidebar & filters | ~75–100 fps |
+| Glass droplet morph | ~76 fps |
+| Diff & Details *(active optimization target)* | ~28–47 fps |
+
+## Key Features
+
+- **Unified ACP & CLI registry** — stdio JSON-RPC (`ACPClient`), Claude Code stream-JSON adapter (`ClaudeCLIClient`), Codex exec adapter (`CodexCLIClient`), and bidirectional permission bridging (`ACPPermissionBridge`), plus an optional **`CLIProxyAPI`** endpoint configuration with Keychain-bound secrets and `/v1/models` discovery (chat routing arrives in M5).
+- **Native AppKit transcript** (`TranscriptHost`) — bounded timeline projection, prepared text layout, hit-tested file links and actions, syntax-highlighted code blocks, inline Git commit graphs with blended branch lanes, failure rows with `Ask to fix` proposals, and Metal/Core Animation progress cues honoring Reduce Motion.
+- **Composer, multi-quote & attachments** — keyboard navigation, model/effort picker, pasteboard and full-composer drag-and-drop image/file attachments with persistent draft thumbnails and failure retention, multi-quote extraction in Metal with note editing and composer absorption, queue/steer shoulder, and inline approval banners.
+- **Chat toolbar, usage popover & handoff** — clean thread title with rename, scroll-under blur fade, live context ring opening a charts-driven `Context & Usage` popover, empty-chat usage dashboard, and inline provider-handoff dividers when switching agents with preserved history.
+- **Diff morph card & `Details` inspector** — uncommitted/staged/against-main diff card opening smoothly over the composer with hunk review and code-piece extraction, plus trailing `Details` tree (`Changes`, `Commits`, `Worktrees`) with concentric rails and status marks.
+- **Living Glass Sidebar** — project-grouped continuous tree with traveling light (active window only, budgeted), hover branch highlight, node-aligned selection capsule, pill search bar with compact morphing filter boxes (`Status`, `Provider`, `Last active`), waiting-chat alerts, and `Pinned` / `Archived` sections.
+- **Native macOS Settings (`COCO-008`)** — `NavigationSplitView` sidebar with live search (`⌘F`), compact sliding segmented pickers, scope selector (`This Mac` vs. project overrides with one-click `Reset`), guided provider setup with collapsed `Advanced` details, clean MCP rows and secret destination-binding warnings, plain-language permissions & redacted diagnostics, and 6 adaptive Light/Dark themes (`Graphite`, `Tokyo Night`, `Nord`, `Monokai`, `Gruvbox`, `Solarized`).
+- **Guided onboarding** — discovers local CLIs, walks through authentication and workspace/MCP setup, offers theme selection with live preview, and transitions directly into chat with the glass-droplet morph.
+- **Durable local-first storage & background turns** — atomic `0600` JSON persistence for projects, threads, messages, drafts, and usage ledger; secrets stay strictly in the macOS Keychain; switching chats keeps active turns running in the background; installer DMG offers eject & Trash on launch from `Applications`.
+- **Automated test suite** — **601 passing tests** in `CoCoTests` mirroring the source tree.
 
 ## Why CoCo
 
@@ -34,26 +93,19 @@ That is why CoCo exists.
 
 - **Native speed, not web bloat.** Written in Swift, AppKit, SwiftUI, and Metal. Fast startup, crisp typography, smooth scrolling, and a real transcript engine instead of a DOM glued together with hope.
 - **Built for experienced engineers, not feature checklists.** Every control earns its place. If a workflow cannot be made clear, fast, and predictable, it stays out until it can.
-- **IDE-grade visibility around every agent.** Inspect workspace changes, highlight affected folders, follow diffs live, and keep approvals tied to the exact project and turn. *(The trailing Git changes inspector ships today; the full file drawer and turn-attributed diffs are actively tracked in M3 and M4.)*
-- **One clean home for multiple providers.** No lock-in, no proxy, no token markup, no forced accounts. Talk directly to the CLIs you already authenticate locally and switch providers without throwing away your workflow.
+- **IDE-grade visibility around every agent.** Inspect workspace changes, highlight affected folders, follow diffs live, and keep approvals tied to the exact project and turn. *(The trailing Git changes inspector, commit graph, and worktree views ship today; the full file drawer and in-app PTY terminal are tracked in M3.)*
+- **One clean home for multiple providers.** No lock-in, no forced accounts, no token markup. Talk directly to the CLIs you already authenticate locally and switch providers without throwing away your workflow.
 
-### The philosophy
+## Philosophy
 
 Agents should not turn good engineers into prompt operators churning out more slop faster. If you already knew how to build software well, modern agents should make you **10x sharper**: turning clear ideas into tighter, faster, more thoughtful products with fewer human mistakes and less noise.
 
 CoCo is built to amplify judgment, not replace it.
 
-## Get started
-
-CoCo targets **macOS** and opens directly in Xcode.
-
-1. Clone the repository and open `CoCo.xcodeproj`.
-2. Select the `CoCo` scheme and build/run (Automatic signing is enabled; adjust `DEVELOPMENT_TEAM` in Xcode for your local account).
-3. On first launch, CoCo discovers installed CLIs (`claude`, `codex`, `agy`, `gemini`), verifies readiness, and lets you pick a project folder and optional MCP servers.
-4. Start a conversation, follow streamed output and tool steps, and approve or reject permission requests from the banner above the composer.
+## Technical Details
 
 <details>
-<summary>Supported agent bridges (ACP & CLI)</summary>
+<summary><strong>Supported agent bridges (ACP, CLI &amp; CLIProxyAPI)</strong></summary>
 
 <br>
 
@@ -62,97 +114,105 @@ Every provider implements `ACPClientProtocol` (`CoCo/Core/ACP/ACPClientProtocol.
 | Provider | Bridge | Default Command | Auth / Login | MCP Injection |
 | --- | --- | --- | --- | --- |
 | Antigravity (`antigravity`) | `.acp` (`ACPClient`) | `agy acp` | `agy acp --login` | `session/new` (`mcpServers`) |
-| Claude Code (`claudeCode`) | `.claudeCLI` (`ClaudeCLIClient`) | `claude --print --output-format=stream-json --verbose` | `claude` | Temporary `--mcp-config <file>` |
+| Claude Code (`claudeCode`) | `.claudeCLI` (`ClaudeCLIClient`) | `claude --print --output-format=stream-json --verbose` | `claude` | Temporary `--mcp-config <file>` (`0600`) |
 | Codex (`codex`) | `.codexCLI` (`CodexCLIClient`) | `codex exec --json --skip-git-repo-check` | `codex login` | Managed by Codex config |
 | Gemini (`gemini`) | `.acp` (`ACPClient`) | `gemini --acp` | Provider CLI login | `session/new` (`mcpServers`) |
+| OpenCode / Mistral / Kimi | `.acp` (`ACPClient`) | Profile-configured | Provider CLI login | `session/new` (`mcpServers`) |
+| `CLIProxyAPI` | `CLIProxyClient` (discovery) | Loopback `http://` or remote `https://` | Optional API key in Keychain (bound to `scheme://host:port`) | Model discovery (`/v1/models`) today; chat routing in M5 |
 
-See [docs/onboarding/ACP_SETUP.md](docs/onboarding/ACP_SETUP.md) for binary discovery locations, capability flags, permission flow, and verification notes.
+OpenAI API, Anthropic API, OpenRouter, and Ollama profiles are listed in Settings as direct-API / local slots for M5. See [docs/onboarding/ACP_SETUP.md](docs/onboarding/ACP_SETUP.md) for binary discovery locations, capability flags, permission flow, and verification notes.
 
 </details>
 
-## What works today
+<details>
+<summary><strong>Architecture &amp; engineering constraints</strong></summary>
 
-- **Unified ACP & CLI registry** with stdio JSON-RPC (`ACPClient`), Claude Code stream-JSON adapter (`ClaudeCLIClient`), Codex exec adapter (`CodexCLIClient`), and bidirectional permission bridging (`ACPPermissionBridge`).
-- **Native AppKit transcript** (`TranscriptHost`) with bounded timeline projection, prepared text layout, hit-tested links/actions, file extension icons, attachments shelf, and Metal/Core Animation progress cues honoring Reduce Motion.
-- **Composer & controls** with keyboard navigation, model/effort picker, pasteboard and full-composer drag-and-drop attachments with real delivery, compact two-row queue/steer/quote shoulder, attached mutable glass panels, and inline approval banner.
-- **Sidebar & workspace navigation** with grouped projects, thread status marks (working, waiting, finished, error), search filtering, and trailing Git changes inspector.
-- **Settings & themes** with global vs. per-project override foundations, MCP server configuration, permission policy, keyboard shortcuts, and multiple adaptive color themes (Graphite, Gruvbox, Monokai, Nord, Solarized, TokyoNight).
-- **Onboarding flow** guiding CLI discovery, authentication hints, workspace selection, MCP setup, and theme choice.
-- **Automated test suites** (`CoCoTests`, `CoCoUITests`) mirroring the source tree.
-
-## Architecture
+<br>
 
 Source roots stay fixed under `CoCo/`:
 
 ```text
 CoCo/
-  Core/         Protocols, transport contracts, layout & motion utilities
-  Engine/       ACP/CLI clients, Git, persistence, onboarding & settings services
-  Models/       Sendable value types and domain models
-  Views/        SwiftUI shells, AppKit transcript, composer, inspector, onboarding, settings
-  Components/   Reusable native surfaces, Metal shaders, icons, motion views
-  Assets.xcassets/
-CoCoTests/      Unit tests mirroring CoCo/
-CoCoUITests/    UI tests mirroring CoCo/
+  Core/            Protocols, transport contracts, layout & motion utilities
+  Engine/          ACP/CLI clients, CLIProxyAPI, Git, persistence, onboarding & settings services
+  Models/          Sendable value types and domain models
+  Views/           SwiftUI shells, AppKit transcript, composer, inspector, sidebar, onboarding, settings
+  Components/      Reusable native surfaces, Metal shaders, icons, motion views
+  Assets.xcassets/ Themes, syntax palettes, provider marks
+  AppIcon.icon/    Native Icon Composer bundle (frameless editor, concentric continuous curves)
+CoCoTests/         Unit tests mirroring CoCo/ (601 tests)
+CoCoUITests/       UI tests mirroring CoCo/
+packaging/
+  dmg/             Graphite horizon installer background & layout scripts
+  icon/            Deterministic icon generator & SVG layers
 docs/
-  onboarding/   Bridge matrix, discovery, auth & verification guide
-  roadmap/      Architecture roadmap & launch playbook
-  issues/       Milestone backlog (COCO-001 … COCO-022)
+  onboarding/      Bridge matrix, discovery, auth & verification guide
+  roadmap/         Architecture roadmap & launch playbook
+  issues/          Milestone backlog (COCO-001 … COCO-022)
 ```
 
 Key engineering constraints (see [AGENTS.md](AGENTS.md)):
 
-- Default `MainActor` isolation with `SWIFT_APPROACHABLE_CONCURRENCY = YES` and member import visibility enabled; pure models and off-main helpers are explicitly `nonisolated` and `Sendable`.
+- Default `MainActor` isolation with `SWIFT_APPROACHABLE_CONCURRENCY = YES` and `SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES`; pure models and off-main helpers are explicitly `nonisolated` and `Sendable`.
 - One type per file; large types split into `Type+Part.swift` extensions.
-- Concrete services constructed only in the composition root (`MyApp` / `ShellView` / app model).
+- Concrete services constructed only in the composition root (`MyApp` / `ShellModel` / `AppServices`).
 - AppKit code guarded with `#if os(macOS)`.
+- Release packaging uses `.github/workflows/release-dmg.yml` on `xcode-27` arm64 runners with automatic `MetalToolchain` setup.
 
-## Roadmap
+</details>
 
-Work is tracked locally in [docs/issues/INDEX.md](docs/issues/INDEX.md) across five milestones:
+<details>
+<summary><strong>Memory profiling findings</strong></summary>
 
-1. **M1 · Live ACP & MCP Setup**: deterministic fixtures, discovery, readiness, redacted diagnostics, project-scoped MCP, and approval policy.
-2. **M2 · Onboarding & Settings**: shared probes, inheritance UI, live session options, Light Mode & accessibility pass.
-3. **M3 · Persistence & Workspaces**: durable history, security-scoped workspace restoration, resume/fork/switch, worktrees & diffs.
-4. **M4 · Transcript & Editor Polish**: attachment byte delivery, file reader/editor drawer, full-history search, reusable prompts.
-5. **M5 · Orchestration & Power Features**: command palette, explicit compaction, delegated child tasks, opt-in preview.
-
-For the full technical rationale and distribution plan, see [docs/roadmap/ARCHITECTURE_AUDIT.md](docs/roadmap/ARCHITECTURE_AUDIT.md) and [docs/roadmap/LAUNCH_PLAYBOOK.md](docs/roadmap/LAUNCH_PLAYBOOK.md).
-
-## Performance
-
-Measured locally on a **Release** build (`CoCo.app`) running with an isolated temporary `HOME` directory (no live provider calls):
-
-- **Hardware:** Apple M4, 16 GB RAM
-- **Toolchain:** macOS 27.3 (26C62), Xcode 27.3 (27C47)
-- **Tools:** `du`, `ps`, `footprint`, `sample` (5 s), `xctrace` (`Time Profiler`, 250 ms microhang threshold), and a CoreGraphics `CGWindowListCopyWindowInfo` launch probe
-
-| Scenario | Launch to window | Memory (`phys_footprint`) | RSS | Idle CPU (10 s delta) | Main-thread hangs (`>250 ms`) |
-| --- | --- | --- | --- | --- | --- |
-| App bundle size | n/a | 15 MB (`15,824 KB`) on disk | n/a | n/a | n/a |
-| Fresh launch (onboarding) | n/a | 55 MB | 95-100 MB | 0.1% (`0.01 s`) | n/a |
-| Empty workspace | 0.88-1.13 s (median 1.09 s) | 58-95 MB (154 MB launch spike) | 121-149 MB | 1.9% during settle, 0.0% after | n/a |
-| Loaded (12 projects, 60 threads, 1,240 msgs, 1.04 MB JSON) | 0.90-1.00 s (median 0.96 s) | 90-97 MB | 147-149 MB | 0.00% (`0.00 s`) | n/a |
-| Stress (20 projects, 200 threads, 5,275 msgs, 5.25 MB JSON) | n/a | 70-90 MB settled (169 MB launch spike) | 129-148 MB | 0.1-0.6% (`0.01-0.06 s`) | 0 (`potential-hangs`: 0, `hang-risks`: 0) |
-
-Idle main-thread sampling (5 s) showed **4,314 / 4,314** samples (empty) and **4,121 / 4,145** samples (loaded) sleeping in `mach_msg2_trap`, confirming zero idle polling loops or stray timers.
-
-### Memory profiling findings
+<br>
 
 - **Zero leaks:** `leaks` reported **0 leaks for 0 bytes** across 219,132 malloced nodes on a settled Release launch.
 - **Transient graphics spike at launch (`54 MB` unmapped graphics + `28 MB` `IOSurface`):** system Metal / `CoreAnimation` / Liquid Glass initial window backing surfaces (`CA::OGL::new_metal_context`), reclaimed automatically to `2.6 MB` graphics / `13 MB` `IOSurface` within ~10 s.
 - **Single `19 MB` `Malloc Large` region:** traced with `MallocStackLogging` + `malloc_history` entirely to Apple's system Metal binary archive loader (`-[_MTLBinaryArchive loadFromURL:error:]`), not CoCo code.
-- **Not yet measured interactively:** sustained scrolling of long transcripts, rapid composer panel morphing, real Finder drag-and-drop, multi-provider streaming CPU/RAM, and `Animation Hitches` during active input (headless System Events access was unavailable during this run).
+- **Current interactive profiling focus:** sustained 120 Hz ProMotion smoothness in `Diff & Details` (~28–47 fps measured) and glass morphing (~76 fps measured).
 
-## Running tests
+</details>
+
+<details>
+<summary><strong>Roadmap (M1–M7)</strong></summary>
+
+<br>
+
+Work is tracked locally in [docs/issues/INDEX.md](docs/issues/INDEX.md) across seven milestones:
+
+1. **M1 · Foundations, Toolbar & Provider Hub** *(in progress)* — test targets, MCP manager, onboarding, durable persistence, workspace identity, attachments, toolbar/usage popover, `CLIProxyAPI` discovery, `v0.0.1` packaging & app icon. Live E2E verification across real agents remains in progress.
+2. **M2 · Sidebar UI/UX Rework** *(done)* — Living Glass Tree, node-aligned selection capsule, pill search, compact filter boxes, waiting-chat alerts, `Pinned` / `Archived`.
+3. **M3 · File Inspector & In-App Terminal** *(backlog)* — native file reader/editor drawer (`COCO-016`) and in-app PTY terminal.
+4. **M4 · Settings UI/UX Rework** *(done)* — native macOS shell with CoCo polish, sliding segmented picker, scope/override badges, guided provider & MCP setup, readable permissions & diagnostics (`COCO-008`).
+5. **M5 · Real Provider Chat, Direct APIs & Proxy** *(backlog)* — direct HTTP clients (`OpenAI API`, `Anthropic API`, `OpenRouter`, `Ollama`), `CLIProxyAPI` chat routing, and full E2E verification.
+6. **M6 · Multi-Agent UI/UX & Orchestration** *(backlog)* — live parallel agent overview, delegated tasks, permission routing, comparison & handoff (`COCO-021`).
+7. **M7 · Power Features & Productivity** *(backlog)* — transcript find (`⌘F`), advanced worktrees/PR views, reusable prompts & skills, command palette (`⌘K`), context compaction, opt-in preview.
+
+For the full technical rationale and distribution plan, see [docs/roadmap/ARCHITECTURE_AUDIT.md](docs/roadmap/ARCHITECTURE_AUDIT.md) and [docs/roadmap/LAUNCH_PLAYBOOK.md](docs/roadmap/LAUNCH_PLAYBOOK.md).
+
+</details>
+
+## Building, Testing & Contributing
+
+### Build from source
+
+CoCo targets **macOS 26.6+** and uses Xcode 27's `project.xcproj` format:
+
+1. Clone the repository and open `CoCo.xcodeproj` in **Xcode 27+**.
+2. Ensure the Metal Toolchain component is installed (`xcodebuild -downloadComponent MetalToolchain`).
+3. Select the `CoCo` scheme and build/run (Automatic signing is enabled; adjust `DEVELOPMENT_TEAM` in Xcode for your local account).
+4. On first launch, CoCo discovers installed CLIs (`claude`, `codex`, `agy`, `gemini`), verifies readiness, and guides you through workspace folders, permissions, MCP servers, and theme selection.
+
+### Running tests
+
+Always isolate test storage so local app data in `~/Library/Application Support/CoCo/` is untouched:
 
 ```sh
-xcodebuild test -project CoCo.xcodeproj -scheme CoCo -destination 'platform=macOS'
+TEST_RUNNER_CFFIXED_USER_HOME="$PWD/.build/home" \
+  xcodebuild test -project CoCo.xcodeproj -scheme CoCo -destination 'platform=macOS' -only-testing:CoCoTests
 ```
 
-*(Verify signing and local toolchains before running UI or live-provider checks.)*
-
-## Contribute
+### Contributing
 
 Read [AGENTS.md](AGENTS.md) and [docs/issues/README.md](docs/issues/README.md) for layout, concurrency, and verification conventions. Keep PRs focused, avoid adding compiler warnings, and never commit local paths, credentials, or `xcuserdata/`.
 
