@@ -84,6 +84,57 @@ extension ACPClientTests {
         #expect(await asked(of: try await open(["modes": modes], startingMode: "other").transport).isEmpty)
     }
 
+    @Test("A level CoCo does not know is offered and set by the agent's own spelling")
+    func setsAnUnknownEffort() async throws {
+        let (client, transport) = try await open(["configOptions": .array([
+            choice("m", "model", now: "big", of: ["big"]),
+            choice("e", "thought_level", now: "low", of: ["Low", "Hyper"]),
+        ])])
+        let hyper = try #require(ReasoningEffort(rawValue: "Hyper"))
+        #expect(await client.sessionOptions(sessionID: "s").availableModels.first?.efforts == [.low, hyper])
+        try await client.configureSession(sessionID: "s", selection: ModelSelection(provider: .claudeCode, model: "big", effort: hyper))
+        #expect(await asked(of: transport) == [["session/set_config_option", "e", "Hyper"]])
+    }
+
+    @Test("A session is in the mode that was chosen, and back in its first when none is any more")
+    func setsTheChosenMode() async throws {
+        let modes: JSONValue = .object([
+            "currentModeId" : .string("ask"),
+            "availableModes": .array(["ask", "code"].map { .object(["id": .string($0), "name": .string($0.capitalized)]) }),
+        ])
+        let (client, transport) = try await open(["modes": modes])
+        func choose(_ mode: String?) async throws {
+            try await client.configureSession(sessionID: "s", selection: ModelSelection(provider: .gemini, model: "", permissionMode: mode))
+        }
+        #expect(await client.sessionOptions(sessionID: "s").permissionModes?.offered.map(\.title) == ["Ask", "Code"])
+        try await choose(nil)
+        #expect(await asked(of: transport).isEmpty)
+
+        try await choose("code")
+        try await choose("code")
+        try await choose(nil)
+        #expect(await asked(of: transport) == [["session/set_mode", nil, "code"], ["session/set_mode", nil, "ask"]])
+
+        // Nothing runs in another mode than the one that was chosen.
+        await #expect(throws: ACPError.self) { try await choose("yolo") }
+        #expect(await asked(of: transport).count == 2)
+
+        // The agent's own change stays while nothing is chosen.
+        try await transport.emitJSON(.object(["jsonrpc": .string("2.0"), "method": .string("session/update"), "params": .object([
+            "sessionId": .string("s"), "update": .object(["sessionUpdate": .string("current_mode_update"), "currentModeId": .string("code")]),
+        ])]))
+        while await client.sessionOptions(sessionID: "s").permissionModes?.current != "code" { try await Task.sleep(for: .milliseconds(1)) }
+        try await choose(nil)
+        #expect(await asked(of: transport).count == 2)
+        #expect(await client.sessionOptions(sessionID: "s").permissionModes?.resting == "code")
+
+        let silent = try await open([:])
+        #expect(await silent.client.sessionOptions(sessionID: "s").permissionModes == nil)
+        await #expect(throws: ACPError.self) {
+            try await silent.client.configureSession(sessionID: "s", selection: ModelSelection(provider: .gemini, model: "", permissionMode: "code"))
+        }
+    }
+
     @Test("A stop never overtakes the prompt it stops")
     func stopsAfterItsPrompt() async throws {
         let (client, transport) = try await open([:], diagnostics: ProviderDiagnosticsStore())

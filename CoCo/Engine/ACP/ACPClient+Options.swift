@@ -262,7 +262,8 @@ extension ACPClient {
 
     private static func parseEffort(_ raw: String?) -> ReasoningEffort? {
         guard let trimmed = trimmedNonEmpty(raw) else { return nil }
-        return ReasoningEffort(rawValue: trimmed.lowercased())
+        // One CoCo does not know keeps the agent's own spelling, by which it is asked for.
+        return ReasoningEffort.presets.first { $0.rawValue == trimmed.lowercased() } ?? ReasoningEffort(rawValue: trimmed)
     }
 
     private static func trimmedNonEmpty(_ raw: String?) -> String? {

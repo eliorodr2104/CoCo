@@ -151,6 +151,29 @@ struct CodexAppServerClientTests {
         await client.disconnect()
     }
 
+    @Test("Every turn says when Codex is to ask, and a stricter policy goes when it is chosen no more")
+    func asksByThePolicyChosen() async throws {
+        let (client, transport) = try await open()
+        #expect(await client.sessionOptions(sessionID: "t").permissionModes?.offered.map(\.id) == ["on-request", "untrusted"])
+        for (number, mode) in [nil, "untrusted", nil].enumerated() {
+            try await client.configureSession(sessionID: "t", selection: ModelSelection(provider: .codex, model: "", permissionMode: mode))
+            let turn = Task { try await client.prompt(sessionID: "t", blocks: [.text("go")]) }
+            while await transport.sentMessages().count(where: { $0["method"]?.stringValue == "turn/start" }) <= number { await Task.yield() }
+            await say(transport, "turn/started", #""turn":{"id":"\#(number)"}"#)
+            await say(transport, "turn/completed", #""turn":{"id":"\#(number)","status":"completed"}"#)
+            #expect(try await outcome(of: turn)?.get() == "end_turn")
+        }
+        let turns = await transport.sentMessages().filter { $0["method"]?.stringValue == "turn/start" }
+        #expect(turns.map { $0["params"]?["approvalPolicy"]?.stringValue } == ["on-request", "untrusted", "on-request"])
+        // The sandbox and the reviewer stay those of the thread.
+        #expect(turns.allSatisfy { $0["params"]?["sandboxPolicy"] == nil && $0["params"]?["approvalsReviewer"] == nil })
+
+        await #expect(throws: ACPError.self) {
+            try await client.configureSession(sessionID: "t", selection: ModelSelection(provider: .codex, model: "", permissionMode: "never"))
+        }
+        await client.disconnect()
+    }
+
     @Test("What is lost begins anew, and says so")
     func beginsAnew() async throws {
         let (client, transport) = try await open()

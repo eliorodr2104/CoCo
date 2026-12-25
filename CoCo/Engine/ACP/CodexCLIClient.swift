@@ -184,7 +184,7 @@ actor CodexCLIClient: ACPClientProtocol {
            !modelID.isEmpty {
             options += ["-m", modelID]
         }
-        if let effort = config.selection?.acceptedEffort {
+        if let effort = config.selection?.acceptedEffort() {
             options += ["-c", "model_reasoning_effort=\"\(effort.rawValue)\""]
         }
         // After `--` nothing is taken for an option.

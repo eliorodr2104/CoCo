@@ -138,9 +138,9 @@ final class APIProfileRoutingTests {
         let messages = try input.map { try JSONDecoder().decode(JSONValue.self, from: Data($0.utf8)) }
         for method in ["thread/start", "thread/resume"] {
             let params = messages.first { $0["method"]?.stringValue == method }?["params"]
-            #expect(params?["modelProvider"]?.stringValue == "proxy", "\(method)")
+            #expect(params?["modelProvider"]?.stringValue == "coco_proxy", "\(method)")
             #expect(params?["config"]?["mcp_servers"]?["db"]?["command"]?.stringValue == "mcp", "\(method)")
-            #expect(params?["config"]?["model_providers"] == .object(["proxy": .object([
+            #expect(params?["config"]?["model_providers"] == .object(["coco_proxy": .object([
                 "name"    : .string("Custom API"),
                 "base_url": .string("https://first.test/v1"),
                 "wire_api": .string("responses"),

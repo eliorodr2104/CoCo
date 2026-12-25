@@ -48,6 +48,49 @@ struct ComposerViewModelOptionsTests {
         #expect(sources.catalogues[.antigravity]?.isEmpty == true)
     }
 
+    @Test("A permission mode stays with its agent, and the one sessions begin in is no choice")
+    func choosesAPermissionMode() {
+        let vm = ComposerViewModel(recipient: "CoCo", modelSelection: ModelSelection(provider: .codex, model: "a", effort: .high))
+        #expect(vm.permissionModes == nil)
+        vm.permissionModesByProvider[.codex] = .codex
+        vm.selectPermissionMode("untrusted")
+        #expect(vm.modelSelection == ModelSelection(provider: .codex, model: "a", effort: .high, permissionMode: "untrusted"))
+
+        let model = ModelInfo(id: "b", efforts: [.high])
+        #expect(ComposerModelChoice.selection(choosing: model, of: .codex, from: vm.modelSelection).permissionMode == "untrusted")
+        #expect(ComposerModelChoice.selection(choosing: model, of: .claudeCode, from: vm.modelSelection).permissionMode == nil)
+
+        // An agent without modes cannot keep it, and it can be taken back.
+        vm.applyLiveSessionOptions(ACPSessionOptions(), for: .codex)
+        vm.selectPermissionMode(vm.permissionModes?.offered.first?.id ?? "?")
+        #expect(vm.modelSelection.permissionMode == nil && vm.permissionModes == nil)
+
+        vm.applyLiveSessionOptions(ACPSessionOptions(permissionModes: .codex), for: .codex)
+        vm.selectPermissionMode("untrusted")
+        vm.selectPermissionMode("on-request")
+        #expect(vm.modelSelection.permissionMode == nil)
+    }
+
+    @Test("The modes of Claude and Codex are there before the first message, and what a session said is kept")
+    func offersModesBeforeASession() async {
+        let chat = ConversationViewModel(
+            conversationID  : UUID(),
+            source          : InMemoryConversationSource(),
+            workspace       : SystemWorkspaceOpening(),
+            acpRegistry     : ACPProviderRegistry(),
+            permissionPolicy: ACPPermissionPolicy(storageURL: nil)
+        )
+        for (provider, modes) in [(ModelProvider.claudeCode, PermissionModes.claude), (.codex, .codex), (.antigravity, nil)] {
+            chat.composer.selectModel(ModelSelection(provider: provider, model: ""))
+            await chat.offerPermissionModes()
+            #expect(chat.composer.permissionModes == modes)
+        }
+        let told = PermissionModes(offered: [PermissionMode(id: "x", title: "X")], initial: "x")
+        chat.composer.applyLiveSessionOptions(ACPSessionOptions(permissionModes: told), for: .antigravity)
+        await chat.offerPermissionModes()
+        #expect(chat.composer.permissionModes == told)
+    }
+
     @Test("Invalidating live options clears stale errors and active session choice for that provider")
     func invalidateClearsStaleState() {
         let vm = ComposerViewModel(recipient: "CoCo")

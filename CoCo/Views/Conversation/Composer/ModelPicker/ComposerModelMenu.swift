@@ -123,13 +123,9 @@ struct ComposerModelMenu: View {
             selection: Binding(
                 get: { selection.effort },
                 set: { effort in
-                    onChoose(
-                        ModelSelection(
-                            provider: selection.provider,
-                            model   : selection.model,
-                            effort  : effort
-                        )
-                    )
+                    var next = selection
+                    next.effort = effort
+                    onChoose(next)
                 }
             )
         ) {

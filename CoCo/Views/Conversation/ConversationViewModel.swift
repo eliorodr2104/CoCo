@@ -1349,9 +1349,10 @@ final class ConversationViewModel {
                 // Reconcile advertised session options and apply the requested selection without
                 // silently swapping models on rejection (`COCO-009`).
                 // The tool that carries an API profile only knows its own maker's models, not the server's.
+                let told       = await client.sessionOptions(sessionID: sessionID)
                 let advertised = APIProfileKind(provider: provider) == nil
-                    ? await client.sessionOptions(sessionID: sessionID)
-                    : .providerDefault
+                    ? told
+                    : ACPSessionOptions(permissionModes: told.permissionModes)
                 guard self.owns(turn) else { return }
                 if self.conversationID == activeConversationID {
                     self.composer.applyLiveSessionOptions(advertised, for: provider)
@@ -1531,6 +1532,15 @@ final class ConversationViewModel {
         guard wasLast, let binding = sessionBindingCandidates[key], binding.profilePath == profilePath else { return .new }
 
         return .resume(binding.sessionID)
+    }
+
+    /// Tells the composer the permission modes of its agent, until a session says them itself.
+    func offerPermissionModes() async {
+        let provider = composer.modelSelection.provider
+        guard let bridge = await acpRegistry.connectedProfile(for: provider)?.bridge,
+              composer.permissionModesByProvider[provider] == nil else { return }
+
+        composer.permissionModesByProvider[provider] = PermissionModes.known(to: bridge)
     }
 
     private func recordSessionBinding(

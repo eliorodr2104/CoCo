@@ -182,7 +182,7 @@ actor ClaudeCLIClient: ACPClientProtocol {
            !modelID.isEmpty {
             args += ["--model", modelID]
         }
-        if let effort = config.selection?.acceptedEffort {
+        if let effort = config.selection?.acceptedEffort() {
             args += ["--effort", effort.rawValue]
         }
         if let remoteID = config.remoteID {

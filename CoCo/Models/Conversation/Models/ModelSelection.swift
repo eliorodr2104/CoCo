@@ -12,15 +12,19 @@ nonisolated struct ModelSelection: Sendable, Hashable, Codable {
     var provider: ModelProvider
     var model   : String
     var effort  : ReasoningEffort
+    /// The agent's name for the permission mode that was chosen. Nil is the one its sessions begin in.
+    var permissionMode: String?
 
     init(
-        provider: ModelProvider,
-        model   : String,
-        effort  : ReasoningEffort = .medium
+        provider      : ModelProvider,
+        model         : String,
+        effort        : ReasoningEffort = .medium,
+        permissionMode: String? = nil
     ) {
-        self.provider = provider
-        self.model    = model
-        self.effort   = effort
+        self.provider       = provider
+        self.model          = model
+        self.effort         = effort
+        self.permissionMode = permissionMode
     }
 
     /// Returns the reasoning effort levels supported by `provider` and `model`.
@@ -32,7 +36,7 @@ nonisolated struct ModelSelection: Sendable, Hashable, Codable {
             case .antigravity:
                 [.low, .medium, .high]
             case .codex, .openAIAPI:
-                ReasoningEffort.allCases
+                ReasoningEffort.presets
             case .claudeCode, .anthropic:
                 [.low, .medium, .high, .xhigh, .max]
             case .gemini:
@@ -44,9 +48,11 @@ nonisolated struct ModelSelection: Sendable, Hashable, Codable {
         }
     }
 
-    /// The effort to ask for, or `nil` when the provider does not take this one.
-    var acceptedEffort: ReasoningEffort? {
-        Self.supportedEfforts(provider: provider, model: model).contains(effort) ? effort : nil
+    /// The effort to ask for, or `nil` when the provider does not take this one. `offered` are the levels the agent
+    /// told for the model; the tool that carries an API profile only knows its own maker's models.
+    func acceptedEffort(offered: [ReasoningEffort] = []) -> ReasoningEffort? {
+        let isOffered = APIProfileKind(provider: provider) == nil && offered.contains(effort)
+        return isOffered || Self.supportedEfforts(provider: provider, model: model).contains(effort) ? effort : nil
     }
 
     /// Returns this selection using the lowest effort supported by its model.

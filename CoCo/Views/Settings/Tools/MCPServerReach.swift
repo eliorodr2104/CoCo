@@ -9,7 +9,7 @@ nonisolated struct MCPServerReach: Sendable, Equatable {
         /// Each agent says so when it connects, and is not given the server otherwise.
         case ifSupported(String)
         case off
-        case unsupported
+        case unsupported(String)
         case invalid(String)
     }
 
@@ -24,7 +24,7 @@ nonisolated struct MCPServerReach: Sendable, Equatable {
             case .usable:                "Can use it"
             case .ifSupported(let kind): "Can use it if the agent supports \(kind) servers"
             case .off:                   "Off"
-            case .unsupported:           "Can’t use it: connect it with ACP instead"
+            case .unsupported(let kind): "Can’t use \(kind) servers"
             case .invalid(let reason):   reason
             }
         }
@@ -43,12 +43,15 @@ nonisolated struct MCPServerReach: Sendable, Equatable {
         agents = bridges.map { bridge, name in
             let found = MCPServerResolver.resolve(global: servers, project: [], bridge: bridge)
                 .first { $0.id == server.id }?.state ?? .disabled
-            let state: State = switch found {
-            case .active where bridge != .claudeCLI && server.isRemote: .ifSupported(server.transport.kindTitle)
-            case .active:                                               .usable
-            case .disabled:                                             .off
-            case .unsupported:                                          .unsupported
-            case .invalid(let reason):                                  .invalid(reason)
+            let kind = server.transport.kindTitle
+            let state: State = switch (found, server.transport) {
+            // Codex reaches an address over streamable HTTP alone.
+            case (.active, .sse) where bridge == .codexCLI:            .unsupported(kind)
+            case (.active, _) where bridge == .acp && server.isRemote: .ifSupported(kind)
+            case (.active, _):                                         .usable
+            case (.disabled, _):                                       .off
+            case (.unsupported, _):                                    .unsupported(kind)
+            case (.invalid(let reason), _):                            .invalid(reason)
             }
             return Agent(name: name, state: state)
         }

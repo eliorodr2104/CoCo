@@ -79,6 +79,8 @@ final class ComposerViewModel {
     var catalogues           : [ModelProvider: [ModelInfo]]
     var liveOptionsByProvider: [ModelProvider: ACPSessionOptions] = [:]
     var activeSessionSelection: ModelSelection?
+    /// What each agent can be told to ask for: what its session said, or else what is known of it beforehand.
+    var permissionModesByProvider: [ModelProvider: PermissionModes] = [:]
     var waitingProviders     : Set<ModelProvider> = []
     var catalogueErrorByProvider: [ModelProvider: String] = [:]
     var isBrowsingModels     : Bool = false {
@@ -181,6 +183,7 @@ final class ComposerViewModel {
         for provider: ModelProvider
     ) {
         liveOptionsByProvider[provider] = options
+        permissionModesByProvider[provider] = options.permissionModes
         waitingProviders.remove(provider)
         if !options.availableModels.isEmpty {
             catalogues[provider] = options.availableModels
@@ -190,6 +193,7 @@ final class ComposerViewModel {
 
     func invalidateLiveOptions(for provider: ModelProvider) {
         liveOptionsByProvider.removeValue(forKey: provider)
+        permissionModesByProvider.removeValue(forKey: provider)
         catalogueErrorByProvider.removeValue(forKey: provider)
         if activeSessionSelection?.provider == provider {
             activeSessionSelection = nil
@@ -202,6 +206,18 @@ final class ComposerViewModel {
         selectionBeforeEdit = nil
         catalogueErrorByProvider.removeValue(forKey: next.provider)
         isBrowsingModels = false
+    }
+
+    /// Nil when there is nothing to choose. An earlier choice can always be taken back.
+    var permissionModes: PermissionModes? {
+        permissionModesByProvider[modelSelection.provider] ?? (modelSelection.permissionMode == nil ? nil : PermissionModes.none)
+    }
+
+    /// Applies from the next message on.
+    func selectPermissionMode(_ id: String) {
+        var next = modelSelection
+        next.permissionMode = id == permissionModes?.resting ? nil : id
+        selectModel(next)
     }
 
     /// Captures the editable draft fields and pending queues for per-thread isolation without mutating the composer.
@@ -228,6 +244,7 @@ final class ComposerViewModel {
         queue              = saved.queue ?? []
         waitingSteered     = saved.waitingSteered ?? []
         liveOptionsByProvider.removeAll()
+        permissionModesByProvider.removeAll()
         waitingProviders.removeAll()
         catalogueErrorByProvider.removeAll()
         activeSessionSelection = nil
@@ -255,7 +272,7 @@ final class ComposerViewModel {
             ModelInfo(
                 id           : "gpt-5.4",
                 title        : "GPT-5.4 (API)",
-                efforts      : ReasoningEffort.allCases,
+                efforts      : ReasoningEffort.presets,
                 defaultEffort: .medium,
                 contextWindow: 256_000
             ),

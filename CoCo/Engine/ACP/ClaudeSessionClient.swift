@@ -19,6 +19,8 @@ actor ClaudeSessionClient: ACPClientProtocol {
         /// Counts them: one that was put away may still be ending while the next already works.
         var launches   = 0
         var applied    : ModelSelection?
+        /// Those of its process, which always begins in the first.
+        var modes      = PermissionModes.claude
         var lastUsed   = ContinuousClock.now
         /// The messages Claude did not deal with yet. The turn is over when none is left.
         var outstanding: Set<String> = []
@@ -153,7 +155,12 @@ actor ClaudeSessionClient: ACPClientProtocol {
     }
 
     func sessionOptions(sessionID: String) async -> ACPSessionOptions {
-        ACPSessionOptions(modelID: chats[sessionID]?.applied?.model, availableModels: models, advertisesDynamicOptions: true)
+        ACPSessionOptions(
+            modelID                 : chats[sessionID]?.applied?.model,
+            availableModels         : models,
+            advertisesDynamicOptions: true,
+            permissionModes         : chats[sessionID]?.modes ?? .claude
+        )
     }
 
     func configureSession(
@@ -161,11 +168,16 @@ actor ClaudeSessionClient: ACPClientProtocol {
         selection: ModelSelection
     ) async throws(ACPError) {
         try await wake(sessionID)
+        if let mode = try (chats[sessionID]?.modes ?? .claude).change(to: selection.permissionMode) {
+            try await ask(sessionID, ["subtype": .string("set_permission_mode"), "mode": .string(mode)])
+        }
+        chats[sessionID]?.modes.choose(selection.permissionMode)
         let applied = chats[sessionID]?.applied
         if selection.model != applied?.model {
             try await ask(sessionID, ["subtype": .string("set_model"), "model": .string(selection.model.isEmpty ? "default" : selection.model)])
         }
-        if let effort = selection.acceptedEffort, effort != applied?.effort {
+        let offered = models.first { $0.id == (selection.model.isEmpty ? "default" : selection.model) }?.efforts ?? []
+        if let effort = selection.acceptedEffort(offered: offered), effort != applied?.effort {
             let settings: JSONValue = .object(["effortLevel": .string(effort.rawValue)])
             try await ask(sessionID, ["subtype": .string("apply_flag_settings"), "settings": settings])
         }
@@ -213,7 +225,7 @@ actor ClaudeSessionClient: ACPClientProtocol {
             "--input-format=stream-json", "--output-format=stream-json", "--include-partial-messages",
             "--permission-prompt-tool=stdio",
             // Whatever the settings of the person or of the project say: CoCo has cards to ask with.
-            "--permission-mode", "default",
+            "--permission-mode", PermissionModes.claude.initial,
         ]
         // Without the tool Claude asks in its own words, where nobody is there to answer a card.
         if permissionHandler == nil { arguments.append("--disallowedTools=AskUserQuestion") }
@@ -233,6 +245,7 @@ actor ClaudeSessionClient: ACPClientProtocol {
         chats[id]?.process  = process
         chats[id]?.launches = number
         chats[id]?.applied  = nil
+        chats[id]?.modes    = .claude
         let lines = process.incomingLines
         Task { [weak self] in
             for await line in lines { await self?.handle(line, from: number, in: id) }
@@ -487,6 +500,10 @@ actor ClaudeSessionClient: ACPClientProtocol {
 
         case "system" where json["subtype"]?.stringValue == "compact_boundary":
             updatesYield.yield(.contextCompacted(sessionID: id))
+
+        case "system" where json["subtype"]?.stringValue == "status":
+            // Also when Claude leaves a mode by itself, as once its plan was approved.
+            if let mode = json["permissionMode"]?.stringValue { chats[id]?.modes.move(to: mode) }
 
         case "rate_limit_event":
             limits = ProviderLimits(claudeEvent: json) ?? limits

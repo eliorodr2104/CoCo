@@ -320,17 +320,27 @@ struct ConversationComposer: View {
         var merged = controls
         if merged.model == nil {
             merged.model = AnyView(
-                ComposerModelMenu(
-                    selection       : viewModel.modelSelection,
-                    offeredProviders: viewModel.offeredProviders,
-                    catalogues      : viewModel.catalogues,
-                    isEnabled       : !viewModel.isAnswering,
-                    onChoose        : { selection in
-                        viewModel.selectModel(selection)
-                    },
-                    isBrowsing      : $viewModel.isBrowsingModels,
-                    onPlace         : { viewModel.modelButtonFrame = $0 }
-                )
+                HStack(spacing: 4) {
+                    if let modes = viewModel.permissionModes {
+                        ComposerPermissionMenu(
+                            modes    : modes,
+                            chosen   : viewModel.modelSelection.permissionMode,
+                            isEnabled: !viewModel.isAnswering,
+                            onChoose : viewModel.selectPermissionMode
+                        )
+                    }
+                    ComposerModelMenu(
+                        selection       : viewModel.modelSelection,
+                        offeredProviders: viewModel.offeredProviders,
+                        catalogues      : viewModel.catalogues,
+                        isEnabled       : !viewModel.isAnswering,
+                        onChoose        : { selection in
+                            viewModel.selectModel(selection)
+                        },
+                        isBrowsing      : $viewModel.isBrowsingModels,
+                        onPlace         : { viewModel.modelButtonFrame = $0 }
+                    )
+                }
             )
         }
         let hasAttachments = !shownAttachments.isEmpty || viewModel.attachmentNotice != nil

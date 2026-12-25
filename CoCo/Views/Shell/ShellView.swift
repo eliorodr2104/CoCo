@@ -585,6 +585,9 @@ struct ShellView: View {
         } action: { frame in
             toolbar.place(in: frame)
         }
+        .task(id: [conversation.conversationID.uuidString, conversation.composer.modelSelection.provider.rawValue]) {
+            await conversation.offerPermissionModes()
+        }
         .id(ObjectIdentifier(conversation))
         .onChange(of: sidebar.projects) { _, updated in
             services.knownProjects = updated

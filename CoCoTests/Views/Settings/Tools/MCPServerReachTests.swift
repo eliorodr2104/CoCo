@@ -19,8 +19,17 @@ struct MCPServerReachTests {
     @Test("An address promises no more than an agent may support")
     func address() {
         let reach = MCPServerReach(of: remote, in: [local, remote])
-        #expect(reach.agents.map(\.state) == [.ifSupported("HTTP"), .usable, .ifSupported("HTTP")])
+        #expect(reach.agents.map(\.state) == [.ifSupported("HTTP"), .usable, .usable])
         #expect(reach.summary == "Up to 3 of 3 agents")
+    }
+
+    @Test("Codex takes no SSE server, and that is said")
+    func events() {
+        let events = MCPServerConfig(name: "Events", transport: .sse(url: URL(string: "https://example.com/sse")!, headers: [:]))
+        let reach  = MCPServerReach(of: events, in: [events])
+        #expect(reach.agents.map(\.state) == [.ifSupported("SSE"), .usable, .unsupported("SSE")])
+        #expect(reach.agents.last?.words == "Can’t use SSE servers")
+        #expect(reach.summary == "Up to 2 of 3 agents")
     }
 
     @Test("One that is off, or cannot be used at all, says so")

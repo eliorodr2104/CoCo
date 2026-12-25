@@ -249,6 +249,50 @@ struct ClaudeSessionClientTests {
         #expect(await claude.process.sentMessages().contains { $0["type"]?.stringValue == "user" } == false)
     }
 
+    @Test("Claude begins by asking, and goes to another mode only when it is chosen")
+    func setsTheChosenMode() async throws {
+        let claude = Claude()
+        let (client, id) = try await open(claude)
+        func choose(_ mode: String?) async throws {
+            try await client.configureSession(sessionID: id, selection: ModelSelection(provider: .claudeCode, model: "", permissionMode: mode))
+        }
+        func asked(of process: ScriptedACPTransport) async -> [String?] {
+            await process.sentMessages().filter { $0["request"]?["subtype"]?.stringValue == "set_permission_mode" }.map { $0["request"]?["mode"]?.stringValue }
+        }
+        func say(isIn mode: String) async throws {
+            await claude.say(#"{"type":"system","subtype":"status","status":null,"permissionMode":"\#(mode)"}"#)
+            while await client.sessionOptions(sessionID: id).permissionModes?.current != mode { try await Task.sleep(for: .milliseconds(1)) }
+        }
+        try await choose(nil)
+        #expect(await asked(of: claude.process).isEmpty)
+        #expect(await client.sessionOptions(sessionID: id).permissionModes == .claude)
+
+        // All edits were allowed in a card: that holds for the chat, though nothing was chosen in the composer.
+        try await say(isIn: "acceptEdits")
+        try await choose(nil)
+        #expect(await asked(of: claude.process).isEmpty)
+
+        try await choose("plan")
+        try await say(isIn: "default")
+        // The plan was approved, and the composer still says "Plan".
+        try await choose("plan")
+        try await choose(nil)
+        #expect(await asked(of: claude.process) == ["plan", "plan", "default"])
+
+        await #expect(throws: ACPError.self) { try await choose("bypassPermissions") }
+        #expect(await asked(of: claude.process).count == 3)
+
+        // A new process begins by asking, and is told again.
+        try await choose("plan")
+        await claude.process.closeIncoming()
+        while claude.launches.count < 2 { try? await choose("plan") }
+        try await choose("plan")
+        let mode = try #require(claude.launches[1].firstIndex(of: "--permission-mode"))
+        #expect(claude.launches[1][mode + 1] == "default")
+        #expect(await asked(of: claude.process) == ["plan"])
+        await client.disconnect()
+    }
+
     @Test("Claude asks before a command, and what is allowed for the chat is that alone, and not saved on disk")
     func asksWithACard() async throws {
         let claude  = Claude()

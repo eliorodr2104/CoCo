@@ -10,16 +10,20 @@ nonisolated struct ACPSessionOptions: Sendable, Hashable, Codable {
     let reasoningEffort         : ReasoningEffort?
     let availableModels         : [ModelInfo]
     let advertisesDynamicOptions: Bool
+    /// Nil when the agent has none to choose from.
+    var permissionModes         : PermissionModes?
 
     init(
         modelID                 : String? = nil,
         reasoningEffort         : ReasoningEffort? = nil,
         availableModels         : [ModelInfo] = [],
-        advertisesDynamicOptions: Bool = false
+        advertisesDynamicOptions: Bool = false,
+        permissionModes         : PermissionModes? = nil
     ) {
         self.modelID                  = modelID
         self.reasoningEffort          = reasoningEffort
         self.availableModels          = availableModels
         self.advertisesDynamicOptions = advertisesDynamicOptions
+        self.permissionModes          = permissionModes
     }
 }

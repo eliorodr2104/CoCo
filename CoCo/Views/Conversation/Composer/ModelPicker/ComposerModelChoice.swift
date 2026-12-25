@@ -126,7 +126,7 @@ nonisolated enum ComposerModelChoice {
         return shown
     }
 
-    /// Computes the next selection while preserving compatible effort within the same provider.
+    /// Computes the next selection while preserving compatible effort and the permission mode within the same provider.
     static func selection(
         choosing model: ModelInfo,
         of provider   : ModelProvider,
@@ -135,9 +135,11 @@ nonisolated enum ComposerModelChoice {
         let takesEffort = model.efforts.isEmpty || model.efforts.contains(current.effort)
         let keepsEffort = provider == current.provider && takesEffort
         return ModelSelection(
-            provider: provider,
-            model   : model.id,
-            effort  : keepsEffort ? current.effort : model.startingEffort
+            provider      : provider,
+            model         : model.id,
+            effort        : keepsEffort ? current.effort : model.startingEffort,
+            // Another agent has modes of its own, and begins in the one that asks.
+            permissionMode: provider == current.provider ? current.permissionMode : nil
         )
     }
 

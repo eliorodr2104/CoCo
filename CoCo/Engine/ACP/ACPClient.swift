@@ -36,6 +36,7 @@ actor ACPClient: ACPClientProtocol {
     private var pendingRequests           : [Int: AsyncStream<Result<JSONValue, ACPError>>.Continuation] = [:]
     private var readerTask                : Task<Void, Never>?
     private var advertisedOptionsBySession: [String: ACPSessionOptions] = [:]
+    private var permissionModesBySession  : [String: PermissionModes] = [:]
     /// What each agent calls the two options CoCo sets.
     private var optionIDsBySession        : [String: (model: String?, effort: String?)] = [:]
     /// The turn under way in each session.
@@ -191,6 +192,7 @@ actor ACPClient: ACPClientProtocol {
         optionIDsBySession.removeAll()
         lastMessageIDs.removeAll()
         advertisedOptionsBySession.removeAll()
+        permissionModesBySession.removeAll()
         knownRemoteSessionIDs.removeAll()
         usageBySession.removeAll()
         callsBySession.removeAll()
@@ -280,13 +282,20 @@ actor ACPClient: ACPClientProtocol {
     }
 
     private func begin(in modes: JSONValue?, of sessionID: String) async throws(ACPError) {
+        let told = PermissionModes(acp: modes)
+        permissionModesBySession[sessionID] = told
         guard let startingMode, modes?["currentModeId"]?.stringValue != startingMode,
               modes?["availableModes"]?.arrayValue?.contains(where: { $0["id"]?.stringValue == startingMode }) == true else {
             return
         }
+        try await setMode(startingMode, in: sessionID)
+        permissionModesBySession[sessionID] = told.map { PermissionModes(offered: $0.offered, initial: startingMode) }
+    }
+
+    private func setMode(_ mode: String, in sessionID: String) async throws(ACPError) {
         _ = try await sendRequest(
             method : "session/set_mode",
-            params : .object(["sessionId": .string(sessionID), "modeId": .string(startingMode)]),
+            params : .object(["sessionId": .string(sessionID), "modeId": .string(mode)]),
             timeout: requestTimeout
         )
     }
@@ -304,7 +313,9 @@ actor ACPClient: ACPClientProtocol {
     }
 
     func sessionOptions(sessionID: String) async -> ACPSessionOptions {
-        advertisedOptionsBySession[sessionID] ?? .providerDefault
+        var options = advertisedOptionsBySession[sessionID] ?? .providerDefault
+        options.permissionModes = permissionModesBySession[sessionID]
+        return options
     }
 
     /// Sets what differs from what the session has. An agent that offers no choice keeps its own.
@@ -315,6 +326,11 @@ actor ACPClient: ACPClientProtocol {
         guard state.isReady else {
             throw .processNotRunning
         }
+
+        if let mode = try (permissionModesBySession[sessionID] ?? .none).change(to: selection.permissionMode) {
+            try await setMode(mode, in: sessionID)
+        }
+        permissionModesBySession[sessionID]?.choose(selection.permissionMode)
 
         let model   = selection.model.trimmingCharacters(in: .whitespacesAndNewlines)
         let current = advertisedOptionsBySession[sessionID] ?? .providerDefault
@@ -749,6 +765,9 @@ actor ACPClient: ACPClientProtocol {
         case "config_option_update", "current_model_update":
             noteOptions(in: update, of: sessionID)
 
+        case "current_mode_update":
+            if let mode = update["currentModeId"]?.stringValue { permissionModesBySession[sessionID]?.move(to: mode) }
+
         default:
             break
         }
@@ -844,6 +863,7 @@ actor ACPClient: ACPClientProtocol {
         optionIDsBySession.removeAll()
         lastMessageIDs.removeAll()
         advertisedOptionsBySession.removeAll()
+        permissionModesBySession.removeAll()
         knownRemoteSessionIDs.removeAll()
         usageBySession.removeAll()
         callsBySession.removeAll()

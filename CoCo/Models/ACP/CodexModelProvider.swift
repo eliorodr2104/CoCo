@@ -4,7 +4,9 @@ import Foundation
 /// of the environment variable the key is in.
 nonisolated struct CodexModelProvider: Sendable, Hashable, Codable {
 
-    static let id          = "proxy"
+    /// CoCo's own name: Codex merges this entry with one of the same name in the person's `config.toml`, whose
+    /// `http_headers` would then go to this server.
+    static let id          = "coco_proxy"
     static let keyVariable = "COCO_PROXY_API_KEY"
 
     let name   : String

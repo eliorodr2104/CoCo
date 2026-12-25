@@ -113,7 +113,7 @@ actor CodexAppServerClient: ACPClientProtocol {
         }
         var settings: [String: JSONValue] = [
             "cwd"              : .string(cwd),
-            "approvalPolicy"   : .string("on-request"),
+            "approvalPolicy"   : .string(PermissionModes.codex.initial),
             "approvalsReviewer": .string("user"),
             "sandbox"          : .string("workspace-write"),
             "config"           : .object(config),
@@ -139,7 +139,12 @@ actor CodexAppServerClient: ACPClientProtocol {
     }
 
     func sessionOptions(sessionID: String) async -> ACPSessionOptions {
-        ACPSessionOptions(modelID: threads[sessionID]?.selection?.model, availableModels: models, advertisesDynamicOptions: true)
+        ACPSessionOptions(
+            modelID                 : threads[sessionID]?.selection?.model,
+            availableModels         : models,
+            advertisesDynamicOptions: true,
+            permissionModes         : .codex
+        )
     }
 
     /// Goes with the next turn, which is where Codex takes it.
@@ -148,6 +153,8 @@ actor CodexAppServerClient: ACPClientProtocol {
         selection: ModelSelection
     ) async throws(ACPError) {
         guard threads[sessionID] != nil else { throw .processNotRunning }
+        // Refused here, before anything runs under another policy.
+        _ = try PermissionModes.codex.change(to: selection.permissionMode)
 
         threads[sessionID]?.selection = selection
     }
@@ -196,9 +203,11 @@ actor CodexAppServerClient: ACPClientProtocol {
             threads[sessionID]?.turnID = nil
         }
         var params: [String: JSONValue] = ["threadId": .string(sessionID), "input": Self.input(blocks)]
+        // Always, as Codex keeps the one of the turn before.
+        params["approvalPolicy"] = .string(thread.selection?.permissionMode ?? PermissionModes.codex.initial)
         if let model = thread.selection?.model, !model.isEmpty { params["model"] = .string(model) }
         let known = models.first { $0.id == thread.selection?.model }
-        if let effort = thread.selection?.acceptedEffort, known?.efforts.contains(effort) != false {
+        if let effort = thread.selection?.acceptedEffort(offered: known?.efforts ?? []), known?.efforts.contains(effort) != false {
             params["effort"] = .string(effort.rawValue)
         }
         try await peer.ask("turn/start", params)
