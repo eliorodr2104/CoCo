@@ -78,6 +78,12 @@ struct ConversationComposer: View {
     @State
     private var shelf: CGRect = .zero
 
+    /// The same rows from the composer's own corner, which stay as they are while its pane moves.
+    @State
+    private var ownShelf: CGRect = .zero
+
+    private static let space = "composer"
+
     @State
     private var measuredHeight: CGFloat = 0
 
@@ -128,10 +134,11 @@ struct ConversationComposer: View {
                             model  : diff.card,
                             changes: diff.changes,
                             pieces : pieces,
-                            shelf  : $shelf
+                            shelf  : $ownShelf
                         )
                     }
                 }
+                .coordinateSpace(.named(Self.space))
         }
         .onChange(of: viewModel.openPanel) {
             if viewModel.openPanel != nil {
@@ -499,6 +506,11 @@ struct ConversationComposer: View {
             proxy.frame(in: .global)
         } action: {
             shelf = $0
+        }
+        .onGeometryChange(for: CGRect.self) { proxy in
+            proxy.frame(in: .named(Self.space))
+        } action: {
+            ownShelf = $0
         }
     }
 

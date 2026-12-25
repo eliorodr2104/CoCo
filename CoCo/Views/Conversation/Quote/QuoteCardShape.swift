@@ -5,6 +5,8 @@ import SwiftUI
 nonisolated struct QuoteCardShape: Shape {
 
     var outline: QuoteOutline
+    /// Begins at its top right corner, for a light that runs around it.
+    var isTraced = false
 
     var animatableData: QuoteOutline {
         get { outline }
@@ -12,6 +14,6 @@ nonisolated struct QuoteCardShape: Shape {
     }
 
     func path(in rect: CGRect) -> Path {
-        outline.path.offsetBy(dx: rect.minX, dy: rect.minY)
+        (isTraced ? outline.traced : outline.path).offsetBy(dx: rect.minX, dy: rect.minY)
     }
 }

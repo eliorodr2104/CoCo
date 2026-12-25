@@ -138,9 +138,12 @@ extension TranscriptController {
     /// A resize relays out at most once per `resizeRelayoutInterval`, the last
     /// time at the width it ends on: a drag moves the width every frame, and a
     /// relayout measures every row of the window again. In between, the rows
-    /// draw at the width they were placed at (`TranscriptRowView.drift`).
+    /// keep the width they were made for (`TranscriptLayout.rowWidth`).
     func didResize() {
         keepEndOnHeightChange()
+        // The same column in another place: the layout moves the rows, and nothing in them is made or drawn again.
+        if !opensAtEnd, preparedWidth > 0,
+           RowGeometry.column(rowWidth: currentWidth).width == RowGeometry.column(rowWidth: preparedWidth).width { return }
         guard currentWidth != preparedWidth || opensAtEnd, window != nil, resizeRelayout == nil else { return }
         let wait = lastResizeRelayout + Self.resizeRelayoutInterval - ContinuousClock.now
         resizeRelayout = Task {

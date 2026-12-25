@@ -19,10 +19,12 @@ struct DiffCardSurface: View {
     let card   : DiffCardModel.Card
     let changes: GitChangesViewModel
     let pieces : PieceFlight
-    /// The rows above the composer's field, in global space.
+    /// The rows above the composer's field, from the corner of this card's view.
     let shelf  : CGRect
-    /// The top of the conversation, in global space.
+    /// The top of the conversation, from the same corner as `shelf`.
     let top    : CGFloat
+    /// Where that corner is in the window.
+    let space  : CardCorner
 
     @State
     private var outline: QuoteOutline
@@ -60,7 +62,8 @@ struct DiffCardSurface: View {
         changes: GitChangesViewModel,
         pieces : PieceFlight,
         shelf  : CGRect,
-        top    : CGFloat
+        top    : CGFloat,
+        space  : CardCorner
     ) {
         self.model   = model
         self.card    = card
@@ -68,7 +71,8 @@ struct DiffCardSurface: View {
         self.pieces  = pieces
         self.shelf   = shelf
         self.top     = top
-        let origin   = card.words()
+        self.space   = space
+        let origin   = card.words()?.seen(from: space.corner)
         _origin      = State(initialValue: origin)
         _outline     = State(initialValue: origin.map { Self.outline(around: $0) } ?? .zero)
         _isVisible   = State(initialValue: origin != nil && !MotionPreferences.reducesMotion)
@@ -114,7 +118,7 @@ struct DiffCardSurface: View {
         .contentShape(shape)
         .modifier(QuoteCardGlass(shape: shape, hasEdge: true, isVisible: isVisible))
         .overlay {
-            if showsGlint { light(around: shape) }
+            if showsGlint { light(around: QuoteCardShape(outline: shape.outline, isTraced: true)) }
         }
         // Over the glass and not in it, which would cut them.
         .overlay(alignment: .topLeading) {
@@ -219,7 +223,7 @@ struct DiffCardSurface: View {
     }
 
     private func goBack() {
-        guard !reducesMotion, let words = card.words() else {
+        guard !reducesMotion, let words = card.words()?.seen(from: space.corner) else {
             withAnimation(Self.reduced, completionCriteria: .logicallyComplete) {
                 isVisible = false
             } completion: {

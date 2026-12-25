@@ -195,7 +195,7 @@ struct ShellView: View {
                                 title         : heading.title,
                                 project       : heading.project,
                                 git           : heading.git,
-                                width         : toolbar.titleWidth,
+                                toolbar       : toolbar,
                                 onRename      : heading.onRename,
                                 onChooseFolder: heading.onChooseFolder,
                                 onOpenGit     : { words in

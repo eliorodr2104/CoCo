@@ -63,6 +63,12 @@ nonisolated struct ComposerBodyShape: InsettableShape {
         .insetBy(dx: inset, dy: inset)
         guard box.width > 0, box.height > 0 else { return Path() }
 
+        // Glass draws a rounded rectangle for far less than an outline of our own.
+        if rise <= 0.05, bulge.isFlat {
+            let radius = min(max(Self.cornerRadius - inset, 0), min(box.width, box.height) / 2)
+            return Path(roundedRect: box, cornerRadius: radius, style: .circular)
+        }
+
         let leading  = side(in: box, of: rect, isTrailing: false)
         let trailing = side(in: box, of: rect, isTrailing: true)
         var path     = Path()

@@ -8,7 +8,8 @@ struct ChatTitle: View {
     let title    : String
     let project  : String
     let git      : GitSummary?
-    let width    : CGFloat
+    /// Whose width is read here and not in the shell, which would be laid out again with it.
+    let toolbar  : ChatToolbarModel
     /// Nil for a chat not begun yet, which has no name to change.
     let onRename : ((String) -> Void)?
     /// Nil once the project has its folder.
@@ -19,7 +20,7 @@ struct ChatTitle: View {
     private var isRenaming = false
 
     var body: some View {
-        CappedWidth(width: width) {
+        CappedWidth(width: toolbar.titleWidth) {
             VStack(alignment: .leading, spacing: 1) {
                 if let onRename, isRenaming {
                     ChatTitleField(title: title) { name in

@@ -185,6 +185,11 @@ final class DiffTextView: NSTextView {
         NSPoint(x: gutter, y: textContainerInset.height)
     }
 
+    /// SwiftUI gives it its width. If it also grew with the view around it, a file would be laid out twice as it opens.
+    override func resize(withOldSuperviewSize oldSize: NSSize) {
+        if enclosingScrollView?.documentView === self { super.resize(withOldSuperviewSize: oldSize) }
+    }
+
     override func setFrameSize(_ newSize: NSSize) {
         let isWider = newSize.width != frame.width
         super.setFrameSize(newSize)
@@ -240,8 +245,18 @@ final class DiffTextView: NSTextView {
 
     // MARK: Drawing
 
+    /// What is to be drawn: the text view hands all of itself to `drawBackground`.
+    private var asked = NSRect.null
+
+    override func draw(_ dirtyRect: NSRect) {
+        asked = dirtyRect
+        defer { asked = .null }
+        super.draw(dirtyRect)
+    }
+
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
+        let rect = asked.isNull ? rect : rect.intersection(asked)
         guard let document, let first = line(at: rect.origin) else { return }
 
         let added   = TranscriptColors.added

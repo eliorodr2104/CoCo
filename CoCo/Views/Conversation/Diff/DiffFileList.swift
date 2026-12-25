@@ -72,6 +72,9 @@ struct DiffFileList: View {
                     .frame(height: 22)
             }
         }
+        // All at once: a blur for each file would be drawn again at every frame.
+        .blur(radius: isShown || reducesMotion ? 0 : 7)
+        .animation(.smooth(duration: 0.38), value: isShown)
         .overlay {
             if files.isEmpty, let note = changes.emptyNote(of: comparison) {
                 Text(note)

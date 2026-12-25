@@ -8,13 +8,17 @@ struct DiffCardView: View {
     let model  : DiffCardModel
     let changes: GitChangesViewModel
     let pieces : PieceFlight
-    /// The rows above the composer's field, in global space.
+    /// The rows above the composer's field, from this view's corner.
     @Binding
     var shelf: CGRect
 
-    /// This view's corner in global space, which everything about the card is in.
+    /// This view's corner in global space, which the words the card comes from are in.
     @State
-    private var corner: CGPoint = .zero
+    private var place = CardCorner()
+
+    /// How far down the window it is, which says how high the card can be. It stays while the pane gets narrower.
+    @State
+    private var depth: CGFloat = 0
 
     @State
     private var anchor = NSView()
@@ -31,11 +35,11 @@ struct DiffCardView: View {
                     changes: changes,
                     pieces : pieces,
                     shelf  : shelf,
-                    top    : anchor.toolbarHeight
+                    top    : anchor.toolbarHeight - depth,
+                    space  : place
                 )
                 .id(card.id)
                 .transition(.identity)
-                .offset(x: -corner.x, y: -corner.y)
             }
         }
         .background {
@@ -45,7 +49,8 @@ struct DiffCardView: View {
         .onGeometryChange(for: CGPoint.self) { proxy in
             proxy.frame(in: .global).origin
         } action: {
-            corner = $0
+            place.corner = $0
+            if depth != $0.y { depth = $0.y }
         }
     }
 }

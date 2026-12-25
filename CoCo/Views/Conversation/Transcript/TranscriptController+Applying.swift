@@ -69,7 +69,6 @@ extension TranscriptController {
         }
         self.window = window
         let isNewWidth = preparedWidth != width
-        preparedWidth = width
         problem = nil
 
         let turn         = RunningTurn(result.rows.map(\.item))
@@ -79,7 +78,7 @@ extension TranscriptController {
 
         switch mode {
         case .open(let position):
-            rows = result.rows
+            take(result.rows, madeFor: width)
             setHeights()
             collectionView.reloadData()
             reloadCount += 1
@@ -112,7 +111,7 @@ extension TranscriptController {
                 let cell = collectionView.item(at: IndexPath(item: index, section: 0)) as? TranscriptCell
                 lastReply = cell?.rowView.captureDocumentImage()
             }
-            rows = result.rows
+            take(result.rows, madeFor: width)
             // Held before its cell is made, so the sent message's row never draws ahead of its flight.
             let holdsSent = mode == .live && holdSent(in: update)
             // A send flies only for a reader at the end, and keeps them there should they scroll in between.
@@ -124,7 +123,8 @@ extension TranscriptController {
                 collectionView.insertItems(at: Set(update.inserted.map { IndexPath(item: $0, section: 0) }))
             }, completionHandler: nil)
             if let focused { focus(focused) }
-            let changed = mode == .relayout ? Set(rows.map(\.item.id)) : Set(update.changed)
+            // Made for another width, every row on screen is another one, whatever it says.
+            let changed = mode == .relayout || isNewWidth ? Set(rows.map(\.item.id)) : Set(update.changed)
             reconfigureVisible(changed)
             layout.invalidateLayout()
             layoutNow()
@@ -167,6 +167,13 @@ extension TranscriptController {
         }
         scheduleUnsentCheck(window, now: now)
         return true
+    }
+
+    /// The rows and the width they were made for, which the layout keeps them at: never the one without the other.
+    private func take(_ rows: [PreparedRow], madeFor width: CGFloat) {
+        self.rows       = rows
+        preparedWidth   = width
+        layout.rowWidth = width
     }
 
     private static func isReply(_ row: PreparedRow) -> Bool {
@@ -352,16 +359,27 @@ extension TranscriptController {
         return sizes
     }
 
-    private func measureErrorSuggestions(
+    func measureErrorSuggestions(
         in items: [TranscriptItem],
         width   : CGFloat
     ) -> [TranscriptItem.ID: CGSize] {
         var sizes: [TranscriptItem.ID: CGSize] = [:]
         let targetWidth = max(60, RowGeometry.column(rowWidth: width).width)
+        let widthKey    = Int(targetWidth)
 
         for item in items {
             guard case .executionFailed(_, let suggestions) = item.kind,
                   !suggestions.isEmpty else { continue }
+
+            let key = ErrorSuggestionSizeKey(
+                suggestions: suggestions,
+                style      : style,
+                width      : widthKey
+            )
+            if let cached = errorSuggestionSizeCache[key] {
+                sizes[item.id] = cached
+                continue
+            }
 
             let view = ErrorRecoveryChipsView(suggestions: suggestions, style: style) { _ in }
                 .frame(width: targetWidth)
@@ -369,10 +387,12 @@ extension TranscriptController {
             host.frame = NSRect(x: 0, y: 0, width: targetWidth, height: 420)
             host.layoutSubtreeIfNeeded()
             let fitting = host.fittingSize
-            sizes[item.id] = CGSize(
+            let measured = CGSize(
                 width : targetWidth,
                 height: max(56, fitting.height.rounded(.up))
             )
+            errorSuggestionSizeCache[key] = measured
+            sizes[item.id]                = measured
         }
         return sizes
     }

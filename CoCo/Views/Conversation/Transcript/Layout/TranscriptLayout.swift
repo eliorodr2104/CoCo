@@ -23,6 +23,9 @@ final class TranscriptLayout: NSCollectionViewLayout {
     var topInset   : CGFloat = 0
     var bottomInset: CGFloat = 0
 
+    /// The width the rows were made for. They keep it, in the middle, until they are made for another.
+    var rowWidth: CGFloat = 0
+
     private(set) var frames: [CGRect] = []
     private var contentSize = NSSize.zero
 
@@ -31,13 +34,14 @@ final class TranscriptLayout: NSCollectionViewLayout {
         guard let collectionView else { return }
         let width    = collectionView.enclosingScrollView?.contentView.bounds.width ?? collectionView.bounds.width
         let viewport = collectionView.enclosingScrollView?.contentView.bounds.height ?? 0
+        let row      = rowWidth > 0 ? rowWidth : width
 
         var y = Self.verticalInset + topInset
         var placed: [CGRect] = []
         placed.reserveCapacity(heights.count)
         for (index, height) in heights.enumerated() {
             if index > 0, spacings.indices.contains(index) { y += spacings[index] }
-            placed.append(CGRect(x: 0, y: y, width: width, height: height))
+            placed.append(CGRect(x: ((width - row) / 2).rounded(), y: y, width: row, height: height))
             y += height
         }
         let total = y + Self.verticalInset + bottomInset

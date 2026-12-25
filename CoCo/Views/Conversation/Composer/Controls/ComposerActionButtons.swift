@@ -146,14 +146,15 @@ struct ComposerActionButtons: View {
         let iconStyle: AnyShapeStyle = if isAccented {
             AnyShapeStyle(theme.accentLabelColor(in: colorScheme, isActive: true))
         } else {
-            isActiveAppearance ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary)
+            isActiveAppearance
+                ? AnyShapeStyle(.primary)
+                : AnyShapeStyle(Color.primary.opacity(colorScheme == .dark ? 0.6 : 0.88))
         }
         let boxStyle: AnyShapeStyle = if isAccented {
             AnyShapeStyle(Color(theme.accentColorName))
         } else {
-            isActiveAppearance
-                ? AnyShapeStyle(.secondary.opacity(0.36))
-                : AnyShapeStyle(.tertiary.opacity(0.16))
+            // The system halves both of a disabled button, so it still ends up fainter than one that can be pressed.
+            AnyShapeStyle(Color.primary.opacity(isActiveAppearance ? 0.2 : 0.3))
         }
 
         return Image(systemName: isAnswering ? "stop.fill" : "arrow.up")

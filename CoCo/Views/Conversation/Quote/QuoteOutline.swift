@@ -102,7 +102,16 @@ nonisolated struct QuoteOutline: VectorArithmetic, Sendable {
 
     // MARK: - Path
 
+    /// As a card or a row it is a rounded rectangle, which glass draws for far less than an outline of our own.
     var path: Path {
+        let isStraight = values[0] == values[1] && values[1] == values[2] && values[3] == values[4] && values[4] == values[5]
+        guard isStraight, bounds.width > 0, bounds.height > 0 else { return traced }
+
+        return Path(roundedRect: bounds, cornerRadius: max(values[10], 0), style: .continuous)
+    }
+
+    /// From its top right corner, where the light that runs around it begins.
+    var traced: Path {
         guard bounds.width > 0, bounds.height > 0 else { return Path() }
 
         let left   = [values[0], values[1], values[2]]

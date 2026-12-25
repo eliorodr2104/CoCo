@@ -28,6 +28,16 @@ struct QuoteOrigin {
     var bounds: CGRect {
         lines.reduce(.null) { $0.union($1) }
     }
+
+    /// The same words, from a corner that is there in global space.
+    func seen(from corner: CGPoint) -> QuoteOrigin {
+        QuoteOrigin(
+            lines  : lines.map { $0.offsetBy(dx: -corner.x, dy: -corner.y) },
+            picture: picture,
+            words  : words,
+            extract: extract
+        )
+    }
 }
 
 extension QuoteOrigin {

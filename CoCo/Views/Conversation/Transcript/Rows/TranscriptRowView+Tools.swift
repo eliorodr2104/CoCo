@@ -207,10 +207,14 @@ extension TranscriptRowView {
         color      : NSColor,
         in slot    : CGRect
     ) {
-        let configuration = NSImage.SymbolConfiguration(pointSize: size, weight: weight)
-            .applying(NSImage.SymbolConfiguration(paletteColors: name.hasSuffix(".circle.fill") ? [.white, color] : [color]))
-        guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(configuration) else { return }
+        let key = SymbolImageKey(
+            name      : name,
+            size      : size,
+            weight    : weight,
+            color     : color,
+            appearance: NSAppearance.currentDrawing().name
+        )
+        guard let symbol = Self.symbolImage(for: key) else { return }
         symbol.draw(in: CGRect(
             x     : slot.midX - symbol.size.width / 2,
             y     : slot.midY - symbol.size.height / 2,
@@ -218,6 +222,21 @@ extension TranscriptRowView {
             height: symbol.size.height
         ))
     }
+
+    /// Made once for each look: a row draws its symbols again at every step of a scroll.
+    static func symbolImage(for key: SymbolImageKey) -> NSImage? {
+        if let made = symbolImages[key] { return made }
+
+        let palette       = key.name.hasSuffix(".circle.fill") ? [.white, key.color] : [key.color]
+        let configuration = NSImage.SymbolConfiguration(pointSize: key.size, weight: key.weight)
+            .applying(NSImage.SymbolConfiguration(paletteColors: palette))
+        let image = NSImage(systemSymbolName: key.name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(configuration)
+        symbolImages[key] = image
+        return image
+    }
+
+    private(set) static var symbolImages: [SymbolImageKey: NSImage] = [:]
 
     /// The icon of what the line is about: its step's, or that of the step that counts most.
     private static func symbolName(of steps: [ToolStep], ending: TranscriptItem.TurnEnding?) -> String {

@@ -31,6 +31,15 @@ struct ChangeTreeScrollTests {
         #expect(!ChangeTree.needsScroll(for: "Sources/B.swift", in: groups, folded: [], viewportHeight: 0))
     }
 
+    @Test("Not in sight in the few points a closed Details leaves it, and in sight with room for the head and a file")
+    func isInSight() {
+        let least = ChangeTree.headHeight + ChangeFileRow.height
+        #expect(!ChangeTree.isInSight(viewportHeight: 0))
+        #expect(!ChangeTree.isInSight(viewportHeight: 24))
+        #expect(!ChangeTree.isInSight(viewportHeight: least))
+        #expect(ChangeTree.isInSight(viewportHeight: least + 1))
+    }
+
     @Test("Total height drops by collapsed folder files")
     func accountsForFoldedFolders() {
         let groups = sampleGroups()

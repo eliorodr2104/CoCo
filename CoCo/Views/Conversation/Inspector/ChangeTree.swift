@@ -68,7 +68,7 @@ struct ChangeTree: View {
                 viewportHeight = height
             }
             // Also when it was chosen over the composer, without pushing the head under the tabs when it already fits.
-            .onChange(of: shown) { _, path in
+            .onChange(of: Self.isInSight(viewportHeight: viewportHeight) ? shown : nil) { _, path in
                 guard let path,
                       Self.needsScroll(for: path, in: groups, folded: folded, viewportHeight: viewportHeight) else { return }
                 withAnimation(reducesMotion ? nil : .smooth(duration: 0.24)) { scroll.scrollTo(path, anchor: .center) }
@@ -82,6 +82,9 @@ struct ChangeTree: View {
     private var shown: String? {
         card.isOpen && changes.comparison == comparison ? changes.selectedPath : nil
     }
+
+    /// Not while Details is closed, when the tree has a few points and would stay scrolled as in them.
+    static func isInSight(viewportHeight: CGFloat) -> Bool { viewportHeight > headHeight + ChangeFileRow.height }
 
     // MARK: Light
 

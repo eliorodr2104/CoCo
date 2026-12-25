@@ -85,4 +85,20 @@ nonisolated struct QuoteOutlineTests {
         #expect(path.contains(CGPoint(x: 101, y: 150)))
         #expect(path.contains(CGPoint(x: 499, y: 117)))
     }
+
+    @Test("The light runs from the top right corner, around the same card its glass is drawn as")
+    func tracesFromTheCorner() throws {
+        let rect   = CGRect(x: 0, y: 0, width: 600, height: 300)
+        let traced = QuoteCardShape(outline: card, isTraced: true).path(in: rect)
+        // Where the rounding of that corner begins, on the top edge.
+        let start  = try #require(traced.trimmedPath(from: 0, to: 0.001).currentPoint)
+        #expect(abs(start.y - card.bounds.minY) < 0.5)
+        #expect(card.bounds.maxX - start.x < 30)
+        #expect(traced.boundingRect == QuoteCardShape(outline: card).path(in: rect).boundingRect)
+
+        // On its way it is still the light's, and not the glass's.
+        var shape = QuoteCardShape(outline: card, isTraced: true)
+        shape.animatableData = card.offset(by: CGPoint(x: 10, y: 0))
+        #expect(shape.path(in: rect) == card.offset(by: CGPoint(x: 10, y: 0)).traced)
+    }
 }

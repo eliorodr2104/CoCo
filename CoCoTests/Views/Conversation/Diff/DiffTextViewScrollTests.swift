@@ -91,6 +91,21 @@ struct DiffTextViewScrollTests {
         #expect(text.height(forWidth: 400) > wide)
     }
 
+    @Test("What holds it does not widen it: only SwiftUI does, and the scroll view it is the document of")
+    func keepsItsWidth() throws {
+        let holder = NSView(frame: .zero)
+        let text   = DiffTextView.make()
+        holder.addSubview(text)
+        text.setFrameSize(NSSize(width: 640, height: 100))
+        holder.setFrameSize(NSSize(width: 640, height: 100))
+        #expect(text.frame.width == 640)
+
+        let (inScroll, scroll, _) = try shown()
+        let before = inScroll.frame.width
+        scroll.setFrameSize(NSSize(width: 900, height: 600))
+        #expect(inScroll.frame.width == before + 200)
+    }
+
     @Test("A press on the chat closes the card, but not one on the words that open it")
     func closesOverChat() {
         let chat  = TranscriptCollectionView()

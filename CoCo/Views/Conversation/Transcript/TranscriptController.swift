@@ -207,6 +207,7 @@ final class TranscriptController: NSObject {
     @ObservationIgnored var graphs: [StepKey: GitGraph?] = [:]
     @ObservationIgnored var cache = LayoutMeasurementCache()
     @ObservationIgnored var interactionSizeCache: [InteractionSizeKey: CGSize] = [:]
+    @ObservationIgnored var errorSuggestionSizeCache: [ErrorSuggestionSizeKey: CGSize] = [:]
     @ObservationIgnored var interactionHeightOverrides: [UUID: CGFloat] = [:]
     @ObservationIgnored var preparedWidth: CGFloat = 0
     @ObservationIgnored var assistantName = "CoCo"
