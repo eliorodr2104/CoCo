@@ -63,13 +63,17 @@ Over 5 seconds at idle, the main thread was asleep in `mach_msg2_trap` in **4,31
 
 The capture used `ScreenCaptureKit` on the built-in **120 Hz** display of an M4 MacBook Pro. The table counts unique frames per second, with no interpolation.
 
-| Active area | Measured unique frames / s |
-| --- | --- |
-| Onboarding | ~100–110 fps |
-| Chat transcript | 88–99 fps |
-| Living Glass Sidebar & filters | ~75–100 fps |
-| Glass droplet morph | ~76 fps |
-| Diff & Details *(active optimization target)* | ~28–47 fps |
+| Active area | Measured unique frames / s | Hitch rate (`xctrace`) |
+| --- | --- | --- |
+| Onboarding glass droplet | 106 fps *(was 75)* | 13 ms/s |
+| Chat transcript scroll | 89 fps | 15–35 ms/s |
+| Living Glass Sidebar & filters | 96–97 fps | 8–16 ms/s |
+| Theme switch (Dark to Light) | 106 fps *(was 100)* | 0 ms/s |
+| Diff card scroll (1,500 lines) | 102 fps *(was 50)* | 8 ms/s *(was 505)* |
+| `Details` open / close (card open) | 73–74 fps *(was 41–43)* | 8–20 ms/s *(was 67–103)* |
+| `Details` open (no card) | 97 fps *(was 54)* | 48 ms/s *(was 94)* |
+| `QuoteCard` + `Details` resize | 83–91 fps *(was 42–45)* | 40–73 ms/s *(was 94–108)* |
+| `/` command popup (260 commands) | 83–96 fps | n/a |
 
 ## Key Features
 
@@ -168,7 +172,7 @@ docs/
 - **Leaks.** Once the Release build settled, `leaks` reported **0 leaks for 0 bytes** across 219,132 malloced nodes.
 - **Window creation.** Metal, Core Animation, and Liquid Glass allocated the initial window backing surfaces (`CA::OGL::new_metal_context`). Unmapped graphics memory dropped from 54 MB to 2.6 MB and `IOSurface` memory from 28 MB to 13 MB within about 10 seconds.
 - **Metal archive.** `MallocStackLogging` and `malloc_history` traced a single 19 MB `Malloc Large` region to Apple's Metal binary archive loader (`-[_MTLBinaryArchive loadFromURL:error:]`).
-- **Frame rates.** Profiling now focuses on `Diff & Details` (~28–47 fps) and the glass morph (~76 fps). The target for both is sustained 120 Hz on ProMotion displays.
+- **Frame rates.** Real `Release` builds measured on M4 120 Hz reach 102 fps scrolling a 1,500-line diff (8 ms/s hitches, down from 505), 106 fps on the onboarding glass droplet, and 73–74 fps resizing `Details` over an open diff card (8–20 ms/s hitches). Remaining targets are the initial workspace-build pause during onboarding, first-frame hitches on long files, and `New chat` keystroke redraws in the usage charts.
 
 </details>
 
