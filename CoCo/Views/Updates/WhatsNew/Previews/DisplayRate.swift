@@ -24,7 +24,7 @@ nonisolated struct DisplayRate: Equatable, Sendable {
     var tier: Tier { rate < 90 ? .retina : .proMotion }
 
     /// Another maker's display has neither of Apple's names.
-    var title: String { "Your display · \(isApple ? tier.title : "\(rate) Hz")" }
+    var title: String { isApple ? tier.title : "\(rate) Hz" }
 }
 
 extension DisplayRate {

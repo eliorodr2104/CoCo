@@ -86,7 +86,7 @@ struct FrameRateChart: View {
         .accessibilityValue(
             Self.rates.map { "\($0.title): \($0.before) to \($0.now)" }.joined(separator: ", ")
                 + ". 110 to 119 when nothing records the screen. "
-                + (display.map { "\($0.title). " } ?? "")
+                + (display.map { "Your display: \($0.title). " } ?? "")
                 + Self.pauses.map { "\($0.title): \($0.before) to \($0.now) milliseconds" }.joined(separator: ", ")
         )
     }

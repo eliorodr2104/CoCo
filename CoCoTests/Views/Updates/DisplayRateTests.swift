@@ -12,9 +12,9 @@ struct DisplayRateTests {
 
     @Test("Only Apple's displays have Apple's names")
     func title() {
-        #expect(DisplayRate(rate: 60, isApple: true).title == "Your display · Retina 60 Hz")
-        #expect(DisplayRate(rate: 120, isApple: true).title == "Your display · ProMotion 120 Hz")
-        #expect(DisplayRate(rate: 144, isApple: false).title == "Your display · 144 Hz")
+        #expect(DisplayRate(rate: 60, isApple: true).title == "Retina 60 Hz")
+        #expect(DisplayRate(rate: 120, isApple: true).title == "ProMotion 120 Hz")
+        #expect(DisplayRate(rate: 144, isApple: false).title == "144 Hz")
     }
 }
 #endif
