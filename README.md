@@ -70,7 +70,7 @@ Captured directly from CoCo on an M4 MacBook Pro built-in **120 Hz** display via
 
 ## Key Features
 
-- **Unified ACP & CLI registry** — stdio JSON-RPC (`ACPClient`), Claude Code two-way stream-JSON client (`ClaudeSessionClient`), Codex exec adapter (`CodexCLIClient`), and bidirectional permission bridging (`ACPPermissionBridge`), plus **API profiles** (`CLIProxyAPI`, Ollama, OpenRouter, custom) that run chats through Claude Code or Codex against your own server, with Keychain-bound secrets and `/v1/models` discovery.
+- **Unified ACP & CLI registry** — stdio JSON-RPC (`ACPClient`), Claude Code two-way stream-JSON client (`ClaudeSessionClient`), `codex app-server` client (`CodexAppServerClient`), and bidirectional permission bridging (`ACPPermissionBridge`), plus **API profiles** (`CLIProxyAPI`, Ollama, OpenRouter, custom) that run chats through Claude Code or Codex against your own server, with Keychain-bound secrets and `/v1/models` discovery.
 - **Native AppKit transcript** (`TranscriptHost`) — bounded timeline projection, prepared text layout, hit-tested file links and actions, syntax-highlighted code blocks, inline Git commit graphs with blended branch lanes, failure rows with `Ask to fix` proposals, and Metal/Core Animation progress cues honoring Reduce Motion.
 - **Composer, multi-quote & attachments** — keyboard navigation, model/effort picker, pasteboard and full-composer drag-and-drop image/file attachments with persistent draft thumbnails and failure retention, multi-quote extraction in Metal with note editing and composer absorption, queue/steer shoulder, and inline approval banners.
 - **Chat toolbar, usage popover & handoff** — clean thread title with rename, scroll-under blur fade, live context ring opening a charts-driven `Context & Usage` popover, empty-chat usage dashboard, and inline provider-handoff dividers when switching agents with preserved history.
@@ -79,7 +79,7 @@ Captured directly from CoCo on an M4 MacBook Pro built-in **120 Hz** display via
 - **Native macOS Settings (`COCO-008`)** — `NavigationSplitView` sidebar with live search (`⌘F`), compact sliding segmented pickers, scope selector (`This Mac` vs. project overrides with one-click `Reset`), guided provider setup with collapsed `Advanced` details, clean MCP rows and secret destination-binding warnings, plain-language permissions & redacted diagnostics, and 6 adaptive Light/Dark themes (`Graphite`, `Tokyo Night`, `Nord`, `Monokai`, `Gruvbox`, `Solarized`).
 - **Guided onboarding** — discovers local CLIs, walks through authentication and workspace/MCP setup, offers theme selection with live preview, and transitions directly into chat with the glass-droplet morph.
 - **Durable local-first storage & background turns** — atomic `0600` JSON persistence for projects, threads, messages, drafts, and usage ledger; secrets stay strictly in the macOS Keychain; switching chats keeps active turns running in the background; installer DMG offers eject & Trash on launch from `Applications`.
-- **Automated test suite** — **601 passing tests** in `CoCoTests` mirroring the source tree.
+- **Automated test suite** — **733 passing tests** in `CoCoTests` mirroring the source tree.
 
 ## Why CoCo
 
@@ -115,7 +115,7 @@ Every provider implements `ACPClientProtocol` (`CoCo/Core/ACP/ACPClientProtocol.
 | --- | --- | --- | --- | --- |
 | Antigravity (`antigravity`) | `.acp` (`ACPClient`) | `agy acp` | `agy acp --login` | `session/new` (`mcpServers`) |
 | Claude Code (`claudeCode`) | `.claudeCLI` (`ClaudeSessionClient`) | `claude --print --verbose --input-format=stream-json --output-format=stream-json` | `claude` | `mcp_set_servers` over standard input |
-| Codex (`codex`) | `.codexCLI` (`CodexCLIClient`) | `codex exec --json --skip-git-repo-check` | `codex login` | Managed by Codex config |
+| Codex (`codex`) | `.codexCLI` (`CodexAppServerClient`) | `codex app-server` | `codex login` | `thread/start` (`config.mcp_servers`), beside those of Codex's own config |
 | Gemini (`gemini`) | `.acp` (`ACPClient`) | `gemini --acp` | Provider CLI login | `session/new` (`mcpServers`) |
 | OpenCode / Mistral / Kimi | `.acp` (`ACPClient`) | Profile-configured | Provider CLI login | `session/new` (`mcpServers`) |
 | API profiles: `CLIProxyAPI`, Ollama, OpenRouter, custom | `.claudeCLI` or `.codexCLI`, as chosen; `CLIProxyClient` lists `/v1/models` | `claude` or `codex app-server`, against a loopback `http://` or remote `https://` server | Optional API key in Keychain (bound to `scheme://host:port`), passed only in the child environment | As the chosen bridge |
@@ -140,7 +140,7 @@ CoCo/
   Components/      Reusable native surfaces, Metal shaders, icons, motion views
   Assets.xcassets/ Themes, syntax palettes, provider marks
   AppIcon.icon/    Native Icon Composer bundle (frameless editor, concentric continuous curves)
-CoCoTests/         Unit tests mirroring CoCo/ (601 tests)
+CoCoTests/         Unit tests mirroring CoCo/ (733 tests)
 CoCoUITests/       UI tests mirroring CoCo/
 packaging/
   dmg/             Graphite horizon installer background & layout scripts

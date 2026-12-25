@@ -34,50 +34,35 @@ actor CodexLimitsReader {
         }
         lastAttempt = now
 
-        let transport = makeTransport(profile)
-        let deadline  = Task { [timeout] in
+        let peer     = JSONRPCPeer(transport: makeTransport(profile))
+        let deadline = Task { [timeout] in
             try await Task.sleep(for: timeout)
-            await transport.stop()
+            await peer.stop()
         }
-        if let answer = await Self.ask(transport), let read = ProviderLimits(codexResult: answer, readAt: now) {
+        if let answer = await ask(peer), let read = ProviderLimits(codexResult: answer, readAt: now) {
             latest = read
         }
         deadline.cancel()
-        await transport.stop()
+        await peer.stop()
         return latest
     }
 
-    private static func ask(_ transport: any ACPTransport) async -> JSONValue? {
-        let messages: [JSONValue] = [
-            .object([
-                "method": .string("initialize"),
-                "id"    : .number(1),
-                "params": .object([
-                    "clientInfo": .object([
-                        "name"   : .string("coco"),
-                        "title"  : .string("CoCo"),
-                        "version": .string("0.1.0"),
-                    ]),
-                ]),
-            ]),
-            .object(["method": .string("initialized")]),
-            .object(["method": .string("account/rateLimits/read"), "id": .number(2)]),
-        ]
+    private func ask(_ peer: JSONRPCPeer) async -> JSONValue? {
         do {
-            try await transport.start()
-            for message in messages {
-                try await transport.sendLine(try JSONEncoder().encode(message))
+            try await peer.start { _ in }
+            // All three go out at once, without a wait for the first answer. The deadline is the limit of them all.
+            Task.immediate {
+                _ = try? await peer.ask("initialize", ["clientInfo": .object([
+                    "name"   : .string("coco"),
+                    "title"  : .string("CoCo"),
+                    "version": .string("0.1.0"),
+                ])], within: nil)
             }
+            try await peer.tell("initialized")
+            return try await peer.ask("account/rateLimits/read", within: nil)
         } catch {
             return nil
         }
-        for await line in transport.incomingLines {
-            guard let reply = try? JSONDecoder().decode(JSONValue.self, from: line),
-                  reply["id"]?.intValue == 2 else { continue }
-
-            return reply["result"]
-        }
-        return nil
     }
 }
 #endif

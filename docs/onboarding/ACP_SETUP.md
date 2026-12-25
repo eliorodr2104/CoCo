@@ -10,8 +10,10 @@ CoCo routes every provider through a single `ACPClientProtocol` interface (`CoCo
 |---|---|---|---|---|
 | Antigravity (`antigravity`) | `.acp` (`ACPClient` + `StdioACPTransport`) | `agy acp` | `agy acp --login` | `session/new` → `mcpServers` (`env` as `{name, value}[]`) |
 | Claude Code (`claudeCode`) | `.claudeCLI` (`ClaudeSessionClient`) | `claude --print --verbose --input-format=stream-json --output-format=stream-json` | `claude` | `mcp_set_servers` over standard input |
-| Codex (`codex`) | `.codexCLI` (`CodexCLIClient`) | `codex exec --json --skip-git-repo-check` | `codex login` | Managed by Codex `config.toml` / future `app-server` bridge |
+| Codex (`codex`) | `.codexCLI` (`CodexAppServerClient` + `StdioACPTransport`) | `codex app-server` | `codex login` | `thread/start` → `config.mcp_servers`, beside those of Codex's own `config.toml` |
 | Gemini (`gemini`) | `.acp` (`ACPClient` + `StdioACPTransport`) | `gemini --acp` | Provider CLI login | `session/new` → `mcpServers` |
+
+`ACPClient`, `CodexAppServerClient` and the plan-limits probe (`CodexLimitsReader`) share one JSON-RPC layer, `JSONRPCPeer`: requests with their limits, answers, notifications and refusals.
 
 ## 2. Binary Discovery (for Onboarding Step 1)
 
@@ -60,7 +62,7 @@ Onboarding should mark each provider as one of:
 
 ## 6. Observed Machine Verification (2026-12-21)
 
-Verified live through CoCo's `ACPProviderRegistry` (`ClaudeCLIClient`, `CodexCLIClient`, and `ACPClient` + `StdioACPTransport`):
+Verified live through CoCo's `ACPProviderRegistry`. The `claudeCode` and `codex` rows are of the one-shot clients CoCo had then, which `ClaudeSessionClient` and `CodexAppServerClient` have replaced:
 
 | Provider | Binary & Version | Bridge State & Capabilities | Live Turn / Session Result |
 |---|---|---|---|

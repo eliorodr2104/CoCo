@@ -135,7 +135,7 @@ extension ACPClientTests {
         #expect(sent.prefix(40) == (0..<40).map { $0.isMultiple(of: 2) ? "session/prompt" : "session/cancel" }[...])
         await client.disconnect()
         for steer in steers { #expect(await steer.value == false) }
-        await #expect(throws: ACPError.self) { try await turn.value }
+        await #expect(throws: ACPError.cancelled) { try await turn.value }
     }
 
     @Test("A stop the agent missed is said once more, and none is said of a turn that is over")

@@ -111,8 +111,7 @@ nonisolated struct SessionUsage: Sendable, Hashable {
             } else if let window = usage.contextWindow, window > 0 {
                 contextWindow = window
             }
-            hasCompacted = hasCompacted || usage.wasCompacted
-            cost         = usage.cost ?? cost
+            cost = usage.cost ?? cost
         }
         if hasNewContext, let contextTokens {
             points.append(Point(turn: turns, tokens: contextTokens, wasCompacted: hasCompacted))

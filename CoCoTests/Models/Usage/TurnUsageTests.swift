@@ -40,14 +40,13 @@ struct TurnUsageTests {
     func missingFieldsAreNil(_ text: String) throws {
         let value = try json(text)
         #expect(!TurnUsage(claudeResult: value).hasTokens)
-        #expect(!TurnUsage(codexTotal: value["usage"]).hasTokens)
         #expect(TurnUsage(acpUpdate: value).contextTokens == nil)
     }
 
     @Test("Codex thread totals become one turn")
-    func codexTotalsBecomeOneTurn() throws {
-        let first  = TurnUsage(codexTotal: try json(#"{"input_tokens":22758,"cached_input_tokens":9472,"output_tokens":5}"#))
-        let second = TurnUsage(codexTotal: try json(#"{"input_tokens":46177,"cached_input_tokens":32227,"output_tokens":10}"#))
+    func codexTotalsBecomeOneTurn() {
+        let first  = TurnUsage(inputTokens: 13_286, cachedTokens: 9_472, outputTokens: 5)
+        let second = TurnUsage(inputTokens: 13_950, cachedTokens: 32_227, outputTokens: 10)
 
         #expect(first.since(nil) == first)
         let turn = second.since(first)

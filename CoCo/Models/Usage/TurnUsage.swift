@@ -12,8 +12,6 @@ nonisolated struct TurnUsage: Sendable, Hashable {
     /// How full the session's context is, for agents that report only that.
     var contextTokens: Int?
     var contextWindow: Int?
-    /// The agent compacted its context during the turn.
-    var wasCompacted = false
 
     /// The model that answered, used when the turn did not ask for one.
     var model : String?
@@ -61,18 +59,6 @@ nonisolated struct TurnUsage: Sendable, Hashable {
             contextWindow: models.count == 1 ? Self.count(models.values.first?["contextWindow"]) : nil,
             model       : models.count == 1 ? models.keys.first : nil,
             cost        : AgentCost(amount: json["total_cost_usd"]?.doubleValue, currency: "USD")
-        )
-    }
-
-    /// Reads the `usage` of Codex's `turn.completed`, which counts the whole thread: cached tokens
-    /// are part of its input. Subtract the previous total to get one turn.
-    init(codexTotal usage: JSONValue?) {
-        let input  = Self.count(usage?["input_tokens"])
-        let cached = Self.count(usage?["cached_input_tokens"])
-        self.init(
-            inputTokens : input.map { max(0, $0 - (cached ?? 0)) },
-            cachedTokens: cached,
-            outputTokens: Self.count(usage?["output_tokens"])
         )
     }
 

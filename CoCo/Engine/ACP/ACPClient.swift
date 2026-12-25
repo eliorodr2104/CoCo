@@ -1,7 +1,7 @@
 import Foundation
 
-/// JSON-RPC 2.0 ACP client managing handshake, sessions, MCP server injection, streaming updates,
-/// and agent-initiated permission requests over an `ACPTransport`.
+/// ACP client managing handshake, sessions, MCP server injection, streaming updates, and agent-initiated permission
+/// requests over a `JSONRPCPeer`.
 actor ACPClient: ACPClientProtocol {
 
     /// More words for the turn under way, sent as a prompt of their own.
@@ -16,7 +16,7 @@ actor ACPClient: ACPClientProtocol {
     let provider: ModelProvider
     let updates : AsyncStream<ACPSessionUpdate>
 
-    private let transport        : any ACPTransport
+    private let peer             : JSONRPCPeer
     private let permissionHandler: (any ACPPermissionHandling)?
     private let diagnostics      : ProviderDiagnosticsStore?
     private let clientName       : String
@@ -27,14 +27,9 @@ actor ACPClient: ACPClientProtocol {
     /// The mode a session begins in where the agent has it, as some begin in one that asks for no approval.
     private let startingMode     : String?
     private let updatesYield     : AsyncStream<ACPSessionUpdate>.Continuation
-    private let encoder          = JSONEncoder()
-    private let decoder          = JSONDecoder()
 
     private var state                     : ACPConnectionState = .disconnected
-    private var nextRequestID             : Int = 1
     private var transportGeneration       : Int = 0
-    private var pendingRequests           : [Int: AsyncStream<Result<JSONValue, ACPError>>.Continuation] = [:]
-    private var readerTask                : Task<Void, Never>?
     private var advertisedOptionsBySession: [String: ACPSessionOptions] = [:]
     private var permissionModesBySession  : [String: PermissionModes] = [:]
     /// What each agent calls the two options CoCo sets.
@@ -66,7 +61,12 @@ actor ACPClient: ACPClientProtocol {
         startingMode     : String? = nil
     ) {
         self.provider          = provider
-        self.transport         = transport
+        self.peer              = JSONRPCPeer(transport: transport) { error in
+            // An agent may name its ways to sign in only as it refuses.
+            let isSignedOut = error["code"]?.intValue == ACPError.authRequired
+                && error["data"]?["authMethods"]?.arrayValue?.isEmpty == false
+            return isSignedOut ? .signInRequired(provider) : nil
+        }
         self.permissionHandler = permissionHandler
         self.diagnostics       = diagnostics
         self.clientName        = clientName
@@ -93,22 +93,17 @@ actor ACPClient: ACPClientProtocol {
         if state.isReady { return }
 
         setState(.starting)
+        transportGeneration += 1
+        let generation = transportGeneration
         do {
-            try await transport.start()
+            try await peer.start { [weak self] size in
+                await self?.noteUnreadable(size, generation: generation)
+            } onMessage: { [weak self] message in
+                await self?.handle(message, generation: generation)
+            }
         } catch {
             setState(.failed(reason: error.localizedDescription))
             throw error
-        }
-
-        readerTask?.cancel()
-        transportGeneration += 1
-        let generation = transportGeneration
-        let incoming = transport.incomingLines
-        readerTask = Task { [weak self] in
-            for await line in incoming {
-                await self?.handleIncomingLine(line, generation: generation)
-            }
-            await self?.handleTransportClosed(generation: generation)
         }
 
         setState(.initializing)
@@ -116,14 +111,14 @@ actor ACPClient: ACPClientProtocol {
             // Advertise only implemented client capabilities. Told of `elicitation`, an agent asks its questions with a
             // form, which somebody has to be there to answer.
             let abilities: [String: JSONValue] = permissionHandler == nil ? [:] : ["elicitation": .object(["form": .object([:])])]
-            let params: JSONValue = .object([
+            let params: [String: JSONValue] = [
                 "protocolVersion"   : .number(Double(ACPProtocolVersion.current)),
                 "clientCapabilities": .object(abilities),
                 "clientInfo": .object([
                     "name"   : .string(clientName),
                     "version": .string(clientVersion),
                 ]),
-            ])
+            ]
             let started = ContinuousClock.now
             let result = try await sendRequest(
                 method : "initialize",
@@ -155,9 +150,7 @@ actor ACPClient: ACPClientProtocol {
             )
         } catch let error as ACPError {
             transportGeneration += 1
-            readerTask?.cancel()
-            readerTask = nil
-            await transport.stop()
+            await peer.stop()
             await recordDiagnostic(
                 phase    : .initialize,
                 direction: .incoming,
@@ -171,9 +164,7 @@ actor ACPClient: ACPClientProtocol {
         } catch {
             let wrapped = ACPError.transportFailed(error.localizedDescription)
             transportGeneration += 1
-            readerTask?.cancel()
-            readerTask = nil
-            await transport.stop()
+            await peer.stop()
             await recordDiagnostic(
                 phase    : .initialize,
                 direction: .incoming,
@@ -188,10 +179,7 @@ actor ACPClient: ACPClientProtocol {
     }
 
     func disconnect() async {
-        readerTask?.cancel()
-        readerTask = nil
         withdrawQuestions()
-        failAllPending(with: .cancelled)
         optionIDsBySession.removeAll()
         lastMessageIDs.removeAll()
         advertisedOptionsBySession.removeAll()
@@ -199,7 +187,7 @@ actor ACPClient: ACPClientProtocol {
         knownRemoteSessionIDs.removeAll()
         usageBySession.removeAll()
         callsBySession.removeAll()
-        await transport.stop()
+        await peer.stop(failing: .cancelled)
         setState(.disconnected)
         updatesYield.finish()
     }
@@ -214,10 +202,10 @@ actor ACPClient: ACPClientProtocol {
         let enabledServers = mcpServers
             .filter(\.isEnabled)
             .map { $0.acpJSONValue() }
-        let params: JSONValue = .object([
+        let params: [String: JSONValue] = [
             "cwd"       : .string(cwd),
             "mcpServers": .array(enabledServers),
-        ])
+        ]
         let started = ContinuousClock.now
         let result = try await sendRequest(
             method : "session/new",
@@ -266,11 +254,11 @@ actor ACPClient: ACPClientProtocol {
             defer { loadingSessions.remove(id) }
             let result = try? await sendRequest(
                 method : method,
-                params : .object([
+                params : [
                     "sessionId" : .string(id),
                     "cwd"       : .string(cwd),
                     "mcpServers": .array(mcpServers.filter(\.isEnabled).map { $0.acpJSONValue() }),
-                ]),
+                ],
                 timeout: requestTimeout
             )
             if let result {
@@ -298,7 +286,7 @@ actor ACPClient: ACPClientProtocol {
     private func setMode(_ mode: String, in sessionID: String) async throws(ACPError) {
         _ = try await sendRequest(
             method : "session/set_mode",
-            params : .object(["sessionId": .string(sessionID), "modeId": .string(mode)]),
+            params : ["sessionId": .string(sessionID), "modeId": .string(mode)],
             timeout: requestTimeout
         )
     }
@@ -344,7 +332,7 @@ actor ACPClient: ACPClientProtocol {
                 // The older way, the only one Gemini CLI has.
                 _ = try await sendRequest(
                     method : "session/set_model",
-                    params : .object(["sessionId": .string(sessionID), "modelId": .string(model)]),
+                    params : ["sessionId": .string(sessionID), "modelId": .string(model)],
                     timeout: requestTimeout
                 )
                 noteOptions(in: .object(["modelId": .string(model)]), of: sessionID)
@@ -366,11 +354,11 @@ actor ACPClient: ACPClientProtocol {
     ) async throws(ACPError) {
         let result = try await sendRequest(
             method : "session/set_config_option",
-            params : .object([
+            params : [
                 "sessionId": .string(sessionID),
                 "configId" : .string(option),
                 "value"    : .string(value),
-            ]),
+            ],
             timeout: requestTimeout
         )
         noteOptions(in: result, of: sessionID)
@@ -416,7 +404,7 @@ actor ACPClient: ACPClientProtocol {
                 do {
                     return try await sendRequest(
                         method: "session/prompt",
-                        params: .object(["sessionId": .string(sessionID), "prompt": prompt])
+                        params: ["sessionId": .string(sessionID), "prompt": prompt]
                     )
                 } catch {
                     // Refused, as it is while the agent waits for an approval.
@@ -431,11 +419,11 @@ actor ACPClient: ACPClientProtocol {
         }
         let result = try? await sendRequest(
             method : "_session/steering",
-            params : .object([
+            params : [
                 "sessionId": .string(sessionID),
                 "prompt"   : prompt,
                 "_meta"    : .object(["steering": .object(["idleBehavior": .string("promptRequired")])]),
-            ]),
+            ],
             timeout: requestTimeout
         )
         return result?["outcome"]?.stringValue == "injected"
@@ -463,10 +451,10 @@ actor ACPClient: ACPClientProtocol {
         guard state.isReady else {
             throw .processNotRunning
         }
-        let params: JSONValue = .object([
+        let params: [String: JSONValue] = [
             "sessionId": .string(sessionID),
             "prompt"   : .array(blocks.map { $0.jsonValue() }),
-        ])
+        ]
         // What the agent said in an earlier turn is not this turn's.
         usageBySession[sessionID] = nil
         callsBySession[sessionID] = nil
@@ -496,27 +484,22 @@ actor ACPClient: ACPClientProtocol {
     }
 
     func cancel(sessionID: String) async throws(ACPError) {
-        let params: JSONValue = .object([
-            "sessionId": .string(sessionID),
-        ])
-        try await sendNotification(
-            method: "session/cancel",
-            params: params
-        )
+        let params: [String: JSONValue] = ["sessionId": .string(sessionID)]
+        try await peer.tell("session/cancel", params)
         withdrawQuestions(in: sessionID)
         // An agent that is only beginning the turn may miss it, and would work on unseen.
         guard let turn = turns[sessionID] else { return }
         Task {
             try? await Task.sleep(for: .seconds(1))
             guard turns[sessionID] == turn else { return }
-            try? await sendNotification(method: "session/cancel", params: params)
+            try? await peer.tell("session/cancel", params)
         }
     }
 
-    func respondToPermission(
+    private func respondToPermission(
         requestID: ACPRequestID,
         optionID : String?
-    ) async throws(ACPError) {
+    ) async {
         let outcome: JSONValue = if let optionID {
             .object([
                 "outcome" : .string("selected"),
@@ -527,104 +510,31 @@ actor ACPClient: ACPClientProtocol {
                 "outcome": .string("cancelled"),
             ])
         }
-        let response: JSONValue = .object([
-            "jsonrpc": .string("2.0"),
-            "id"     : requestID.jsonValue,
-            "result" : .object([
-                "outcome": outcome,
-            ]),
-        ])
-        try await sendJSON(response)
+        await peer.answer(requestID, with: .object(["outcome": outcome]))
     }
 
-    // MARK: - JSON-RPC Framing
+    // MARK: - Messages
 
+    /// Without a `timeout` it takes as long as the agent does. Nothing is waited for before it is sent: what is said
+    /// first leaves first, so a cancel never overtakes its prompt.
     private func sendRequest(
         method : String,
-        params : JSONValue,
+        params : [String: JSONValue],
         timeout: Duration? = nil
     ) async throws(ACPError) -> JSONValue {
-        let requestID = nextRequestID
-        nextRequestID += 1
-
-        let payload: JSONValue = .object([
-            "jsonrpc": .string("2.0"),
-            "id"     : .number(Double(requestID)),
-            "method" : .string(method),
-            "params" : params,
-        ])
-
-        let data: Data
-        do {
-            data = try encoder.encode(payload)
-        } catch {
-            throw .encodingFailed(error.localizedDescription)
-        }
-
-        let timeoutTask: Task<Void, Never>?
-        if let timeout {
-            timeoutTask = Task { [weak self] in
-                do {
-                    try await Task.sleep(for: timeout)
-                } catch {
-                    return
-                }
-                await self?.failPending(
-                    requestID: requestID,
-                    with     : .timeout(method: method)
+        do throws(ACPError) {
+            return try await peer.ask(method, params, within: timeout) { id in
+                await recordDiagnostic(
+                    phase        : method == "initialize" ? .initialize : .request,
+                    direction    : .outgoing,
+                    kind         : method,
+                    correlationID: String(id),
+                    outcome      : "sent"
                 )
             }
-        } else {
-            timeoutTask = nil
+        } catch .rpcError(ACPError.authRequired, _) where offersSignIn {
+            throw .signInRequired(provider)
         }
-        defer { timeoutTask?.cancel() }
-
-        let (answers, answer) = AsyncStream<Result<JSONValue, ACPError>>.makeStream()
-        pendingRequests[requestID] = answer
-        defer { pendingRequests[requestID] = nil }
-        // Before anything else is waited for: what is said first leaves first, so a cancel never overtakes its prompt.
-        try await transport.sendLine(data)
-        await recordDiagnostic(
-            phase        : method == "initialize" ? .initialize : .request,
-            direction    : .outgoing,
-            kind         : method,
-            correlationID: String(requestID),
-            outcome      : "sent"
-        )
-        // In a task of its own, as the one that asks may be cancelled while the agent still works on it.
-        guard let result = await Task(operation: { await answers.first { _ in true } }).value else {
-            throw .processNotRunning
-        }
-        return try result.get()
-    }
-
-    private func failPending(
-        requestID: Int,
-        with error: ACPError
-    ) {
-        pendingRequests[requestID]?.yield(.failure(error))
-    }
-
-    private func sendNotification(
-        method: String,
-        params: JSONValue
-    ) async throws(ACPError) {
-        let payload: JSONValue = .object([
-            "jsonrpc": .string("2.0"),
-            "method" : .string(method),
-            "params" : params,
-        ])
-        try await sendJSON(payload)
-    }
-
-    private func sendJSON(_ value: JSONValue) async throws(ACPError) {
-        let data: Data
-        do {
-            data = try encoder.encode(value)
-        } catch {
-            throw .encodingFailed(error.localizedDescription)
-        }
-        try await transport.sendLine(data)
     }
 
     private func setState(_ next: ACPConnectionState) {
@@ -638,54 +548,33 @@ actor ACPClient: ACPClientProtocol {
         )
     }
 
-    private func handleIncomingLine(
-        _ data    : Data,
+    private func noteUnreadable(
+        _ size    : Int,
         generation: Int
     ) async {
         guard generation == transportGeneration else { return }
-        guard let message = try? decoder.decode(JSONValue.self, from: data) else {
-            await recordDiagnostic(
-                phase    : .transport,
-                direction: .incoming,
-                kind     : "unreadable line (\(data.count) bytes)",
-                outcome  : "skipped",
-                withheld : true
-            )
-            return
-        }
+        await recordDiagnostic(
+            phase    : .transport,
+            direction: .incoming,
+            kind     : "unreadable line (\(size) bytes)",
+            outcome  : "skipped",
+            withheld : true
+        )
+    }
 
-        // Response to an outgoing request
-        if message["method"] == nil, let id = message["id"]?.intValue {
-            guard let answer = pendingRequests[id] else { return }
-            if let error = message["error"] {
-                let code    = error["code"]?.intValue ?? -1
-                let detail  = error["message"]?.stringValue ?? "Unknown RPC error"
-                let canSignIn = offersSignIn || error["data"]?["authMethods"]?.arrayValue?.isEmpty == false
-                let isSignedOut = code == ACPError.authRequired && canSignIn
-                answer.yield(.failure(isSignedOut ? .signInRequired(provider) : .rpcError(code: code, message: detail)))
-            } else {
-                answer.yield(.success(message["result"] ?? .null))
-            }
-            return
-        }
+    /// What the agent says by itself, or nil when it is gone. Of a connection that was given up nothing counts.
+    private func handle(
+        _ message : JSONRPCPeer.Message?,
+        generation: Int
+    ) {
+        guard generation == transportGeneration else { return }
+        guard let message else { return handleTransportClosed() }
 
-        guard let method = message["method"]?.stringValue else { return }
-        let params = message["params"] ?? .null
-
-        // Agent-initiated request (has `id` + `method`)
-        if let requestID = ACPRequestID(message["id"]) {
-            handleAgentRequest(
-                id    : requestID,
-                method: method,
-                params: params
-            )
-            return
-        }
-
-        // Agent notification (no `id`)
-        if method == "session/update" {
-            handleSessionUpdate(params)
-        } else if method == "$/cancel_request", let requestID = ACPRequestID(params["requestId"]) {
+        if let id = message.id {
+            handleAgentRequest(message, id: id)
+        } else if message.method == "session/update" {
+            handleSessionUpdate(message.params)
+        } else if message.method == "$/cancel_request", let requestID = ACPRequestID(message.params["requestId"]) {
             asking[requestID]?.task.cancel()
         }
     }
@@ -800,11 +689,11 @@ actor ACPClient: ACPClientProtocol {
     }
 
     private func handleAgentRequest(
-        id    : ACPRequestID,
-        method: String,
-        params: JSONValue
+        _ message: JSONRPCPeer.Message,
+        id       : ACPRequestID
     ) {
-        if method == "session/request_permission" {
+        let params = message.params
+        if message.method == "session/request_permission" {
             let sessionID = params["sessionId"]?.stringValue ?? ""
             let toolCall  = params["toolCall"].flatMap(ACPToolCallUpdate.init(json:)).map { note($0, in: sessionID) }
             let options   = params["options"]?.arrayValue?.compactMap(ACPPermissionOption.init(json:)) ?? []
@@ -820,7 +709,7 @@ actor ACPClient: ACPClientProtocol {
             if let handler = permissionHandler {
                 let task = Task { [weak self] in
                     let optionID = await handler.chooseOption(for: request)
-                    try? await self?.respondToPermission(
+                    await self?.respondToPermission(
                         requestID: id,
                         optionID : optionID
                     )
@@ -831,34 +720,24 @@ actor ACPClient: ACPClientProtocol {
             return
         }
 
-        if method == "elicitation/create", params["mode"]?.stringValue ?? "form" == "form" {
+        if message.method == "elicitation/create", params["mode"]?.stringValue ?? "form" == "form" {
             let sessionID = params["sessionId"]?.stringValue ?? ""
             // Beside the reading, which goes on meanwhile.
-            let task = Task { [weak self, permissionHandler, provider] in
+            let task = Task { [weak self, peer, permissionHandler, provider] in
                 var result: JSONValue = .object(["action": .string("cancel")])
                 if let permissionHandler, let form = ACPElicitationForm(params) {
                     result = await form.result(asking: permissionHandler, in: sessionID, of: provider)
                 }
                 // Also when it was withdrawn: JSON-RPC wants an answer to every request.
-                try? await self?.sendJSON(.object(["jsonrpc": .string("2.0"), "id": id.jsonValue, "result": result]))
+                await peer.answer(id, with: result)
                 await self?.forgetQuestion(id)
             }
             asking[id] = (sessionID, task)
             return
         }
 
-        // Unsupported agent-initiated method returns JSON-RPC Method Not Found.
-        let errorResponse: JSONValue = .object([
-            "jsonrpc": .string("2.0"),
-            "id"     : id.jsonValue,
-            "error"  : .object([
-                "code"   : .number(-32601),
-                "message": .string("Method not implemented by CoCo: \(method)"),
-            ]),
-        ])
-        Task { [weak self] in
-            try? await self?.sendJSON(errorResponse)
-        }
+        // Beside the reading too, as the agent may not take it at once.
+        Task { [peer] in await peer.refuse(message) }
     }
 
     /// Takes back what was asked in `sessionID`, or everywhere, so that no card stays which nobody waits for.
@@ -876,10 +755,8 @@ actor ACPClient: ACPClientProtocol {
         updatesYield.yield(.questionsSettled(sessionID: sessionID))
     }
 
-    private func handleTransportClosed(generation: Int) {
-        guard generation == transportGeneration else { return }
+    private func handleTransportClosed() {
         withdrawQuestions()
-        failAllPending(with: .processNotRunning)
         optionIDsBySession.removeAll()
         lastMessageIDs.removeAll()
         advertisedOptionsBySession.removeAll()
@@ -929,10 +806,6 @@ actor ACPClient: ACPClientProtocol {
                 withheldContent: withheld
             )
         )
-    }
-
-    private func failAllPending(with error: ACPError) {
-        for answer in pendingRequests.values { answer.yield(.failure(error)) }
     }
 
     private static func extractText(from update: JSONValue) -> String? {

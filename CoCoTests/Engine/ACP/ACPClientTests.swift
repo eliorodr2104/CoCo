@@ -447,6 +447,8 @@ struct ACPClientTests {
             Issue.record("Expected processNotRunning on EOF")
         } catch let error {
             #expect(error == .processNotRunning)
+            // Whoever is told of the failure finds the connection closed already.
+            #expect(await client.connectionState() == .disconnected)
         }
 
         let events = await collector.value

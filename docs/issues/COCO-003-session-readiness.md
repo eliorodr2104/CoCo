@@ -36,7 +36,7 @@ Keep the registry as the single reconnect owner. Distinguish discovery, process 
 
 ## Files
 
-- Inspect [ACPClient.swift](../../CoCo/Engine/ACP/ACPClient.swift), [ACPClientProtocol.swift](../../CoCo/Core/ACP/ACPClientProtocol.swift), [ACPProtocolVersion.swift](../../CoCo/Models/ACP/ACPProtocolVersion.swift), [ACPAgentCapabilities.swift](../../CoCo/Models/ACP/ACPAgentCapabilities.swift), [StdioACPTransport.swift](../../CoCo/Engine/ACP/StdioACPTransport.swift), [ACPProviderRegistry.swift](../../CoCo/Engine/ACP/ACPProviderRegistry.swift), [ClaudeCLIClient.swift](../../CoCo/Engine/ACP/ClaudeCLIClient.swift), [CodexCLIClient.swift](../../CoCo/Engine/ACP/CodexCLIClient.swift), [ConversationViewModel.swift](../../CoCo/Views/Conversation/ConversationViewModel.swift), [project.xcproj](../../CoCo.xcodeproj/project.xcproj).
+- Inspect [ACPClient.swift](../../CoCo/Engine/ACP/ACPClient.swift), [ACPClientProtocol.swift](../../CoCo/Core/ACP/ACPClientProtocol.swift), [ACPProtocolVersion.swift](../../CoCo/Models/ACP/ACPProtocolVersion.swift), [ACPAgentCapabilities.swift](../../CoCo/Models/ACP/ACPAgentCapabilities.swift), [StdioACPTransport.swift](../../CoCo/Engine/ACP/StdioACPTransport.swift), [ACPProviderRegistry.swift](../../CoCo/Engine/ACP/ACPProviderRegistry.swift), [ClaudeSessionClient.swift](../../CoCo/Engine/ACP/ClaudeSessionClient.swift), [CodexAppServerClient.swift](../../CoCo/Engine/ACP/CodexAppServerClient.swift), [ConversationViewModel.swift](../../CoCo/Views/Conversation/ConversationViewModel.swift), [project.xcproj](../../CoCo.xcodeproj/project.xcproj).
 
 ## Verification
 
