@@ -18,7 +18,7 @@ Download the latest Apple Silicon build directly from the **[v0.0.2 Release](htt
 
 - **[`CoCo-0.0.2-arm64.dmg`](https://github.com/eliorodr2104/CoCo/releases/download/v0.0.2/CoCo-0.0.2-arm64.dmg)** · [SHA-256 checksum](https://github.com/eliorodr2104/CoCo/releases/download/v0.0.2/CoCo-0.0.2-arm64.dmg.sha256)
 
-Requires **macOS 26.6 or later** on Apple Silicon. CoCo builds are currently **ad-hoc signed (not notarized)** — drag `CoCo.app` to `Applications`, then run:
+Requires **macOS 26.6 or later** on Apple Silicon. CoCo builds are currently **ad-hoc signed (not notarized)**. Drag `CoCo.app` to `Applications`, then run:
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/CoCo.app
@@ -39,7 +39,7 @@ shasum -a 256 -c CoCo-0.0.2-arm64.dmg.sha256
 </p>
 
 <p align="center">
-  <sub><a href="https://github.com/eliorodr2104/CoCo/releases/download/v0.0.1/coco-showcase-4k120.mp4"><strong>Watch the full walkthrough (4K · 120 fps · HEVC, 95 s)</strong></a> — Onboarding, New Chat, Transcript &amp; Tools, Git &amp; Ask to Fix, Quote &amp; Composer, Context &amp; Usage, Diff &amp; Details, Living Glass Sidebar, Settings &amp; CLIProxyAPI, Dark &amp; Light themes.</sub>
+  <sub><a href="https://github.com/eliorodr2104/CoCo/releases/download/v0.0.1/coco-showcase-4k120.mp4"><strong>Watch the full walkthrough (4K · 120 fps · HEVC, 95 s)</strong></a>: Onboarding, New Chat, Transcript &amp; Tools, Git &amp; Ask to Fix, Quote &amp; Composer, Context &amp; Usage, Diff &amp; Details, Living Glass Sidebar, Settings &amp; CLIProxyAPI, Dark &amp; Light themes.</sub>
 </p>
 
 ## Benchmarks
@@ -70,16 +70,16 @@ Captured directly from CoCo on an M4 MacBook Pro built-in **120 Hz** display via
 
 ## Key Features
 
-- **Unified ACP & CLI registry** — stdio JSON-RPC (`ACPClient`), Claude Code two-way stream-JSON client (`ClaudeSessionClient`), `codex app-server` client (`CodexAppServerClient`), and bidirectional permission bridging (`ACPPermissionBridge`), plus **API profiles** (`CLIProxyAPI`, Ollama, OpenRouter, custom) that run chats through Claude Code or Codex against your own server, with Keychain-bound secrets and `/v1/models` discovery.
-- **Native AppKit transcript** (`TranscriptHost`) — bounded timeline projection, prepared text layout, hit-tested file links and actions, syntax-highlighted code blocks, inline Git commit graphs with blended branch lanes, failure rows with `Ask to fix` proposals, and Metal/Core Animation progress cues honoring Reduce Motion.
-- **Composer, multi-quote & attachments** — keyboard navigation, model/effort picker, pasteboard and full-composer drag-and-drop image/file attachments with persistent draft thumbnails and failure retention, multi-quote extraction in Metal with note editing and composer absorption, queue/steer shoulder, and inline approval banners.
-- **Chat toolbar, usage popover & handoff** — clean thread title with rename, scroll-under blur fade, live context ring opening a charts-driven `Context & Usage` popover, empty-chat usage dashboard, and inline provider-handoff dividers when switching agents with preserved history.
-- **Diff morph card & `Details` inspector** — uncommitted/staged/against-main diff card opening smoothly over the composer with hunk review and code-piece extraction, plus trailing `Details` tree (`Changes`, `Commits`, `Worktrees`) with concentric rails and status marks.
-- **Living Glass Sidebar** — project-grouped continuous tree with traveling light (active window only, budgeted), hover branch highlight, node-aligned selection capsule, pill search bar with compact morphing filter boxes (`Status`, `Provider`, `Last active`), waiting-chat alerts, and `Pinned` / `Archived` sections.
-- **Native macOS Settings (`COCO-008`)** — `NavigationSplitView` sidebar with live search (`⌘F`), compact sliding segmented pickers, scope selector (`This Mac` vs. project overrides with one-click `Reset`), guided provider setup with collapsed `Advanced` details, clean MCP rows and secret destination-binding warnings, plain-language permissions & redacted diagnostics, and 6 adaptive Light/Dark themes (`Graphite`, `Tokyo Night`, `Nord`, `Monokai`, `Gruvbox`, `Solarized`).
-- **Guided onboarding** — discovers local CLIs, walks through authentication and workspace/MCP setup, offers theme selection with live preview, and transitions directly into chat with the glass-droplet morph.
-- **Durable local-first storage & background turns** — atomic `0600` JSON persistence for projects, threads, messages, drafts, and usage ledger; secrets stay strictly in the macOS Keychain; switching chats keeps active turns running in the background; installer DMG offers eject & Trash on launch from `Applications`.
-- **Automated test suite** — **733 passing tests** in `CoCoTests` mirroring the source tree.
+- **Unified ACP & CLI registry:** stdio JSON-RPC (`ACPClient`), Claude Code two-way stream-JSON client (`ClaudeSessionClient`), `codex app-server` client (`CodexAppServerClient`), and bidirectional permission bridging (`ACPPermissionBridge`), plus **API profiles** (`CLIProxyAPI`, Ollama, OpenRouter, custom) that run chats through Claude Code or Codex against your own server, with Keychain-bound secrets and `/v1/models` discovery.
+- **Native AppKit transcript** (`TranscriptHost`): bounded timeline projection, prepared text layout, hit-tested file links and actions, syntax-highlighted code blocks, inline Git commit graphs with blended branch lanes, failure rows with `Ask to fix` proposals, and Metal/Core Animation progress cues honoring Reduce Motion.
+- **Composer, multi-quote & attachments:** keyboard navigation, model/effort picker, pasteboard and full-composer drag-and-drop image/file attachments with persistent draft thumbnails and failure retention, multi-quote extraction in Metal with note editing and composer absorption, queue/steer shoulder, and inline approval banners.
+- **Chat toolbar, usage popover & handoff:** clean thread title with rename, scroll-under blur fade, live context ring opening a charts-driven `Context & Usage` popover, empty-chat usage dashboard, and inline provider-handoff dividers when switching agents with preserved history.
+- **Diff morph card & `Details` inspector:** uncommitted/staged/against-main diff card opening smoothly over the composer with hunk review and code-piece extraction, plus trailing `Details` tree (`Changes`, `Commits`, `Worktrees`) with concentric rails and status marks.
+- **Living Glass Sidebar:** project-grouped continuous tree with traveling light (active window only, budgeted), hover branch highlight, node-aligned selection capsule, pill search bar with compact morphing filter boxes (`Status`, `Provider`, `Last active`), waiting-chat alerts, and `Pinned` / `Archived` sections.
+- **Native macOS Settings (`COCO-008`):** `NavigationSplitView` sidebar with live search (`⌘F`), compact sliding segmented pickers, scope selector (`This Mac` vs. project overrides with one-click `Reset`), guided provider setup with collapsed `Advanced` details, clean MCP rows and secret destination-binding warnings, plain-language permissions & redacted diagnostics, and 6 adaptive Light/Dark themes (`Graphite`, `Tokyo Night`, `Nord`, `Monokai`, `Gruvbox`, `Solarized`).
+- **Guided onboarding:** discovers local CLIs, walks through authentication and workspace/MCP setup, offers theme selection with live preview, and transitions directly into chat with the glass-droplet morph.
+- **Durable local-first storage & background turns:** atomic `0600` JSON persistence for projects, threads, messages, drafts, and usage ledger; secrets stay strictly in the macOS Keychain; switching chats keeps active turns running in the background; installer DMG offers eject & Trash on launch from `Applications`.
+- **Automated test suite:** **753 passing tests** in `CoCoTests` mirroring the source tree.
 
 ## Why CoCo
 
@@ -140,7 +140,7 @@ CoCo/
   Components/      Reusable native surfaces, Metal shaders, icons, motion views
   Assets.xcassets/ Themes, syntax palettes, provider marks
   AppIcon.icon/    Native Icon Composer bundle (frameless editor, concentric continuous curves)
-CoCoTests/         Unit tests mirroring CoCo/ (733 tests)
+CoCoTests/         Unit tests mirroring CoCo/ (753 tests)
 CoCoUITests/       UI tests mirroring CoCo/
 packaging/
   dmg/             Graphite horizon installer background & layout scripts
@@ -180,13 +180,13 @@ Key engineering constraints (see [AGENTS.md](AGENTS.md)):
 
 Work is tracked locally in [docs/issues/INDEX.md](docs/issues/INDEX.md) across seven milestones:
 
-1. **M1 · Foundations, Toolbar & Provider Hub** *(in progress)* — test targets, MCP manager, onboarding, durable persistence, workspace identity, attachments, toolbar/usage popover, `CLIProxyAPI` discovery, `v0.0.1` packaging & app icon. Live E2E verification across real agents remains in progress.
-2. **M2 · Sidebar UI/UX Rework** *(done)* — Living Glass Tree, node-aligned selection capsule, pill search, compact filter boxes, waiting-chat alerts, `Pinned` / `Archived`.
-3. **M3 · File Inspector & In-App Terminal** *(backlog)* — native file reader/editor drawer (`COCO-016`) and in-app PTY terminal.
-4. **M4 · Settings UI/UX Rework** *(done)* — native macOS shell with CoCo polish, sliding segmented picker, scope/override badges, guided provider & MCP setup, readable permissions & diagnostics (`COCO-008`).
-5. **M5 · Real Provider Chat, Direct APIs & Proxy** *(backlog)* — API profiles through Claude Code and Codex (done), `OpenAI API` and `Anthropic API` slots, and full E2E verification.
-6. **M6 · Multi-Agent UI/UX & Orchestration** *(backlog)* — live parallel agent overview, delegated tasks, permission routing, comparison & handoff (`COCO-021`).
-7. **M7 · Power Features & Productivity** *(backlog)* — transcript find (`⌘F`), advanced worktrees/PR views, reusable prompts & skills, command palette (`⌘K`), context compaction, opt-in preview.
+1. **M1 · Foundations, Toolbar & Provider Hub** *(in progress)*: test targets, MCP manager, onboarding, durable persistence, workspace identity, attachments, toolbar/usage popover, `CLIProxyAPI` discovery, `v0.0.1` packaging & app icon. Live E2E verification across real agents remains in progress.
+2. **M2 · Sidebar UI/UX Rework** *(done)*: Living Glass Tree, node-aligned selection capsule, pill search, compact filter boxes, waiting-chat alerts, `Pinned` / `Archived`.
+3. **M3 · File Inspector & In-App Terminal** *(backlog)*: native file reader/editor drawer (`COCO-016`) and in-app PTY terminal.
+4. **M4 · Settings UI/UX Rework** *(done)*: native macOS shell with CoCo polish, sliding segmented picker, scope/override badges, guided provider & MCP setup, readable permissions & diagnostics (`COCO-008`).
+5. **M5 · Real Provider Chat, Direct APIs & Proxy** *(backlog)*: API profiles through Claude Code and Codex (done), `OpenAI API` and `Anthropic API` slots, and full E2E verification.
+6. **M6 · Multi-Agent UI/UX & Orchestration** *(backlog)*: live parallel agent overview, delegated tasks, permission routing, comparison & handoff (`COCO-021`).
+7. **M7 · Power Features & Productivity** *(backlog)*: transcript find (`⌘F`), advanced worktrees/PR views, reusable prompts & skills, command palette (`⌘K`), context compaction, opt-in preview.
 
 For the full technical rationale and distribution plan, see [docs/roadmap/ARCHITECTURE_AUDIT.md](docs/roadmap/ARCHITECTURE_AUDIT.md) and [docs/roadmap/LAUNCH_PLAYBOOK.md](docs/roadmap/LAUNCH_PLAYBOOK.md).
 
