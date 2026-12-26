@@ -17,8 +17,13 @@ struct ProjectsSettingsView: View {
     @State
     private var projectToRemove: SidebarProject?
 
+    /// How each folder was found, by the folder.
     @State
-    private var remotes: [URL: String] = [:]
+    private var links: [URL: ProjectLink] = [:]
+
+    /// Goes up when CoCo is come back to: a folder may have been moved in the Finder.
+    @State
+    private var visit = 0
 
     @State
     private var discovered: [DiscoveredProject] = []
@@ -28,6 +33,11 @@ struct ProjectsSettingsView: View {
 
     @State
     private var didSearch = false
+
+    private struct LinkCheck: Equatable {
+        let folders: [URL]
+        let visit  : Int
+    }
 
     private var selectedProject: SidebarProject? {
         services.knownProjects.first { $0.id == selectedProjectID } ?? services.knownProjects.first
@@ -45,13 +55,15 @@ struct ProjectsSettingsView: View {
                 footer: "Projects and their overrides are saved on this Mac.",
                 item  : .knownProjects
             ) {
-                Button("Add Project…", systemImage: "plus") { isChoosingFolder = true }
-            } content: {
                 if services.knownProjects.isEmpty {
-                    Text("No projects yet. Add a folder, or find projects below.")
-                        .font(.system(size: 13))
-                        .foregroundStyle(SettingsInk.quiet)
-                        .settingsBlock()
+                    HStack(spacing: 0) {
+                        Text("No projects yet. Add a folder with +, or find projects below.")
+                            .font(.system(size: 13))
+                            .foregroundStyle(SettingsInk.quiet)
+                            .settingsBlock()
+                        addButton
+                    }
+                    .frame(minHeight: SettingsRowMetrics.minHeight)
                 } else {
                     projectList
                 }
@@ -64,8 +76,11 @@ struct ProjectsSettingsView: View {
 
             discoverySection
         }
-        .task(id: services.knownProjects.compactMap(\.folderURL)) {
-            await loadRemotes()
+        .task(id: LinkCheck(folders: services.knownProjects.compactMap(\.folderURL), visit: visit)) {
+            await checkLinks()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            visit += 1
         }
         .fileImporter(
             isPresented            : $isChoosingFolder,
@@ -95,20 +110,32 @@ struct ProjectsSettingsView: View {
         VStack(spacing: 0) {
             ForEach(services.knownProjects) { project in
                 if project.id != services.knownProjects.first?.id {
-                    Rectangle()
-                        .fill(Color.primary.opacity(SettingsInk.hairline))
-                        .frame(height: 1)
+                    line
                 }
                 ProjectSettingsRow(
                     project     : project,
-                    remote      : project.folderURL.flatMap { remotes[$0] },
+                    link        : project.folderURL.map { links[$0] ?? .checking($0) } ?? .unlinked,
                     hasOverrides: services.projectOverrides[project.id] != nil,
                     isSelected  : project.id == selectedProject?.id,
                     onSelect    : { selectedProjectID = project.id },
                     onRemove    : services.onRemoveProject == nil ? nil : { remove(project) }
                 )
             }
+            line
+            addButton
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.vertical, 4)
         }
+    }
+
+    private var line: some View {
+        Rectangle()
+            .fill(Color.primary.opacity(SettingsInk.hairline))
+            .frame(height: 1)
+    }
+
+    private var addButton: some View {
+        ProjectListButton(title: "Add Project", symbol: "plus", help: "Add Project…") { isChoosingFolder = true }
     }
 
     private var discoverySection: some View {
@@ -143,7 +170,7 @@ struct ProjectsSettingsView: View {
             }
 
             if didSearch, !isFinding, newDiscoveries.isEmpty {
-                Text("No new projects found. If one is missing, use Add Project. macOS may ask before CoCo can read some folders.")
+                Text("No new projects found. If one is missing, add its folder with + above. macOS may ask before CoCo can read some folders.")
                     .font(.system(size: 12))
                     .foregroundStyle(SettingsInk.quiet)
                     .fixedSize(horizontal: false, vertical: true)
@@ -173,15 +200,13 @@ struct ProjectsSettingsView: View {
         }
     }
 
-    private func loadRemotes() async {
+    private func checkLinks() async {
         let folders = services.knownProjects.compactMap(\.folderURL)
-        remotes = await Task.detached {
-            var found: [URL: String] = [:]
-            for folder in folders {
-                found[folder] = LocalSessionImportService.readSanitizedGitRemote(for: folder)
-            }
-            return found
+        let found   = await Task.detached {
+            Dictionary(folders.map { ($0, ProjectLink.read($0)) }) { first, _ in first }
         }.value
+        // A later check knows more.
+        if !Task.isCancelled { links = found }
     }
 
     private func findProjects() async {

@@ -1,11 +1,11 @@
 #if os(macOS)
 import SwiftUI
 
-/// A project to look at the settings of: its folder, its remote, and whether it does anything its own way.
+/// A project to look at the settings of: whether its folder is there, and whether it does anything its own way.
 struct ProjectSettingsRow: View {
 
     let project     : SidebarProject
-    let remote      : String?
+    let link        : ProjectLink
     let hasOverrides: Bool
     let isSelected  : Bool
     let onSelect    : () -> Void
@@ -25,20 +25,17 @@ struct ProjectSettingsRow: View {
         HStack(spacing: 0) {
             Button(action: onSelect) { words }
                 .buttonStyle(SteadyButtonStyle())
-                .accessibilityElement(children: .combine)
+                .help(link.details.joined(separator: "\n"))
+                .accessibilityLabel(Self.spokenLabel(name: project.name, link: link, hasOverrides: hasOverrides))
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
 
             if isSelected, let onRemove {
-                Button("Remove \(project.name)", systemImage: "trash", action: onRemove)
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.plain)
-                    .font(.system(size: 12))
-                    .foregroundStyle(SettingsInk.quiet)
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
-                    // The symbol, and not the room around it, ends where the controls below do.
-                    .padding(.trailing, SettingsRowMetrics.inset - 6)
-                    .help("Remove Project…")
+                ProjectListButton(
+                    title : "Remove \(project.name)",
+                    symbol: "trash",
+                    help  : "Remove Project…",
+                    action: onRemove
+                )
             }
         }
         .background {
@@ -55,36 +52,34 @@ struct ProjectSettingsRow: View {
     }
 
     private var words: some View {
-        let accent = Color(theme.accentColorName)
-
-        return HStack(spacing: 11) {
-            Image(systemName: isSelected ? "folder.fill" : "folder")
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(isSelected ? SettingsInk.word(accent, in: colorScheme, on: theme) : SettingsInk.quiet)
+        HStack(spacing: 11) {
+            Image(systemName: link.symbol)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(link.color?.legible(in: colorScheme, on: theme) ?? SettingsInk.quiet)
                 .frame(width: 18)
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text(project.name)
-                    .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
-                Group {
-                    Text(project.folderURL?.path(percentEncoded: false) ?? "No folder linked")
-                    if let remote {
-                        Label(remote, systemImage: "arrow.triangle.branch")
-                    }
-                }
-                .font(.system(size: 11))
-                .foregroundStyle(SettingsInk.quiet)
+            Text(project.name)
+                .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
                 .lineLimit(1)
                 .truncationMode(.middle)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
             if hasOverrides {
-                StatusPill(title: "Overrides", color: accent)
+                StatusPill(title: "Overrides", color: Color(theme.accentColorName))
             }
         }
         .settingsBlock()
+        .frame(minHeight: SettingsRowMetrics.minHeight)
         .contentShape(Rectangle())
+    }
+
+    /// The whole row, for VoiceOver: the sign says nothing without its colour and its tooltip.
+    static func spokenLabel(
+        name        : String,
+        link        : ProjectLink,
+        hasOverrides: Bool
+    ) -> String {
+        ([name] + link.details + (hasOverrides ? ["Overrides"] : [])).joined(separator: ", ")
     }
 }
 #endif
