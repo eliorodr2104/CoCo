@@ -20,6 +20,24 @@ final class ShellModel {
     let toolbar     : ChatToolbarModel
     let terminals   : TerminalWorkspaceModel
 
+    /// Whether `Details` are there. Read only by what follows it in a body of its own: in the window's, each opening
+    /// would build the sidebar, the chat and the composer again.
+    var showsDetails = false {
+        didSet {
+            guard showsDetails, !oldValue, diffCard.isOpen else { return }
+
+            // Beside a diff that is open they show the files it is of.
+            selectedTerminalID = nil
+            shownChanges.select(.changes)
+        }
+    }
+
+    #if DEBUG
+    /// The Debug menu opened `Details` for its sample, and they go when it does.
+    @ObservationIgnored
+    var hasSampleDetails = false
+    #endif
+
     /// The history is read: what is on screen may be saved from now on.
     private(set) var isRestored = false
 
@@ -150,6 +168,24 @@ final class ShellModel {
                 )
             }
         }
+    }
+
+    /// Whether the Debug menu's sample is in the place of the open chat.
+    var showsSample: Bool {
+        #if DEBUG
+        services.debugPreview.showcase != nil
+        #else
+        false
+        #endif
+    }
+
+    /// The changes on screen: the project's, or the sample's own.
+    var shownChanges: GitChangesViewModel {
+        #if DEBUG
+        services.debugPreview.workspace?.changes ?? changes
+        #else
+        changes
+        #endif
     }
 
     // MARK: Chats
@@ -330,9 +366,24 @@ final class ShellModel {
 
     /// Whether an agent works, or waits for an answer, in any chat.
     var hasRunningTurn: Bool {
-        sidebar.projects.contains { project in
-            project.threads.contains { $0.status == .working || $0.status == .waiting }
+        sidebar.projects.contains(where: Self.hasRunningTurn)
+    }
+
+    private static func hasRunningTurn(in project: SidebarProject) -> Bool {
+        project.threads.contains { $0.status == .working || $0.status == .waiting }
+    }
+
+    /// Whether an agent works in `folder`, or waits for an answer there, or a terminal runs in it.
+    func isInUse(_ folder: URL) -> Bool {
+        let path = folder.resolvingSymlinksInPath().path
+        func isInside(_ place: URL?) -> Bool {
+            guard let place = place?.resolvingSymlinksInPath().path else { return false }
+
+            return place == path || place.hasPrefix(path + "/")
         }
+        return sidebar.projects.contains { Self.hasRunningTurn(in: $0) && isInside($0.folderURL) }
+            // Where it was started, and where its shell went.
+            || terminals.runningSessions().contains { isInside($0.scope.workspaceURL) || isInside($0.cwd) }
     }
 
     /// Saves everything as it is, half an answer included, then ends the agents, which outlive the app otherwise.

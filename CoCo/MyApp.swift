@@ -20,6 +20,9 @@ import SwiftUI
             await shell.prepareToQuit()
             await terminals
         }
+        // Without a terminal that runs neither asks. A restart ends them before it quits, which has nothing left to ask.
+        delegate.confirmsQuit   = { TerminalsWarning.quit.isAccepted(running: shell.terminals.runningSessions().count) }
+        updates.confirmsRestart = { TerminalsWarning.restart.isAccepted(running: shell.terminals.runningSessions().count) }
         updates.noteLaunch(isNewInstall: !shell.onboarding.isCompleted)
         updates.hasRunningTurn   = { shell.hasRunningTurn }
         updates.prepareToRestart = { [delegate] in await delegate.prepareToRestart() }
@@ -65,7 +68,7 @@ import SwiftUI
                 .keyboardShortcut("w")
             }
             #if DEBUG
-            DebugCommands(state: shell.services.debugPreview, updates: shell.services.updates)
+            DebugCommands(state: shell.services.debugPreview, updates: shell.services.updates, shell: shell)
             #endif
         }
 

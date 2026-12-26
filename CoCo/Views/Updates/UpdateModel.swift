@@ -42,6 +42,10 @@ final class UpdateModel {
     @ObservationIgnored
     var hasRunningTurn: () -> Bool = { false }
 
+    /// Whether the person still wants to restart, told of what it would end.
+    @ObservationIgnored
+    var confirmsRestart: () -> Bool = { true }
+
     /// Saves everything and ends the agents, as quitting does.
     @ObservationIgnored
     var prepareToRestart: () async -> Void = {}
@@ -154,7 +158,7 @@ final class UpdateModel {
 
     /// Saves, takes the window away, and only then lets the updater quit and replace the app.
     func restart() async {
-        guard case .readyToRestart = state, !isRestarting else { return }
+        guard case .readyToRestart = state, !isRestarting, confirmsRestart() else { return }
 
         isRestarting    = true
         isCardPresented = false

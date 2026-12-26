@@ -46,7 +46,7 @@ struct TerminalCardOverlay: View {
                 .padding(.top, QuoteCardPlacement.gap)
                 .modifier(ClearOfComposer(composer: composer))
                 // Another chat's is there at once, and the one before is gone with its view.
-                .id(scope)
+                .id(scope.threadID)
             }
             // One thing at a time over the conversation.
             .onChange(of: card?.id) { _, id in

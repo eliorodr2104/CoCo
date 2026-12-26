@@ -12,15 +12,17 @@ struct InspectorTabTests {
     @Test("The project's parts come first, and the terminals after them as they were docked")
     func order() {
         let parts: [InspectorTab] = [.section(.changes), .section(.commits), .section(.worktrees)]
-        #expect(InspectorTab.all(terminals: []) == parts)
-        #expect(InspectorTab.all(terminals: [second, first]) == parts + [.terminal(second), .terminal(first)])
+        #expect(InspectorTab.all(sections: [], terminals: []).isEmpty)
+        #expect(InspectorTab.all(sections: GitSection.allCases, terminals: [second, first]) == parts + [.terminal(second), .terminal(first)])
     }
 
-    @Test("A terminal is chosen only while it is docked")
+    @Test("A terminal is chosen only while it is docked, and nothing only when nothing is open")
     func chosen() {
         #expect(InspectorTab.chosen(section: .commits, terminal: nil, among: [first]) == .section(.commits))
         #expect(InspectorTab.chosen(section: .commits, terminal: first, among: [second, first]) == .terminal(first))
         #expect(InspectorTab.chosen(section: .commits, terminal: first, among: [second]) == .section(.commits))
+        #expect(InspectorTab.chosen(section: nil, terminal: nil, among: [second, first]) == .terminal(second))
+        #expect(InspectorTab.chosen(section: nil, terminal: first, among: []) == nil)
     }
 
     @Test("A terminal is gone once it was docked and is not, not before it is docked nor for another one")
@@ -45,8 +47,8 @@ struct InspectorTabTests {
 
     @Test("A terminal without a name still has one")
     func names() {
-        #expect(InspectorTerminalTab.name(of: " \n") == "Terminal")
-        #expect(InspectorTerminalTab.name(of: " npm run dev ") == "npm run dev")
+        #expect(InspectorTabItem.name(of: " \n") == "Terminal")
+        #expect(InspectorTabItem.name(of: " npm run dev ") == "npm run dev")
     }
 }
 #endif

@@ -8,6 +8,7 @@ struct DebugCommands: Commands {
     var state: DebugPreviewState
 
     let updates: UpdateModel
+    let shell  : ShellModel
 
     var body: some Commands {
         CommandMenu("Debug") {
@@ -25,6 +26,11 @@ struct DebugCommands: Commands {
                 .disabled(!state.showsShowcase)
             Button("Clear Sample Workspace") { state.showsShowcase = false }
                 .disabled(!state.showsShowcase)
+
+            Divider()
+
+            Button("Open Terminal Card") { shell.openSampleTerminal(inDetails: false) }
+            Button("Open Terminal in Details") { shell.openSampleTerminal(inDetails: true) }
 
             Divider()
 

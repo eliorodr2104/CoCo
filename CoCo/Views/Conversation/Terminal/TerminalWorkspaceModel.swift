@@ -5,8 +5,10 @@ import Observation
 /// Where each terminal of a chat is seen: on the card over the composer, in `Details`, or nowhere while it goes on.
 ///
 /// Everything is asked by scope, so another chat finds its own terminals and nothing has to be told that the chat
-/// changed. Putting a terminal somewhere else never touches its shell: only `terminateSession`, `cleanup` and
-/// `shutdownAll` end one. A terminal whose shell ended is kept for as long as it is on the card or in `Details`.
+/// changed. Only its chat counts: a terminal stays in reach when the chat's project gets another folder, and the
+/// scope's folder is where new ones begin. Putting a terminal somewhere else never touches its shell: only
+/// `terminateSession`, `cleanup` and `shutdownAll` end one. A terminal whose shell ended is kept for as long as it is
+/// on the card or in `Details`.
 @Observable
 @MainActor
 final class TerminalWorkspaceModel {
@@ -51,15 +53,15 @@ final class TerminalWorkspaceModel {
         }
     }
 
-    private var workspaces: [TerminalScope: Workspace] = [:]
+    /// By chat.
+    private var workspaces: [UUID: Workspace] = [:]
 
     /// Deleted chats, for a terminal still being made for one.
     @ObservationIgnored
     private var closedThreads: Set<UUID> = []
 
-    /// The terminal the person just asked for, which gets the keyboard once it is there.
-    @ObservationIgnored
-    private var awaitsFocus: UUID?
+    /// The terminal the person just asked for, which gets the keyboard once it is there: see `TerminalFocus`.
+    private(set) var awaitsFocus: UUID?
 
     private let registry: TerminalRegistry
 
@@ -70,7 +72,7 @@ final class TerminalWorkspaceModel {
     // MARK: Reading
 
     func card(in scope: TerminalScope) -> Card? {
-        workspaces[scope]?.card
+        workspaces[scope.threadID]?.card
     }
 
     func session(_ id: UUID) -> (any TerminalSessionProtocol)? {
@@ -84,22 +86,40 @@ final class TerminalWorkspaceModel {
     }
 
     func dockedSessions(in scope: TerminalScope) -> [any TerminalSessionProtocol] {
-        workspaces[scope]?.dockedIDs.compactMap(session) ?? []
+        workspaces[scope.threadID]?.dockedIDs.compactMap(session) ?? []
     }
 
     /// The one shown in `Details`; nil when they show the project.
     func selectedTerminalID(in scope: TerminalScope) -> UUID? {
-        workspaces[scope]?.selectedID
+        workspaces[scope.threadID]?.selectedID
     }
 
-    /// Those that go on out of sight.
-    func backgroundSessions(in scope: TerminalScope) -> [any TerminalSessionProtocol] {
-        guard let workspace = workspaces[scope] else { return [] }
+    /// Those that go on out of sight. The docked ones are among them while `Details` are closed.
+    func backgroundSessions(
+        in scope    : TerminalScope,
+        showsDetails: Bool = true
+    ) -> [any TerminalSessionProtocol] {
+        guard let workspace = workspaces[scope.threadID] else { return [] }
 
-        return workspace.sessions.filter { !workspace.isSeen($0.id) && !$0.hasExited }
+        return workspace.sessions.filter { session in
+            let isSeen = showsDetails ? workspace.isSeen(session.id) : workspace.card == .session(session.id)
+            return !isSeen && !session.hasExited
+        }
+    }
+
+    /// Those whose shell runs, of one chat or of all of them.
+    func runningSessions(of threadID: UUID? = nil) -> [any TerminalSessionProtocol] {
+        let sessions = threadID.map { workspaces[$0]?.sessions ?? [] } ?? workspaces.values.flatMap(\.sessions)
+        return sessions.filter { if case .running = $0.state { true } else { false } }
+    }
+
+    /// Whether a terminal is among the tabs of `Details`.
+    func isDocked(_ id: UUID) -> Bool {
+        workspaces.values.contains { $0.dockedIDs.contains(id) }
     }
 
     /// Whether `id` was just asked for and may take the keyboard. Says so once.
+    @discardableResult
     func takeFocusRequest(for id: UUID) -> Bool {
         guard awaitsFocus == id else { return false }
 
@@ -163,19 +183,20 @@ final class TerminalWorkspaceModel {
     func reopenBackgroundSession(_ sessionID: UUID) {
         guard let scope = session(sessionID)?.scope else { return }
 
-        if workspaces[scope]?.dockedIDs.contains(sessionID) == true {
-            change(scope) { $0.selectedID = sessionID }
-            awaitsFocus = sessionID
+        if isDocked(sessionID) {
+            selectTerminal(sessionID, in: scope)
         } else {
             show(.session(sessionID), in: scope)
         }
     }
 
-    /// Shows a docked terminal in `Details`, or the project again with nil.
+    /// Shows a docked terminal in `Details` and gives it the keyboard, or shows the project again with nil.
     func selectTerminal(_ sessionID: UUID?, in scope: TerminalScope) {
-        guard workspaces[scope]?.selectedID != sessionID else { return }
-
-        change(scope) { $0.selectedID = $0.dockedIDs.contains(where: { $0 == sessionID }) ? sessionID : nil }
+        let docked = workspaces[scope.threadID]?.dockedIDs.first { $0 == sessionID }
+        if workspaces[scope.threadID]?.selectedID != docked {
+            change(scope) { $0.selectedID = docked }
+        }
+        if let docked { awaitsFocus = docked }
     }
 
     /// Puts the card away. A shell that runs goes on in the background, and one that ended goes with the card.
@@ -197,9 +218,7 @@ final class TerminalWorkspaceModel {
     /// Ends every terminal of a deleted chat, in all the folders it had.
     func cleanup(threadID: UUID) async {
         closedThreads.insert(threadID)
-        for scope in workspaces.keys where scope.threadID == threadID {
-            workspaces[scope] = nil
-        }
+        workspaces[threadID] = nil
         let sessions = await registry.allSessions().filter { $0.scope.threadID == threadID }
         await withTaskGroup(of: Void.self) { group in
             for session in sessions {
@@ -226,11 +245,11 @@ final class TerminalWorkspaceModel {
         _ scope: TerminalScope,
         _ body : (inout Workspace) -> Void
     ) {
-        var workspace = workspaces[scope] ?? Workspace()
+        var workspace = workspaces[scope.threadID] ?? Workspace()
         body(&workspace)
         let ended = workspace.sessions.filter { $0.hasExited && !workspace.isSeen($0.id) }.map(\.id)
         ended.forEach { workspace.remove($0) }
-        workspaces[scope] = workspace
+        workspaces[scope.threadID] = workspace
         guard !ended.isEmpty else { return }
 
         Task { [registry] in
@@ -246,16 +265,16 @@ final class TerminalWorkspaceModel {
         let session = await registry.createSession(scope: scope, options: TerminalLaunchOptions(cwd: cwd), title: title)
         let kept    = Set(await registry.allSessions().map(\.id))
         // The registry makes room by letting go of those that ended first, which show nothing from then on.
-        for scope in workspaces.keys {
-            for gone in workspaces[scope]?.sessions ?? [] where gone.hasExited && !kept.contains(gone.id) {
-                workspaces[scope]?.remove(gone.id)
+        for chat in workspaces.keys {
+            for gone in workspaces[chat]?.sessions ?? [] where gone.hasExited && !kept.contains(gone.id) {
+                workspaces[chat]?.remove(gone.id)
             }
         }
         guard kept.contains(session.id), !closedThreads.contains(scope.threadID) else {
             await registry.removeAndTerminate(id: session.id)
             return session
         }
-        workspaces[scope, default: Workspace()].sessions.append(session)
+        workspaces[scope.threadID, default: Workspace()].sessions.append(session)
         return session
     }
 

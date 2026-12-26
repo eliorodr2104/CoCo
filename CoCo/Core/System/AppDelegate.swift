@@ -5,6 +5,8 @@ import AppKit
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
 
+    /// Whether the person still wants to quit, told of what it would end. Set once by `MyApp`.
+    var confirmsQuit: () -> Bool = { true }
     /// What is to be done before the app goes, set once by `MyApp`.
     var beforeQuit: (() async -> Void)?
     /// What waits for the app to be up, set once by `MyApp`.
@@ -43,8 +45,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let beforeQuit else { return .terminateNow }
         guard !isQuitting else { return .terminateLater }
+        guard confirmsQuit() else { return .terminateCancel }
+        guard let beforeQuit else { return .terminateNow }
 
         isQuitting = true
         Task {

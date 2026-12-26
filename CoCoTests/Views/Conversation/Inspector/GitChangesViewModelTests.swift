@@ -181,7 +181,7 @@ struct GitChangesViewModelTests {
     func sections() async throws {
         let model = try await loaded()
         model.selectComparison(.staged)
-        #expect(model.section == .changes && model.graph == nil && model.worktreeStates.isEmpty)
+        #expect(model.section == nil && model.graph == nil && model.worktreeStates.isEmpty)
 
         model.select(.commits)
         try await wait { model.graph != nil }
@@ -197,6 +197,31 @@ struct GitChangesViewModelTests {
 
         model.select(.changes)
         #expect(model.section == .changes && model.comparison == .staged)
+    }
+
+    @Test("Details start with nothing open, keep the order things were opened in, and can be emptied again")
+    func opensAndCloses() async throws {
+        let model = try await loaded()
+        #expect(model.openSections.isEmpty && model.section == nil)
+
+        [GitSection.worktrees, .changes, .commits, .changes].forEach(model.select)
+        #expect(model.openSections == [.worktrees, .changes, .commits] && model.section == .changes)
+
+        // One that is not looked at goes without a change of what is.
+        model.close(.worktrees)
+        #expect(model.openSections == [.changes, .commits] && model.section == .changes)
+        // Then the one that takes its place, which is read as if it was chosen.
+        model.close(.changes)
+        #expect(model.section == .commits)
+        try await wait { model.graph != nil }
+
+        model.select(.changes)
+        model.close(.changes)
+        #expect(model.section == .commits, "The last one gives way to the one before it")
+        model.close(.commits)
+        model.close(.commits)
+        #expect(model.openSections.isEmpty && model.section == nil)
+        #expect(InspectorTab.chosen(section: model.section, terminal: nil, among: []) == nil)
     }
 
     @Test("A worktree that is made or removed is in the list, and one that is refused says why")

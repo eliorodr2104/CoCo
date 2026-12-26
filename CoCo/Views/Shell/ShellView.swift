@@ -12,7 +12,8 @@ struct ShellView: View {
 
     #if os(macOS)
     /// What the window shows. It is not the window's own, and goes on without it.
-    let model: ShellModel
+    @Bindable
+    var model: ShellModel
 
     private var sidebar     : SidebarViewModel { model.sidebar }
     private var conversation: ConversationViewModel { model.conversation }
@@ -22,10 +23,6 @@ struct ShellView: View {
     private var diffCard    : DiffCardModel { model.diffCard }
     private var toolbar     : ChatToolbarModel { model.toolbar }
     private var terminals   : TerminalWorkspaceModel { model.terminals }
-
-    /// Whether `Details` are there. Bound to what shows them, and never read here: the whole window would follow it.
-    @State
-    private var isInspectorPresented: Bool = false
 
     /// Goes up whenever the project's files may have changed: a turn ended, the app is in front again.
     @State
@@ -55,19 +52,9 @@ struct ShellView: View {
     @State
     private var columns: NavigationSplitViewVisibility = .automatic
 
-    /// Where the chat is in the window, for its title to make room when something comes to the toolbar.
-    @State
-    private var pane: CGRect = .zero
-
     /// The usage under the toolbar's ring.
     @State
     private var showsUsage: Bool = false
-
-    #if DEBUG
-    /// The Debug menu opened `Details`, which go when the sample does.
-    @State
-    private var hasSampleDetails: Bool = false
-    #endif
 
     @Environment(\.openSettings)
     private var openSettings
@@ -200,9 +187,10 @@ struct ShellView: View {
             #if os(macOS)
             OnboardingDeparturePart(stage: .sidebar) {
                 SidebarView(
-                    viewModel     : sidebar,
-                    onNewChat     : startNewThread,
-                    onDeleteThread: model.deleteThread
+                    viewModel       : sidebar,
+                    onNewChat       : startNewThread,
+                    onDeleteThread  : model.deleteThread,
+                    runningTerminals: { terminals.runningSessions(of: $0).count }
                 )
             }
             .toolbar(removing: .sidebarToggle)
@@ -255,20 +243,13 @@ struct ShellView: View {
                         ToolbarSpacer(.fixed, placement: .primaryAction)
                     }
 
-                    if !hiddenTerminals.isEmpty {
-                        ToolbarItem(placement: .primaryAction) {
-                            ActiveTerminalsBadge(sessions: hiddenTerminals, onOpen: terminals.reopenBackgroundSession)
-                        }
-                        ToolbarSpacer(.fixed, placement: .primaryAction)
-                    }
+                    HiddenTerminalsItem(model: model)
 
-                    ToolbarItemGroup(placement: .primaryAction) {
+                    ToolbarItem(placement: .primaryAction) {
                         contextButton
-
-                        DetailsButton(isPresented: $isInspectorPresented)
                     }
                 }
-                .inspector(isPresented: $isInspectorPresented) {
+                .inspector(isPresented: $model.showsDetails) {
                     inspector
                         .inspectorColumnWidth(
                             min  : ChatInspector.minimumWidth,
@@ -283,7 +264,7 @@ struct ShellView: View {
                         changes     : gitInspector,
                         card        : diffCard,
                         project     : projectState,
-                        showsDetails: $isInspectorPresented
+                        showsDetails: $model.showsDetails
                     )
                 )
                 .onChange(of: toolbar.git, initial: true) {
@@ -362,13 +343,7 @@ struct ShellView: View {
     }
 
     /// The changes on screen, its own.
-    private var shownChanges: GitChangesViewModel {
-        #if DEBUG
-        services.debugPreview.workspace?.changes ?? gitInspector
-        #else
-        gitInspector
-        #endif
-    }
+    private var shownChanges: GitChangesViewModel { model.shownChanges }
 
     private var activeProject: SidebarProject? {
         sidebar.selectedContext?.project ?? sidebar.draftProject
@@ -409,10 +384,13 @@ struct ShellView: View {
             onOpen            : { workspace.open($0) },
             onReveal          : { workspace.reveal($0) },
             onOpenWorktree    : openWorktree,
-            isInUse           : isInUse,
+            isInUse           : model.isInUse,
             onChooseFolder    : activeProject.map { project in { chooseFolder(for: project.id) } },
+            isPresented       : $model.showsDetails,
             dockedTerminals   : showsSample ? [] : terminals.dockedSessions(in: model.terminalScope),
-            selectedTerminalID: Binding(get: { model.selectedTerminalID }, set: { model.selectedTerminalID = $0 }),
+            selectedTerminalID: $model.selectedTerminalID,
+            terminals         : terminals,
+            terminalScope     : model.terminalScope,
             onNewTerminal     : showsSample ? nil : { model.openNewTerminal() },
             onCloseTerminal   : { id in Task { await terminals.terminateSession(id) } }
         )
@@ -455,9 +433,9 @@ struct ShellView: View {
                 shownChanges.selectComparison(.uncommitted)
                 diffCard.toggle(from: words)
             }
-        } else if hasSampleDetails {
-            hasSampleDetails     = false
-            isInspectorPresented = false
+        } else if model.hasSampleDetails {
+            model.hasSampleDetails = false
+            model.showsDetails     = false
         }
     }
 
@@ -469,8 +447,8 @@ struct ShellView: View {
             case .usage:
                 showsUsage = true
             case .details(let section):
-                hasSampleDetails     = hasSampleDetails || !isInspectorPresented
-                isInspectorPresented = true
+                model.hasSampleDetails = model.hasSampleDetails || !model.showsDetails
+                model.showsDetails     = true
                 shownChanges.select(section)
             case .changes:
                 diffCard.open { nil }
@@ -481,9 +459,7 @@ struct ShellView: View {
     }
     #endif
 
-    private var showsSample: Bool {
-        shownConversation !== conversation
-    }
+    private var showsSample: Bool { model.showsSample }
 
     /// Back to the open chat, as soon as another one is asked for.
     private func closeSample() {
@@ -497,16 +473,6 @@ struct ShellView: View {
         !showsSample && conversation.transcript.isEmpty && model.isRestored
             && (sidebar.selectedThreadID == nil
                 || sidebar.selectedThreadID == conversation.transcript.shownConversationID)
-    }
-
-    /// The open chat's terminals that go on out of sight.
-    private var hiddenTerminals: [any TerminalSessionProtocol] {
-        showsSample ? [] : terminals.backgroundSessions(in: model.terminalScope)
-    }
-
-    /// The room the badges take from the chat's title.
-    private var takenToolbarRoom: CGFloat {
-        (services.updates.showsBadge ? UpdateBadge.width : 0) + (hiddenTerminals.isEmpty ? 0 : ActiveTerminalsBadge.width)
     }
 
     private var activeProjectFolderURL: URL? {
@@ -595,7 +561,7 @@ struct ShellView: View {
                     composer      : conversation.composer,
                     quoteCard     : conversation.quoteCard,
                     diffCard      : diffCard,
-                    onDocked      : { isInspectorPresented = true },
+                    onDocked      : { model.showsDetails = true },
                     onChooseFolder: activeProject.map { project in { chooseFolder(for: project.id) } }
                 )
             }
@@ -639,15 +605,7 @@ struct ShellView: View {
                 }
             )
         }
-        .onGeometryChange(for: CGRect.self) { proxy in
-            proxy.frame(in: .global)
-        } action: { frame in
-            pane = frame
-            toolbar.place(in: frame, taken: takenToolbarRoom)
-        }
-        .onChange(of: takenToolbarRoom) { _, taken in
-            toolbar.place(in: pane, taken: taken)
-        }
+        .modifier(TitleRoom(model: model))
         .task(id: [conversation.conversationID.uuidString, conversation.composer.modelSelection.provider.rawValue]) {
             await conversation.offerPermissionModes()
         }
@@ -792,16 +750,6 @@ struct ShellView: View {
         startNewThread()
     }
 
-    /// Whether an agent works in `folder`, or waits for an answer there.
-    private func isInUse(_ folder: URL) -> Bool {
-        let path = folder.resolvingSymlinksInPath().path
-        return sidebar.projects.contains { project in
-            guard let place = project.folderURL?.resolvingSymlinksInPath().path, place == path || place.hasPrefix(path + "/") else { return false }
-
-            return project.threads.contains { $0.status == .working || $0.status == .waiting }
-        }
-    }
-
     private func startNewThread() {
         closeSample()
         model.startNewThread()
@@ -852,6 +800,52 @@ struct ShellView: View {
 }
 
 #if os(macOS)
+// These two follow `Details` in a body of their own, not in the window's.
+
+/// The terminals of the open chat that nothing on screen shows.
+private struct HiddenTerminalsItem: ToolbarContent {
+
+    let model: ShellModel
+
+    var body: some ToolbarContent {
+        let hidden = model.hiddenTerminals
+
+        if !hidden.isEmpty {
+            ToolbarItem(placement: .primaryAction) {
+                ActiveTerminalsBadge(sessions: hidden, scope: model.terminalScope, onOpen: model.showTerminal)
+            }
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+        }
+    }
+}
+
+/// Has the chat's title make room when something comes to the toolbar.
+private struct TitleRoom: ViewModifier {
+
+    let model: ShellModel
+
+    /// Where the chat is in the window.
+    @State
+    private var pane = CGRect.zero
+
+    private var taken: CGFloat {
+        (model.services.updates.showsBadge ? UpdateBadge.width : 0) + (model.hiddenTerminals.isEmpty ? 0 : ActiveTerminalsBadge.width)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGRect.self) { proxy in
+                proxy.frame(in: .global)
+            } action: { frame in
+                pane = frame
+                model.toolbar.place(in: frame, taken: taken)
+            }
+            .onChange(of: taken) { _, taken in
+                model.toolbar.place(in: pane, taken: taken)
+            }
+    }
+}
+
 #Preview("Shell · Dark") {
     ShellView(model: ShellModel(services: .makePreviewServices()))
         .preferredColorScheme(.dark)

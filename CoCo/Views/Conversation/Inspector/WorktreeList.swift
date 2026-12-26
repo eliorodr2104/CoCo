@@ -12,7 +12,7 @@ struct WorktreeList: View {
     /// Opens a worktree as a project with a chat of its own.
     let onOpen   : (URL) -> Void
     let onReveal : (URL) -> Void
-    /// Whether a chat of this app is working in a folder.
+    /// Whether a chat or a terminal of this app is working in a folder.
     let isInUse  : (URL) -> Bool
 
     @State
@@ -32,39 +32,42 @@ struct WorktreeList: View {
         let checkouts = changes.checkouts
 
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(checkouts.enumerated()), id: \.element.id) { index, worktree in
-                    WorktreeRow(
-                        worktree : worktree,
-                        state    : changes.worktreeStates[worktree.id],
-                        rail     : index == 0 ? .head(hasMore: checkouts.count > 1) : .leaf(isLast: index == checkouts.count - 1),
-                        isHere   : changes.isHere(worktree),
-                        isPointed: pointed == worktree.id,
-                        obstacle : obstacle(to: worktree),
-                        onOpen   : { onOpen(worktree.path) },
-                        onReveal : { onReveal(worktree.path) },
-                        onRemove : { leaving = worktree }
-                    )
-                    .onHover { isOver in
-                        if isOver { pointed = worktree.id } else if pointed == worktree.id { pointed = nil }
+            // Left loose in the scroll view, the footer is laid over the middle of the rows inside `Details`.
+            VStack(spacing: 8) {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(checkouts.enumerated()), id: \.element.id) { index, worktree in
+                        WorktreeRow(
+                            worktree : worktree,
+                            state    : changes.worktreeStates[worktree.id],
+                            rail     : index == 0 ? .head(hasMore: checkouts.count > 1) : .leaf(isLast: index == checkouts.count - 1),
+                            isHere   : changes.isHere(worktree),
+                            isPointed: pointed == worktree.id,
+                            obstacle : obstacle(to: worktree),
+                            onOpen   : { onOpen(worktree.path) },
+                            onReveal : { onReveal(worktree.path) },
+                            onRemove : { leaving = worktree }
+                        )
+                        .onHover { isOver in
+                            if isOver { pointed = worktree.id } else if pointed == worktree.id { pointed = nil }
+                        }
                     }
                 }
-            }
-            .overlay(alignment: .topLeading) {
-                if let index = checkouts.firstIndex(where: { $0.id == pointed }), index > 0 {
-                    TreeLight(
-                        place: TreePlace(fork: WorktreeRow.middle, radius: TreePath.head, row: CGFloat(index) * WorktreeRow.height + WorktreeRow.middle),
-                        color: .primary.opacity(0.55),
-                        glows: false
-                    )
+                .overlay(alignment: .topLeading) {
+                    if let index = checkouts.firstIndex(where: { $0.id == pointed }), index > 0 {
+                        TreeLight(
+                            place: TreePlace(fork: WorktreeRow.middle, radius: TreePath.head, row: CGFloat(index) * WorktreeRow.height + WorktreeRow.middle),
+                            color: .primary.opacity(0.55),
+                            glows: false
+                        )
+                    }
                 }
-            }
-            .padding(.horizontal, ChangeTree.margin)
-
-            footer
                 .padding(.horizontal, ChangeTree.margin)
-                .padding(.top, 12)
-                .padding(.bottom, 16)
+
+                footer
+                    .padding(.horizontal, ChangeTree.margin)
+                    .padding(.top, 12)
+                    .padding(.bottom, 16)
+            }
         }
         .scrollBounceBehavior(.basedOnSize)
         .accessibilityElement(children: .contain)
@@ -93,7 +96,7 @@ struct WorktreeList: View {
         if changes.isHere(worktree)    { return "This chat is in it" }
         if worktree.isLocked           { return "It is locked. Unlock it in Git first" }
         if changes.isChangingWorktrees { return "Another worktree is being changed" }
-        if isInUse(worktree.path)      { return "A chat is working in it" }
+        if isInUse(worktree.path)      { return "A chat or a terminal is working in it" }
         switch changes.worktreeStates[worktree.id] {
         case .found(let git) where git.isDirty:
             return git.files == 1 ? "1 file in it is not committed" : "\(git.files) files in it are not committed"

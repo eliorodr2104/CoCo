@@ -1,12 +1,17 @@
 #if os(macOS)
 import SwiftUI
 
-/// A docked terminal among the tabs of `Details`: how its shell stands, its name, and what closes it.
-struct InspectorTerminalTab: View {
+/// A tab of `Details`: a part of the project, or a docked terminal with how its shell stands. Each has what closes it.
+struct InspectorTabItem: View {
 
     private static let nameWidth: CGFloat = 120
 
-    let session : any TerminalSessionProtocol
+    let name    : String
+    let help    : String
+    /// Of a terminal; nil for a part of the project.
+    var state   : TerminalSessionState?
+    /// The folder a terminal was started in, when its chat is in another one now.
+    var origin  : URL?
     let isChosen: Bool
     let onChoose: () -> Void
     /// Nil when it can not be closed from here.
@@ -18,24 +23,35 @@ struct InspectorTerminalTab: View {
     @FocusState
     private var isCloseFocused: Bool
 
-    var body: some View {
-        let name = Self.name(of: session.title)
+    private var spoken: String {
+        guard let state else { return name }
 
+        let words = "\(name), terminal, \(TerminalStatusMark.words(for: state))"
+        return origin.map { "\(words), in \($0.lastPathComponent)" } ?? words
+    }
+
+    var body: some View {
         HStack(spacing: 2) {
             Button(action: onChoose) {
                 HStack(spacing: 5) {
-                    TerminalStatusMark(state: session.state)
+                    if let state { TerminalStatusMark(state: state) }
                     Text(name)
                         .fontWeight(.medium)
                         .foregroundStyle(isChosen ? .primary : .secondary)
                         .frame(maxWidth: Self.nameWidth, alignment: .leading)
+                    if let origin {
+                        Text(origin.lastPathComponent)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: Self.nameWidth, alignment: .leading)
+                    }
                 }
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(name)
-            .accessibilityLabel("\(name), terminal, \(TerminalStatusMark.words(for: session.state))")
+            .help(origin.map { "\(help)\nStarted in \(($0.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath)" } ?? help)
+            .accessibilityLabel(spoken)
             .accessibilityAddTraits(isChosen ? .isSelected : [])
 
             if let onClose {
@@ -49,18 +65,19 @@ struct InspectorTerminalTab: View {
                 }
                 .buttonStyle(.plain)
                 .focused($isCloseFocused)
-                .help("Close this terminal")
+                .help("Close \(name)")
                 .accessibilityLabel("Close \(name)")
             }
         }
         .fixedSize(horizontal: true, vertical: false)
         .onHover { isHovered = $0 }
         .contextMenu {
-            if let onClose { Button("Close Terminal", action: onClose) }
+            if let onClose { Button(state == nil ? "Close Tab" : "Close Terminal", action: onClose) }
         }
         .accessibilityElement(children: .contain)
     }
 
+    /// What a terminal goes by, also when its shell gave it no name.
     static func name(of title: String) -> String {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         return title.isEmpty ? "Terminal" : title

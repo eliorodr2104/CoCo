@@ -1,13 +1,16 @@
 #if os(macOS)
 import SwiftUI
 
-/// `Details`, the column beside a chat: what changed in its project as a tree, its commits, its worktrees and the
-/// terminals docked there. The changed lines themselves always open over the chat, in the glass above the composer.
+/// `Details`, the column beside a chat, with a tab in the toolbar for each thing that was opened in it: what changed in
+/// its project as a tree, its commits, its worktrees, and terminals. There are none at first. The changed lines
+/// themselves always open over the chat, in the glass above the composer.
 struct ChatInspector: View {
 
     static let width       : CGFloat = 360
     /// The comparisons have to fit beside each other.
     static let minimumWidth: CGFloat = 320
+    /// Over a part of the project, under the toolbar or the comparisons.
+    private static let head: CGFloat = 12
 
     let changes : GitChangesViewModel
     /// Where a file's lines are shown.
@@ -16,10 +19,13 @@ struct ChatInspector: View {
     let onReveal: (URL) -> Void
     /// Opens a worktree as a project, with a new chat.
     let onOpenWorktree: (URL) -> Void
-    /// Whether a chat is working in a folder.
+    /// Whether a chat or a terminal is working in a folder.
     let isInUse : (URL) -> Bool
     /// Links the project to its folder; nil when there is no project.
     let onChooseFolder: (() -> Void)?
+
+    /// Whether the column is there. Only its part of the toolbar follows it.
+    var isPresented: Binding<Bool> = .constant(true)
 
     /// The terminals of the chat on screen that are docked here, in the order of their tabs. One that is closed has to
     /// leave them as its end begins, not once it is over.
@@ -28,6 +34,10 @@ struct ChatInspector: View {
     /// Nil shows the project. It can be set before the terminal is docked, and is nil again once that one is gone.
     /// Without it `Details` keep their own, which only a press on a tab changes.
     var selectedTerminalID: Binding<UUID?>?
+    /// Knows which terminal was just asked for, and so gets the keyboard.
+    var terminals      : TerminalWorkspaceModel?
+    /// The chat's, now: a terminal that was started in another folder says in which.
+    var terminalScope  : TerminalScope?
     /// Docks a new terminal and chooses it. Nil offers none.
     var onNewTerminal  : (() -> Void)?
     /// Ends a terminal for good and takes it out of `dockedTerminals`. The person was asked already if its shell was
@@ -49,6 +59,15 @@ struct ChatInspector: View {
     @State
     private var ownTerminalID: UUID?
 
+    // Bound to what follows them, and never read here: they change at each step of a resize or a scroll.
+
+    @State
+    private var columnWidth = ChatInspector.width
+
+    /// Where the tab of the changes is in the window.
+    @State
+    private var root: CGRect?
+
     @Environment(\.cocoTheme)
     private var theme
 
@@ -60,70 +79,82 @@ struct ChatInspector: View {
     }
 
     var body: some View {
+        let docked = dockedTerminals.map(\.id)
+        let chosen = InspectorTab.chosen(section: changes.section, terminal: terminalID.wrappedValue, among: docked)
+
         // The column says how wide it goes. Asked for its smallest size too, as the window does at every change, it would
         // lay out its sections as narrow as they go for the answer.
         Color.clear
-            .overlay(alignment: .top) { content }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { columnWidth = $0 }
+            .overlay(alignment: .top) { content(chosen, docked: docked) }
             .background(Color(theme.groundColorName))
+            .toolbar { toolbar(chosen) }
     }
 
-    private var content: some View {
-        let terminals = dockedTerminals.map(\.id)
-        let chosen    = InspectorTab.chosen(section: changes.section, terminal: terminalID.wrappedValue, among: terminals)
-        let shown     = dockedTerminals.first { chosen == .terminal($0.id) }
+    private func toolbar(_ chosen: InspectorTab?) -> InspectorToolbar {
+        InspectorToolbar(
+            strip: InspectorTabStrip(
+                sections : changes.openSections,
+                terminals: dockedTerminals,
+                scope    : terminalScope,
+                chosen   : chosen,
+                onChoose : choose,
+                onClose  : closing,
+                root     : $root
+            ),
+            add        : InspectorAddMenu(onOpen: { choose(.section($0)) }, onNewTerminal: onNewTerminal),
+            width      : $columnWidth,
+            isPresented: isPresented
+        )
+    }
 
-        return Group {
-            // A terminal needs no repository, so its tabs are there without one.
-            if isRead || !dockedTerminals.isEmpty || onNewTerminal != nil {
-                VStack(spacing: 0) {
-                    InspectorHead(
-                        changes  : changes,
-                        terminals: dockedTerminals,
-                        chosen   : chosen,
-                        isRead   : isRead,
-                        onChoose : choose,
-                        onNew    : onNewTerminal,
-                        onClose  : onCloseTerminal.map { _ in close }
-                    )
-                    ZStack(alignment: .top) {
-                        if let shown {
-                            InspectorTerminalPane(session: shown, onClose: onCloseTerminal.map { _ in { close(shown) } })
-                                .id(shown.id)
-                                // It only fades: `SectionPager`'s way would have it out of focus and moving.
-                                .transition(.opacity)
-                        } else {
-                            SectionPager(sections: GitSection.allCases, chosen: changes.section, page: page)
-                                .transition(.opacity)
-                        }
-                    }
-                    .animation(SectionTransition.reduced, value: shown?.id)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    /// What there is to fade from and to: the parts of the project go on into each other by themselves.
+    private static func page(of tab: InspectorTab?) -> InspectorTab? {
+        if case .section = tab { .section(.changes) } else { tab }
+    }
+
+    private func content(_ chosen: InspectorTab?, docked: [UUID]) -> some View {
+        ZStack(alignment: .top) {
+            // They only fade into each other: `SectionPager`'s way would have a terminal out of focus and moving.
+            switch chosen {
+            case .section(let section):
+                project(section)
+                    .transition(.opacity)
+            case .terminal(let id):
+                if let session = dockedTerminals.first(where: { $0.id == id }) {
+                    InspectorTerminalPane(session: session, terminals: terminals, onClose: closing(.terminal(id)))
+                        .id(id)
+                        .transition(.opacity)
                 }
-                // What was folded, or half written, is of its own project.
-                .id(changes.directoryURL)
-                .onChange(of: changes.directoryURL) {
-                    folded = []
-                    origin = nil
-                }
-            } else {
-                note
+            case nil:
+                InspectorNote(
+                    symbol : "sidebar.trailing",
+                    title  : "Details",
+                    message: onNewTerminal == nil ? "Open a section with +" : "Open a section or a terminal with +"
+                )
+                .transition(.opacity)
             }
         }
+        .animation(SectionTransition.reduced, value: Self.page(of: chosen))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .onChange(of: terminals) { old, new in
-            if InspectorTab.isGone(terminalID.wrappedValue, from: old, to: new) { choose(.section(.changes)) }
+        .onChange(of: changes.directoryURL) {
+            folded = []
+            origin = nil
+        }
+        .onChange(of: docked) { old, new in
+            if InspectorTab.isGone(terminalID.wrappedValue, from: old, to: new) { terminalID.wrappedValue = nil }
             // Or the question would come back with its chat.
             if InspectorTab.isGone(leaving, from: old, to: new) { leaving = nil }
         }
         .alert(
             "Terminate running command?",
-            isPresented: Binding(get: { leaving.map(terminals.contains) ?? false }, set: { if !$0 { leaving = nil } }),
+            isPresented: Binding(get: { leaving.map(docked.contains) ?? false }, set: { if !$0 { leaving = nil } }),
             presenting : dockedTerminals.first { $0.id == leaving }
         ) { session in
             Button("Terminate", role: .destructive) { onCloseTerminal?(session.id) }
             Button("Cancel", role: .cancel) {}
         } message: { session in
-            Text("“\(InspectorTerminalTab.name(of: session.title))” is still running. Closing its terminal ends it, with everything started in it.")
+            Text("“\(InspectorTabItem.name(of: session.title))” is still running. Closing its terminal ends it, with everything started in it.")
         }
     }
 
@@ -137,12 +168,33 @@ struct ChatInspector: View {
         }
     }
 
-    private func close(_ session: any TerminalSessionProtocol) {
-        if InspectorTab.asksBeforeClosing(session.state) {
-            leaving = session.id
-        } else {
-            onCloseTerminal?(session.id)
+    /// What closes a tab; nil for a terminal that can not be closed from here.
+    private func closing(_ tab: InspectorTab) -> (() -> Void)? {
+        switch tab {
+        case .section(let section):
+            return { changes.close(section) }
+        case .terminal(let id):
+            guard let onCloseTerminal else { return nil }
+
+            return {
+                if let session = dockedTerminals.first(where: { $0.id == id }), InspectorTab.asksBeforeClosing(session.state) {
+                    leaving = id
+                } else {
+                    onCloseTerminal(id)
+                }
+            }
         }
+    }
+
+    private func project(_ section: GitSection) -> some View {
+        VStack(spacing: 0) {
+            InspectorHead(changes: changes, isShown: isRead && section == .changes, root: $root)
+            SectionPager(sections: changes.openSections, chosen: section, page: page)
+                .padding(.top, Self.head)
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+        // What was half written is of its own project.
+        .id(changes.directoryURL)
     }
 
     /// What there is to say when there is nothing to show of the project.

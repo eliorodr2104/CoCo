@@ -1,9 +1,8 @@
 #if os(macOS)
-import AppKit
 import SwiftUI
 
 /// A terminal in the theme's colours, wherever it is shown: on the card or in `Details`. The last one to show a session
-/// has it, and its shell does not notice.
+/// has it, and its shell does not notice. Being shown is what starts a shell that was not yet.
 struct TerminalSessionView: View {
 
     private struct Look: Equatable {
@@ -12,8 +11,17 @@ struct TerminalSessionView: View {
         let scheme: ColorScheme
     }
 
+    /// Between the edge and the text, on the terminal's own ground.
+    static let margin: CGFloat = 12
+
     let session  : any TerminalSessionProtocol
-    let terminals: TerminalWorkspaceModel
+    /// Knows whether the terminal was just asked for, and so gets the keyboard.
+    let terminals: TerminalWorkspaceModel?
+    var isDocked = false
+    /// Narrower than this its place is closed.
+    var minimumWidth: CGFloat = 1
+    /// Offered beside the reason when it could not be opened; nil where something else closes it.
+    var onClose  : (() -> Void)?
 
     @Environment(\.cocoTheme)
     private var theme
@@ -28,36 +36,22 @@ struct TerminalSessionView: View {
                 InspectorNote(
                     symbol : "exclamationmark.triangle",
                     title  : "Can’t open the terminal",
-                    message: reason
+                    message: reason,
+                    action : onClose.map { ("Close", $0) }
                 )
             } else {
-                TerminalHostView(session: session)
-                    .padding(.leading, 12)
-                    .padding([.top, .bottom], 8)
-                    .accessibilityLabel("Terminal, \(session.title)")
+                SettledRoom(minimumWidth: minimumWidth - Self.margin) {
+                    TerminalHostView(session: session)
+                        .modifier(TerminalFocus(session: session, terminals: terminals, isDocked: isDocked))
+                        .onAppear { session.startIfNeeded() }
+                        .accessibilityLabel("Terminal, \(session.title)")
+                }
+                .padding(.leading, Self.margin)
+                .padding([.top, .bottom], 8)
             }
         }
         .onChange(of: Look(id: session.id, theme: theme, scheme: colorScheme), initial: true) {
             session.applyTheme(theme, appearance: colorScheme)
-        }
-        .task(id: session.id) {
-            await focus()
-        }
-    }
-
-    /// Gives the keyboard to a terminal that was just asked for. Its view gets to the window a moment after this one.
-    private func focus() async {
-        guard terminals.takeFocusRequest(for: session.id) else { return }
-
-        for _ in 0 ..< 30 where !Task.isCancelled {
-            if session.isAttached {
-                let view = session.attachHostView()
-                if let window = view.window {
-                    window.makeFirstResponder(view)
-                    return
-                }
-            }
-            try? await Task.sleep(for: .milliseconds(16))
         }
     }
 }

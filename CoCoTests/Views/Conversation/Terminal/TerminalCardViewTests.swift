@@ -9,24 +9,6 @@ import Testing
 @Suite("Terminal card over the composer", .serialized, .timeLimit(.minutes(1)))
 struct TerminalCardViewTests {
 
-    /// Real shells in the bench's empty home.
-    private nonisolated struct BenchEngine: TerminalEngine {
-
-        let home: URL
-
-        @MainActor
-        func makeSession(
-            scope  : TerminalScope,
-            options: TerminalLaunchOptions,
-            title  : String?
-        ) -> any TerminalSessionProtocol {
-            var options = options
-            options.environmentOverrides = ["HOME": home.path(percentEncoded: false)]
-            options.shellOverride        = URL(filePath: "/bin/sh")
-            return SwiftTermSession(scope: scope, options: options, title: title, resolver: LoginShellResolver(), grace: .milliseconds(300))
-        }
-    }
-
     /// The conversation's pane with the card, and `Details` beside it.
     private struct Stage: View {
 
@@ -34,6 +16,7 @@ struct TerminalCardViewTests {
         let scope    : TerminalScope
         let composer : ComposerViewModel
         let diffCard : DiffCardModel
+        var width    : CGFloat = 700
 
         var body: some View {
             HStack(spacing: 0) {
@@ -46,15 +29,15 @@ struct TerminalCardViewTests {
                     onDocked      : {},
                     onChooseFolder: nil
                 )
-                .frame(width: 700)
+                .frame(width: width)
                 ZStack {
                     if let id = terminals.selectedTerminalID(in: scope), let session = terminals.session(id) {
-                        TerminalSessionView(session: session, terminals: terminals)
+                        InspectorTerminalPane(session: session, terminals: terminals, onClose: nil)
                     }
                 }
                 .frame(width: 400)
             }
-            .frame(width: 1100, height: 700)
+            .frame(width: 1100, height: 700, alignment: .leading)
             .ignoresSafeArea()
         }
     }
@@ -62,7 +45,7 @@ struct TerminalCardViewTests {
     @Test("A running command goes from the card to the background, back, and to Details as one shell in one view")
     func movesAlive() async throws {
         let bench    = try TerminalBench()
-        let model    = TerminalWorkspaceModel(registry: TerminalRegistry(engine: BenchEngine(home: bench.home)))
+        let model    = TerminalWorkspaceModel(registry: TerminalRegistry(engine: BenchTerminalEngine(home: bench.home)))
         let scope    = TerminalScope(threadID: UUID(), workspaceURL: bench.home)
         let other    = TerminalScope(threadID: UUID(), workspaceURL: bench.home)
         let composer = ComposerViewModel(recipient: "CoCo")
@@ -124,8 +107,11 @@ struct TerminalCardViewTests {
         host.rootView = Stage(terminals: model, scope: scope, composer: composer, diffCard: diffCard)
         try await goesOn(isShown: true)
 
+        // The keyboard goes with it, once and to the pane the app has in `Details`.
+        window.makeFirstResponder(nil)
         model.dockCardSession(session.id)
-        try await wait { view.convert(view.bounds, to: nil).minX >= 700 }
+        try await wait { view.convert(view.bounds, to: nil).minX >= 700 && window.firstResponder === view }
+        #expect(model.awaitsFocus == nil)
         try await goesOn(isShown: true)
         #expect(session.attachHostView() === view)
         // Not one tick was missed or run twice.
@@ -133,6 +119,53 @@ struct TerminalCardViewTests {
 
         await model.shutdownAll()
         #expect(!TerminalBench.isThere(pid))
+    }
+
+    @Test("A card on its way to another width wraps its terminal once, when it was still for a while")
+    func settles() async throws {
+        let model    = TerminalWorkspaceModel(registry: TerminalRegistry(engine: StubTerminalEngine()))
+        let scope    = TerminalScope(threadID: UUID(), workspaceURL: FileManager.default.temporaryDirectory)
+        var stage    = Stage(terminals: model, scope: scope, composer: ComposerViewModel(recipient: "CoCo"), diffCard: DiffCardModel())
+        let host     = NSHostingView(rootView: stage)
+        let window   = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1100, height: 700), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView          = host
+        defer { window.close() }
+
+        func terminal(in view: NSView) -> TerminalHostContainerView? {
+            view as? TerminalHostContainerView ?? view.subviews.lazy.compactMap(terminal).first
+        }
+        await model.runCommand(TerminalCommandSuggestion(label: "Run", command: "ls"), scope: scope, cwd: scope.workspaceURL)
+        try await TerminalBench.wait {
+            host.layoutSubtreeIfNeeded()
+            return terminal(in: host)?.frame.width == ConversationLayout.columnWidth - 12
+        }
+        let view = try #require(terminal(in: host))
+
+        var changes: [(width: CGFloat, at: ContinuousClock.Instant)] = []
+        let watch = view.observe(\.frame, options: [.old, .new]) { _, change in
+            MainActor.assumeIsolated {
+                if let new = change.newValue?.width, new != change.oldValue?.width { changes.append((new, .now)) }
+            }
+        }
+        defer { watch.invalidate() }
+        var last = ContinuousClock.now
+        for width in stride(from: CGFloat(640), through: 500, by: -10) {
+            stage.width   = width
+            last          = .now
+            host.rootView = stage
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try await TerminalBench.wait {
+            host.layoutSubtreeIfNeeded()
+            return !changes.isEmpty
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        // 8 beside the card on both sides, and the margin before the text.
+        #expect(changes.map(\.width) == [500 - 16 - 12])
+        #expect(try #require(changes.first).at - last >= SettledRoom<EmptyView>.calm)
+        #expect(SettledRoom<EmptyView>.calm == .milliseconds(120))
     }
 
     @Test("Only the top of its outline moves")

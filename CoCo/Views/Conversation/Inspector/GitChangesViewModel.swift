@@ -61,8 +61,10 @@ final class GitChangesViewModel {
     private(set) var errorMessage: String?
 
     private(set) var comparison: GitComparison = .uncommitted
-    /// The part of `Details` that is looked at.
-    private(set) var section: GitSection = .changes
+    /// The parts of `Details` that are open, as they were opened. None at first.
+    private(set) var openSections: [GitSection] = []
+    /// The one that is looked at; nil while none is open.
+    private(set) var section: GitSection?
     /// The latest commits; nil until they are read.
     private(set) var graph: GitGraph?
     private(set) var graphError: String?
@@ -383,11 +385,23 @@ final class GitChangesViewModel {
         if loaded[newComparison] == nil { startLoad() }
     }
 
-    /// Shows a part of `Details`.
+    /// Shows a part of `Details`, and opens it first when it is not.
     func select(_ section: GitSection) {
+        if !openSections.contains(section) { openSections.append(section) }
         guard section != self.section else { return }
 
         self.section = section
+        loadSection()
+    }
+
+    /// Closes a part of `Details`. The one that takes its place is looked at instead, or the one before it.
+    func close(_ section: GitSection) {
+        guard let index = openSections.firstIndex(of: section) else { return }
+
+        openSections.remove(at: index)
+        guard section == self.section else { return }
+
+        self.section = openSections.isEmpty ? nil : openSections[min(index, openSections.count - 1)]
         loadSection()
     }
 
@@ -490,9 +504,8 @@ final class GitChangesViewModel {
     /// The commits, or how each worktree is, only while they are looked at.
     private func loadSection() {
         sectionTask?.cancel()
-        guard section != .changes, let workspace else { return }
+        guard let section, section != .changes, let workspace else { return }
 
-        let section   = section
         let checkouts = checkouts
         sectionTask = Task { [weak self, service] in
             if section == .commits {

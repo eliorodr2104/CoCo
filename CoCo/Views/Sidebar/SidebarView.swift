@@ -11,6 +11,8 @@ struct SidebarView: View {
     var onNewChat: (() -> Void)? = nil
     /// Deletes a thread, once the person has confirmed it.
     var onDeleteThread: ((UUID) -> Void)? = nil
+    /// How many terminals of a chat still run, which end with it.
+    var runningTerminals: (UUID) -> Int = { _ in 0 }
 
     @State
     private var threadToDelete: SidebarThread?
@@ -87,12 +89,12 @@ struct SidebarView: View {
             isPresented: Binding(get: { threadToDelete != nil }, set: { if !$0 { threadToDelete = nil } }),
             presenting : threadToDelete
         ) { thread in
-            Button("Delete", role: .destructive) {
+            Button(deleteAction(for: thread), role: .destructive) {
                 onDeleteThread?(thread.id)
             }
             Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("Its messages are removed from CoCo and can’t be recovered. If the agent is still working, it is stopped.")
+        } message: { thread in
+            Text(deleteMessage(for: thread))
         }
         // Over the system's own sidebar glass, so the column takes the theme and stays a material.
         .background(Color(theme.surfaceColorName).opacity(0.5).ignoresSafeArea())
@@ -112,6 +114,25 @@ struct SidebarView: View {
             debugPreview?.flashReply(in: viewModel)
         }
         #endif
+    }
+
+    private func deleteAction(for thread: SidebarThread) -> String {
+        #if os(macOS)
+        let running = runningTerminals(thread.id)
+        if running > 0 { return TerminalsWarning.deleteChat.action(for: running) }
+        #endif
+        return "Delete"
+    }
+
+    private func deleteMessage(for thread: SidebarThread) -> String {
+        let message = "Its messages are removed from CoCo and can’t be recovered. If the agent is still working, it is stopped."
+        #if os(macOS)
+        let running = runningTerminals(thread.id)
+        if running > 0 {
+            return "\(TerminalsWarning.deleteChat.title(for: running)). \(TerminalsWarning.deleteChat.message(for: running)) \(message)"
+        }
+        #endif
+        return message
     }
 
     private var showsSampleThread: Bool {

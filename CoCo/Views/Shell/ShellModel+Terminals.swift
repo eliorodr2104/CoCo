@@ -15,6 +15,18 @@ extension ShellModel {
         set { terminals.selectTerminal(newValue, in: terminalScope) }
     }
 
+    /// The open chat's terminals that go on out of sight, whatever folder they were started in.
+    var hiddenTerminals: [any TerminalSessionProtocol] {
+        showsSample ? [] : terminals.backgroundSessions(in: terminalScope, showsDetails: showsDetails)
+    }
+
+    /// Shows a terminal where it was, on the card or in `Details`, which open for it.
+    func showTerminal(_ id: UUID) {
+        // Before it is chosen: beside a diff they open on its files.
+        if terminals.isDocked(id) { showsDetails = true }
+        terminals.reopenBackgroundSession(id)
+    }
+
     /// Runs `suggestion` at once in the open chat's folder, on the card over the composer.
     func runTerminalCommand(_ suggestion: TerminalCommandSuggestion) {
         let scope = terminalScope

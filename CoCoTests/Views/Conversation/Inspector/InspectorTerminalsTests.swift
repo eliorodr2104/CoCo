@@ -78,6 +78,7 @@ struct InspectorTerminalsTests {
         let window = window()
         defer { window.close() }
 
+        changes.select(.changes)
         try await rest(window)
         #expect(dock.terminals.map(\.state) == [.idle, .idle, .idle])
         #expect(terminals(in: window).isEmpty)
@@ -93,7 +94,7 @@ struct InspectorTerminalsTests {
         #expect(terminals(in: window).map(\.session?.id) == [dock.terminals[0].id])
     }
 
-    @Test("Without the terminal that was looked at, Details go back to the changes")
+    @Test("Without the terminal that was looked at, Details go back to the part of the project that was")
     func goesBack() async throws {
         let window = window()
         defer { window.close() }
@@ -110,9 +111,23 @@ struct InspectorTerminalsTests {
 
         dock.terminals.removeLast()
         try await rest(window)
-        #expect(dock.selected == nil && changes.section == .changes)
+        #expect(dock.selected == nil && changes.section == .commits)
         #expect(terminals(in: window).isEmpty)
         #expect(dock.terminals[0].state == .idle)
+    }
+
+    @Test("With no part of the project open the first terminal is shown, and nothing once the last one is gone")
+    func empties() async throws {
+        let window = window()
+        defer { window.close() }
+
+        try await rest(window)
+        #expect(changes.section == nil && dock.selected == nil)
+        #expect(terminals(in: window).map(\.session?.id) == [dock.terminals[0].id])
+
+        dock.terminals.removeAll()
+        try await rest(window)
+        #expect(terminals(in: window).isEmpty)
     }
 
     @Test("A terminal chosen before it is docked is shown once it is")
@@ -120,6 +135,7 @@ struct InspectorTerminalsTests {
         let window = window()
         defer { window.close() }
 
+        changes.select(.changes)
         let late = StubTerminalSession(scope: TerminalScope(threadID: UUID()))
         dock.selected = late.id
         try await rest(window)

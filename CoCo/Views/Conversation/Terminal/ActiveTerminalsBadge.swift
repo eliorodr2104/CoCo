@@ -8,17 +8,19 @@ struct ActiveTerminalsBadge: View {
     static let width: CGFloat = 108
 
     let sessions: [any TerminalSessionProtocol]
+    /// Of the chat on screen. A terminal that was started in another folder says in which.
+    let scope   : TerminalScope
     let onOpen  : (UUID) -> Void
 
     var body: some View {
         Group {
             if sessions.count == 1, let session = sessions.first {
                 Button { onOpen(session.id) } label: { label }
-                    .help("Show “\(session.title)”, which is still running")
+                    .help("Show “\(name(of: session))”, which is still running")
             } else {
                 Menu {
                     ForEach(sessions, id: \.id) { session in
-                        Button(session.title) { onOpen(session.id) }
+                        Button(name(of: session)) { onOpen(session.id) }
                     }
                 } label: {
                     label
@@ -28,6 +30,12 @@ struct ActiveTerminalsBadge: View {
             }
         }
         .accessibilityLabel(sessions.count == 1 ? "1 terminal running" : "\(sessions.count) terminals running")
+    }
+
+    private func name(of session: any TerminalSessionProtocol) -> String {
+        guard let origin = session.origin(apartFrom: scope) else { return session.title }
+
+        return "\(session.title) — \((origin.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath)"
     }
 
     private var label: some View {

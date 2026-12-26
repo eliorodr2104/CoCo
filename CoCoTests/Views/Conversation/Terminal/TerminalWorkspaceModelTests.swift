@@ -134,17 +134,62 @@ struct TerminalWorkspaceModelTests {
         #expect(model.card(in: scope) == nil)
     }
 
-    @Test("Each chat and each worktree has its own")
+    @Test("Each chat has its own")
     func isolates() async throws {
-        let worktree = TerminalScope(threadID: scope.threadID, workspaceURL: URL(filePath: "/tmp/other"))
-        let chat     = TerminalScope(threadID: UUID(), workspaceURL: folder)
-        let mine     = try await run("mine")
-        let theirs   = try await run("theirs", in: chat)
+        let chat   = TerminalScope(threadID: UUID(), workspaceURL: folder)
+        let mine   = try await run("mine")
+        let theirs = try await run("theirs", in: chat)
         model.dockCardSession(theirs.id)
         #expect(model.cardSession(in: scope) === mine)
         #expect(model.card(in: chat) == nil && docked(in: chat) == [theirs.id])
         #expect(docked().isEmpty && background().isEmpty)
-        #expect(model.card(in: worktree) == nil && background(in: worktree).isEmpty)
+        #expect(model.runningSessions(of: scope.threadID).map(\.id) == [mine.id])
+        #expect(Set(model.runningSessions().map(\.id)) == [mine.id, theirs.id])
+    }
+
+    @Test("A chat whose project gets another folder keeps its terminals in reach, and they say where they began")
+    func followsTheChat() async throws {
+        let moved  = TerminalScope(threadID: scope.threadID, workspaceURL: URL(filePath: "/tmp/other"))
+        let card   = try await run("card")
+        let hidden = try await run("hidden")
+        let dock   = await model.openNewTerminal(scope: scope, cwd: folder)
+        model.hideCard(in: scope)
+        model.reopenBackgroundSession(card.id)
+
+        #expect(model.cardSession(in: moved) === card)
+        #expect(background(in: moved) == [hidden.id])
+        #expect(docked(in: moved) == [dock.id] && model.selectedTerminalID(in: moved) == dock.id)
+        #expect(hidden.origin(apartFrom: moved) == folder && hidden.origin(apartFrom: scope) == nil)
+
+        // What starts from now on is in the new folder, beside them.
+        let new = await model.openNewTerminal(scope: moved, cwd: folder)
+        #expect(docked(in: moved) == [dock.id, new.id])
+        #expect(new.origin(apartFrom: moved) == nil)
+
+        model.reopenBackgroundSession(hidden.id)
+        #expect(model.cardSession(in: moved) === hidden)
+        await model.terminateSession(hidden.id)
+        #expect(hidden.terminations == 1 && model.card(in: moved) == nil)
+        await model.cleanup(threadID: moved.threadID)
+        #expect(model.runningSessions().isEmpty)
+    }
+
+    @Test("A docked terminal is out of sight only while Details are closed, and only as long as it runs")
+    func hidesWithDetails() async throws {
+        let dock = try #require(await model.openNewTerminal(scope: scope, cwd: folder) as? StubTerminalSession)
+        let card = try await run()
+        #expect(background().isEmpty)
+        #expect(model.backgroundSessions(in: scope, showsDetails: false).map(\.id) == [dock.id])
+        #expect(model.isDocked(dock.id) && !model.isDocked(card.id))
+
+        model.selectTerminal(nil, in: scope)
+        #expect(model.takeFocusRequest(for: card.id))
+        model.reopenBackgroundSession(dock.id)
+        #expect(model.selectedTerminalID(in: scope) == dock.id && model.awaitsFocus == dock.id)
+
+        dock.exit(at: .now)
+        #expect(model.backgroundSessions(in: scope, showsDetails: false).isEmpty)
+        #expect(model.runningSessions().map(\.id) == [card.id])
     }
 
     @Test("Ending one takes it from everywhere", arguments: ["card", "docked", "background"])
