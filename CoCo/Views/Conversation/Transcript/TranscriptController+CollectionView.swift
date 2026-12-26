@@ -23,6 +23,7 @@ extension TranscriptController {
         collectionView.onSelectAll     = { [weak self] in self?.selectAll() }
         collectionView.onToggle        = { [weak self] in self?.toggleFocusedBubble() }
         collectionView.onClear         = { [weak self] in self?.clearSelections() }
+        collectionView.onPress         = { [weak self] count in self?.pressedAgain(count) ?? false }
         collectionView.onKeyboard      = { [weak self] in self?.showFocusRing(true) }
         collectionView.onSelectMessage = { [weak self] in self?.selectFocusedMessage() }
         collectionView.onContextMenu   = { [weak self] in self?.showMenuForFocusedRow() }
@@ -123,11 +124,13 @@ extension TranscriptController {
         cell.rowView.isBubbleSelected = row.item.messageID.map(bubbleSelection.contains) ?? false
         cell.isHeld = row.item.messageID.map(heldMessages.contains) == true
         cell.rowView.onPointer  = { [weak self] phase, location in self?.pointer(phase, at: location) }
+        cell.rowView.onPress    = { [weak self] count in self?.pressedAgain(count) ?? false }
         cell.rowView.onActivate = { [weak self] in self?.toggle(id) }
         cell.rowView.onAction   = { [weak self] action in self?.perform(action, in: id) }
         cell.rowView.onMenu     = { [weak self] block, offset in self?.menu(for: id, block: block, offset: offset) }
         cell.rowView.onAddPart = { [weak self] part in self?.sendPart(part, in: id) }
         cell.rowView.onInteractionAction = { [weak self] action in
+            if case .toggleCollapse = action { self?.lastToggled = id }
             self?.onInteractionAction?(action)
         }
         cell.rowView.onInteractionHeightChange = { [weak self] interactionID, height in
@@ -149,24 +152,49 @@ extension TranscriptController {
         }
     }
 
-    /// Slides each row on screen from where it was drawn to where it now is: a line that grew
-    /// opens downwards from its old height as its card fades in, and one that shrank folds
-    /// `folding`, the card it lost, up and out. Reduce Motion places them at once.
+    /// How far each row on screen is from its place, which is only so while rows slide.
+    func slidingShifts() -> [TranscriptItem.ID: CGFloat] {
+        rows.indices.reduce(into: [:]) { shifts, index in
+            guard let cell = collectionView.item(at: IndexPath(item: index, section: 0)) as? TranscriptCell else { return }
+            shifts[rows[index].item.id] = cell.slidingShift ?? 0
+        }
+    }
+
+    /// Slides each row on screen from where it was seen, which is `shifts` off where it was `drawn` when rows were
+    /// sliding already, to where it now is: a line that grew opens downwards from its old height as its card fades in,
+    /// and one that shrank folds `folding`, the card it lost, up and out. Reduce Motion places them at once.
     func slideRows(
         toggled id: TranscriptItem.ID,
         from drawn: [TranscriptItem.ID: CGRect],
         drawnTop  : CGFloat,
+        shifts    : [TranscriptItem.ID: CGFloat],
         folding   : NSImage?
     ) {
         guard !MotionPreferences.reducesMotion else { return }
-        let top = scrollView.contentView.bounds.minY
-        for indexPath in collectionView.indexPathsForVisibleItems()
-        where rows.indices.contains(indexPath.item) && layout.frames.indices.contains(indexPath.item) {
-            let rowID = rows[indexPath.item].item.id
-            guard let old = drawn[rowID], let cell = collectionView.item(at: indexPath) as? TranscriptCell else { continue }
-            let new = layout.frames[indexPath.item]
-            cell.slide(from: (old.minY - drawnTop) - (new.minY - top), openingFrom: rowID == id && !isOpenCard(rows[indexPath.item]) ? old.height : nil)
-            if rowID == id, let folding { cell.close(folding) }
+
+        let top      = scrollView.contentView.bounds.minY
+        let frames   = frameMap()
+        let isMoving = shifts.values.contains { $0 != 0 }
+        // The rows that leave the viewport slide out of it, and are not gone before they do.
+        let grown    = drawn[id.row].flatMap { old in frames[id.row].map { abs($0.height - old.height) } } ?? 0
+        let reach    = min(grown + (shifts.values.map(abs).max() ?? 0), scrollView.contentView.bounds.height)
+        let seen     = collectionView.visibleRect.insetBy(dx: 0, dy: -reach)
+        collectionView.prepareContent(in: seen)
+
+        // A row that was not there to be seen moves as the one before it does.
+        var shift = rows.lazy.compactMap { shifts[$0.item.id] }.first ?? 0
+        for index in rows.indices where layout.frames.indices.contains(index) {
+            let rowID = rows[index].item.id
+            shift = shifts[rowID] ?? shift
+            guard layout.frames[index].intersects(seen), let old = drawn[rowID],
+                  let cell = collectionView.item(at: IndexPath(item: index, section: 0)) as? TranscriptCell else { continue }
+
+            cell.slide(
+                from         : (old.minY - drawnTop) - (layout.frames[index].minY - top) + shift,
+                openingFrom  : rowID == id && !isOpenCard(rows[index]) ? old.height : nil,
+                isInterrupted: isMoving
+            )
+            if rowID == id, let folding { cell.close(folding, isInterrupted: isMoving) }
         }
     }
 
@@ -199,26 +227,6 @@ extension TranscriptController {
         let image = NSImage(size: lost.size)
         image.addRepresentation(bitmap)
         return image
-    }
-
-    /// Scrolls an opened row that now runs under the composer up into view, never past its own top.
-    func reveal(_ id: TranscriptItem.ID) {
-        guard let index = rows.firstIndex(where: { $0.item.id == id.row }), layout.frames.indices.contains(index)
-        else { return }
-        let frame  = layout.frames[index]
-        let clip   = scrollView.contentView
-        let bottom = clip.bounds.maxY - max(0, bottomInset)
-        guard frame.maxY > bottom else { return }
-        let maximum = max(0, layout.collectionViewContentSize.height - clip.bounds.height)
-        let target  = min(maximum, clip.bounds.minY + min(frame.maxY - bottom, frame.minY - visibleTop))
-        guard target > clip.bounds.minY else { return }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = MotionPreferences.reducesMotion ? 0 : 0.22
-            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            clip.animator().setBoundsOrigin(NSPoint(x: 0, y: target))
-        } completionHandler: { [weak self] in
-            MainActor.assumeIsolated { self.map { $0.scrollView.reflectScrolledClipView($0.scrollView.contentView) } }
-        }
     }
 
     /// Brings in the rows of a conversation that replaced another, each fading and rising on

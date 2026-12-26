@@ -34,7 +34,7 @@ extension TranscriptRowView {
     /// Right after the words that say how the turn ended, on their middle.
     private func changesPlace(in row: PreparedRow) -> CGPoint? {
         let drift = drift(of: row)
-        if let footer = row.geometry.footer, let status = footerWords(of: row).status {
+        if let footer = row.geometry.footer, row.item.turn != nil, let status = footerWords(of: row).status {
             return CGPoint(x: footer.minX + drift + status.size().width + 10, y: footer.midY)
         }
         if case .turnEnded(let status) = row.item.kind, let line = row.geometry.blockTexts.first {

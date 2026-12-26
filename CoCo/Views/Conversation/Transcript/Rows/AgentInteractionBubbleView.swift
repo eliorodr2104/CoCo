@@ -99,7 +99,19 @@ struct AgentInteractionBubbleView: View {
             alignment: .leading,
             spacing  : 10
         ) {
-            header
+            if interaction.isResolved {
+                Button(action: fold) {
+                    header
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .pointerStyle(.link)
+                .help("Fold into one line.")
+                .accessibilityHint("Folds into one line.")
+                .accessibilityInputLabels(["Fold", interaction.headingText])
+            } else {
+                header
+            }
 
             promptBody
 
@@ -119,6 +131,18 @@ struct AgentInteractionBubbleView: View {
             maxWidth : .infinity,
             alignment: .leading
         )
+        .background {
+            // What is empty between the parts folds it too. They are over this, and keep their presses, drags and menus.
+            if interaction.isResolved {
+                Button(action: fold) {
+                    Color.clear.contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .pointerStyle(.link)
+                .focusable(false)
+                .accessibilityHidden(true)
+            }
+        }
         .background {
             // Only as it comes in, not when it is scrolled back to.
             if interaction.isPending, Date.now.timeIntervalSince(interaction.createdAt) < 2 {
@@ -178,21 +202,19 @@ struct AgentInteractionBubbleView: View {
             }
 
             if interaction.isResolved {
-                Button("Fold", systemImage: "chevron.up") {
-                    onAction(.toggleCollapse(interactionID: interaction.id))
-                }
-                .labelStyle(.iconOnly)
-                .font(.system(size: 10, weight: .semibold))
-                .buttonStyle(.plain)
-                .foregroundStyle(quiet)
-                .frame(width: 24, height: 20)
-                .contentShape(Rectangle())
-                .pointerStyle(.link)
-                .help("Fold into one line.")
+                Image(systemName: "chevron.up")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(quiet)
+                    .frame(width: 24, height: 20)
+                    .accessibilityHidden(true)
             }
         }
-        // The button that folds it comes with the answer, and the card keeps its height.
+        // The chevron comes with the answer, and the card keeps its height.
         .frame(height: 20)
+    }
+
+    private func fold() {
+        onAction(.toggleCollapse(interactionID: interaction.id))
     }
 
     /// CoCo's own rule, apart from what the agent offers to remember by itself.
@@ -300,7 +322,8 @@ struct AgentInteractionBubbleView: View {
         .disabled(outcome != nil)
         .accessibilityHidden(outcome != nil)
         .overlay(alignment: .trailing) {
-            if let outcome { compiledOutcomePill(outcome) }
+            // Only says how it went: a press on it is one on the card.
+            if let outcome { compiledOutcomePill(outcome).allowsHitTesting(false) }
         }
         .padding(.top, 2)
     }

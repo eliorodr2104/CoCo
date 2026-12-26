@@ -92,33 +92,44 @@ final class ComposerViewModel {
     var permissionModesByProvider: [ModelProvider: PermissionModes] = [:]
     var waitingProviders     : Set<ModelProvider> = []
     var catalogueErrorByProvider: [ModelProvider: String] = [:]
-    var isBrowsingModels     : Bool = false {
-        didSet {
-            if isBrowsingModels {
-                isBrowsingProjects = false
-            }
-        }
-    }
     var modelButtonFrame     : CGRect = .zero
-    var isBrowsingProjects   : Bool = false {
-        didSet {
-            if isBrowsingProjects {
-                isBrowsingModels = false
-            }
+    var projectButtonFrame   : CGRect = .zero
+    var permissionButtonFrame: CGRect = .zero
+
+    /// The browser a control of the composer opened, one at a time.
+    private var browser: ComposerPanel.ID?
+
+    var isBrowsingModels: Bool {
+        get { browser == .models }
+        set { browse(.models, newValue) }
+    }
+
+    var isBrowsingProjects: Bool {
+        get { browser == .projects }
+        set { browse(.projects, newValue) }
+    }
+
+    var isBrowsingPermissions: Bool {
+        get { browser == .permissions }
+        set { browse(.permissions, newValue) }
+    }
+
+    /// Closing one that is not open leaves the one that is.
+    private func browse(_ panel: ComposerPanel.ID, _ isOpen: Bool) {
+        if isOpen {
+            browser = panel
+        } else if browser == panel {
+            browser = nil
         }
     }
-    var projectButtonFrame   : CGRect = .zero
 
     /// The browser open above the composer. Setting nil closes whichever it is.
     var openPanel: ComposerPanel.ID? {
         get {
-            if isBrowsingModels { return .models }
-            if isBrowsingProjects { return .projects }
-            return commandMenu.isOpen ? .commands : nil
+            browser ?? (commandMenu.isOpen ? .commands : nil)
         }
         set {
-            isBrowsingModels   = newValue == .models
-            isBrowsingProjects = newValue == .projects
+            browser = newValue == .commands ? nil : newValue
             if newValue != .commands { commandMenu.close() }
         }
     }
@@ -242,6 +253,7 @@ final class ComposerViewModel {
         var next = modelSelection
         next.permissionMode = id == permissionModes?.resting ? nil : id
         selectModel(next)
+        isBrowsingPermissions = false
     }
 
     /// Captures the editable draft fields and pending queues for per-thread isolation without mutating the composer.
@@ -276,9 +288,8 @@ final class ComposerViewModel {
         showCommands()
         // Nobody is typing it now.
         commandMenu.close()
-        attachmentNotice   = nil
-        isBrowsingModels   = false
-        isBrowsingProjects = false
+        attachmentNotice = nil
+        browser          = nil
     }
 
     nonisolated static let defaultCatalogues: [ModelProvider: [ModelInfo]] = [

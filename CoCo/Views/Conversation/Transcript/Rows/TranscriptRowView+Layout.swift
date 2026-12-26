@@ -61,7 +61,7 @@ extension TranscriptRowView {
         needsDisplay = true
     }
 
-    /// The copy icons and the chevron take no press of their own; the row decides what a press on them does.
+    /// The copy icons take no press of their own; the row decides what a press on them does.
     override func hitTest(_ point: NSPoint) -> NSView? {
         let hit = super.hitTest(point)
         return hit is NSImageView ? self : hit

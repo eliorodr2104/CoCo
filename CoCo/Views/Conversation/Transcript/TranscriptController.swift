@@ -205,6 +205,10 @@ final class TranscriptController: NSObject {
     @ObservationIgnored var expanded: Set<TranscriptItem.ID> = []
     /// What the open Git steps are drawn with, nil for one that has nothing to draw.
     @ObservationIgnored var graphs: [StepKey: GitGraph?] = [:]
+    /// The steps whose history is being read.
+    @ObservationIgnored var readingHistories: Set<StepKey> = []
+    /// The row the last click opened or closed, which the next one of a quick series does again.
+    @ObservationIgnored var lastToggled: TranscriptItem.ID?
     @ObservationIgnored var cache = LayoutMeasurementCache()
     @ObservationIgnored var interactionSizeCache: [InteractionSizeKey: CGSize] = [:]
     @ObservationIgnored var errorSuggestionSizeCache: [ErrorSuggestionSizeKey: CGSize] = [:]

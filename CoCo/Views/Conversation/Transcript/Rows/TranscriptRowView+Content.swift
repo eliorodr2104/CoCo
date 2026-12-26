@@ -175,37 +175,14 @@ extension TranscriptRowView {
             chevron?.isHidden = true
             return
         }
-        let icon = chevron ?? makeChevron()
-        chevron = icon
-        icon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 9.5, weight: .semibold)
+        let icon = chevron ?? DisclosureChevron()
+        if chevron == nil {
+            chevron = icon
+            addSubview(icon)
+        }
         icon.isHidden = false
-        // A rotated view's frame is its bounding box, so it is placed upright and turned after.
-        icon.frameCenterRotation = 0
-        icon.frame = frame
-        // Flipped, a positive rotation turns clockwise: the chevron that pointed right points down.
-        let angle: CGFloat = isExpanded ? 90 : 0
-        guard let wasExpanded, wasExpanded != isExpanded, !MotionPreferences.reducesMotion else {
-            icon.frameCenterRotation = angle
-            return
-        }
-        icon.frameCenterRotation = wasExpanded ? 90 : 0
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.2
-            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            icon.animator().frameCenterRotation = angle
-        }
-    }
-
-    private func makeChevron() -> NSImageView {
-        let icon = NSImageView()
-        icon.image            = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)
-        icon.contentTintColor = .tertiaryLabelColor
-        icon.imageScaling     = .scaleProportionallyDown
-        icon.wantsLayer       = true
-        // The row's expanded state speaks for it, and its press goes to the row.
-        icon.setAccessibilityElement(false)
-        addSubview(icon)
-        return icon
+        icon.frame    = frame
+        icon.show(isOpen: isExpanded, animated: wasExpanded != nil && !MotionPreferences.reducesMotion)
     }
 
     /// Right after the line's words.

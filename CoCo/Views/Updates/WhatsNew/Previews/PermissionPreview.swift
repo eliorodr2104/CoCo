@@ -34,6 +34,9 @@ struct PermissionPreview: View {
     @State
     private var chosen = "acceptEdits"
 
+    @State
+    private var isOpen = false
+
     @Environment(\.cocoTheme)
     private var theme
 
@@ -58,9 +61,14 @@ struct PermissionPreview: View {
                 Text("Permissions")
                     .font(.system(size: 13, weight: .semibold))
                 Spacer(minLength: 8)
-                ComposerPermissionMenu(modes: Self.modes, chosen: chosen, isEnabled: true) { chosen = $0 }
+                ComposerPermissionMenu(modes: Self.modes, chosen: chosen, isEnabled: true, isOpen: $isOpen)
                     .background(Color.primary.opacity(0.06), in: ComposerBox.controlShape)
+                    .overlay(alignment: .topTrailing) {
+                        if isOpen { list }
+                    }
             }
+            // The list opens over what is under it.
+            .zIndex(1)
 
             VStack(spacing: 0) {
                 ForEach(Self.acts.indices, id: \.self) { index in
@@ -91,6 +99,29 @@ struct PermissionPreview: View {
             .animation(reducesMotion ? .linear(duration: 0.15) : .snappy(duration: 0.3), value: chosen)
         }
         .frame(maxHeight: .infinity)
+    }
+
+    /// The composer's own list, under the button: there is no composer here for it to rise from.
+    private var list: some View {
+        let drop = ComposerBox.controlHeight + 6
+
+        return ComposerPermissionPopover(
+            modes    : Self.modes,
+            chosen   : chosen,
+            maxWidth : ComposerPermissionPopover.width,
+            maxHeight: 240,
+            onChoose : { chosen = $0 },
+            onClose  : { isOpen = false }
+        )
+        .liquidGlassSurface(in: CoCoRadii.shape(ComposerBox.cornerRadius), tint: ComposerBox.glassTint(theme))
+        .background {
+            // The button too is inside: it closes the list itself.
+            OutsideDismissal(isActive: true) { isOpen = false }
+                .padding(.top, -drop)
+        }
+        .fixedSize()
+        .offset(y: drop)
+        .transition(.opacity)
     }
 
     private func color(of answer: Answer) -> Color {

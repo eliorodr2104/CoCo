@@ -101,11 +101,13 @@ extension TranscriptController {
             lastUpdate = update
             guard !update.isEmpty || mode == .relayout else { break }
             var folding: NSImage?
+            var shifts: [TranscriptItem.ID: CGFloat] = [:]
             /// Whether the person just answered the row, or its agent went on without them.
             var isAnswered = false
             if case .expansion(let id) = mode {
                 isAnswered = rows.contains { $0.item.id == id && $0.item.isPendingRequest }
                 folding = closingCard(of: id, to: result.rows)
+                shifts  = slidingShifts()
             }
             let focused = focusedIndex.flatMap { rows.indices.contains($0) ? rows[$0].item.id : nil }
             if mode == .live, finishedTurn, !reducesMotion(),
@@ -141,6 +143,15 @@ extension TranscriptController {
                 // Lines that wrap anew, as when the inspector opens, a card that grows as an answer is written in it,
                 // or the line that says the agent goes on once it is answered, leave a reader at the end there.
                 setVisibleTop(.greatestFiniteMagnitude)
+            } else if case .expansion(let id) = mode, let old = drawnFrames[id.row], let new = frameMap()[id.row],
+                      let top = ScrollAnchor.visibleTop(
+                          toggling: old,
+                          to      : new,
+                          from    : drawnTop + max(0, topInset),
+                          isAtEnd : wasAtBottom
+                      ) {
+                // The row under the pointer stays there, and not the first one on screen.
+                setVisibleTop(top)
             } else if let anchor, let top = anchor.visibleTop(in: frameMap()) {
                 setVisibleTop(top)
             }
@@ -153,9 +164,9 @@ extension TranscriptController {
                     toggled: id,
                     from: drawnFrames,
                     drawnTop: drawnTop,
+                    shifts: shifts,
                     folding: folding
                 )
-                reveal(id)
             }
         }
         showSelection()
@@ -266,7 +277,21 @@ extension TranscriptController {
         }
     }
 
+    /// Opens or closes again what an earlier click of a quick series did. Rows move as one opens, so what is under the
+    /// pointer by then can be another row, or words that a double click would select.
+    func pressedAgain(_ clickCount: Int) -> Bool {
+        guard clickCount > 1 else {
+            lastToggled = nil
+            return false
+        }
+        guard let id = lastToggled else { return false }
+
+        toggle(id)
+        return true
+    }
+
     func toggle(_ id: TranscriptItem.ID) {
+        lastToggled = id
         if case .interaction(let interactionID) = id {
             onInteractionAction?(.toggleCollapse(interactionID: interactionID))
             return

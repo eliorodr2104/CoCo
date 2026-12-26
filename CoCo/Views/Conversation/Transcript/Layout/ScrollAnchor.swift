@@ -30,6 +30,25 @@ nonisolated struct ScrollAnchor: Sendable, Equatable {
         return ScrollAnchor(itemID: found.id, offset: visibleTop - found.frame.minY)
     }
 
+    /// The viewport top as the reader opens or closes a row that goes from `old` to `new`; nil when it is all above the
+    /// viewport and not what they are at.
+    ///
+    /// The row stays where it is from its top, and one closed from far down comes into view by it. A reader at the end
+    /// stays at the end, where scrolling stops, unless the row opened is higher than the viewport: then it is read from
+    /// its top.
+    static func visibleTop(
+        toggling old: CGRect,
+        to new      : CGRect,
+        from top    : CGFloat,
+        isAtEnd     : Bool
+    ) -> CGFloat? {
+        let offset = top - old.minY
+        if isAtEnd { return offset <= 0 && new.height > old.height ? new.minY : .greatestFiniteMagnitude }
+        guard old.maxY > top else { return nil }
+
+        return new.minY + (offset < new.height ? offset : 0)
+    }
+
     /// The viewport top that puts the row back where it was, or nil when the
     /// row is gone. An offset deeper than the row now is, after a reflow,
     /// stops at the row's end.

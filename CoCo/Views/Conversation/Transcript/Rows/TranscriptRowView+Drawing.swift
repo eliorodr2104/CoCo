@@ -229,7 +229,12 @@ extension TranscriptRowView {
     private func drawFooter(_ row: PreparedRow, in frame: CGRect) {
         let words = footerWords(of: row)
         if let status = words.status {
-            status.draw(at: CGPoint(x: frame.minX, y: frame.midY - status.size().height / 2))
+            // One line, which ends in an ellipsis in a column too narrow for it.
+            let height = status.size().height
+            status.draw(
+                with   : CGRect(x: frame.minX, y: frame.midY - height / 2, width: frame.width, height: height),
+                options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
+            )
         }
         if let time = words.time {
             let size  = time.size()

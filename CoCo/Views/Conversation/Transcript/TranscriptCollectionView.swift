@@ -26,6 +26,8 @@ final class TranscriptCollectionView: NSCollectionView {
     var onScrollToEnd  : (() -> Void)?
     var onToggle       : (() -> Void)?
     var onClear        : (() -> Void)?
+    /// As a row's (`TranscriptRowView.onPress`): a row that closes can leave nothing under the pointer.
+    var onPress        : ((_ clickCount: Int) -> Bool)?
     var onReply        : (() -> Void)?
 
     /// Called before any key is handled, so the focus outline shows for the keyboard and not after a click.
@@ -71,6 +73,8 @@ final class TranscriptCollectionView: NSCollectionView {
 
     /// A press that reaches the collection view itself is on empty space.
     override func mouseDown(with event: NSEvent) {
+        if onPress?(event.clickCount) == true { return }
+
         onClear?()
         super.mouseDown(with: event)
     }

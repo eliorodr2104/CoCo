@@ -113,6 +113,7 @@ struct ConversationComposer: View {
                 .composerScrollPill(
                     pill        : scrollPill,
                     isSuppressed: viewModel.openPanel != nil || quoteCard?.isOpen == true || diff?.card.isOpen == true,
+                    room        : shelf.height,
                     shoulder    : rise.total,
                     onTap       : onScrollToBottom
                 )
@@ -327,7 +328,8 @@ struct ConversationComposer: View {
                             modes    : modes,
                             chosen   : viewModel.modelSelection.permissionMode,
                             isEnabled: !viewModel.isAnswering,
-                            onChoose : viewModel.selectPermissionMode
+                            isOpen   : $viewModel.isBrowsingPermissions,
+                            onPlace  : { viewModel.permissionButtonFrame = $0 }
                         )
                     }
                     ComposerModelMenu(
@@ -384,7 +386,8 @@ struct ConversationComposer: View {
             id         : id,
             anchor     : anchor(of: id),
             isOnControl: { point in
-                viewModel.modelButtonFrame.contains(point) || viewModel.projectButtonFrame.contains(point)
+                [viewModel.modelButtonFrame, viewModel.projectButtonFrame, viewModel.permissionButtonFrame]
+                    .contains { $0.contains(point) }
             },
             close      : closePanel,
             content    : { available in
@@ -393,6 +396,8 @@ struct ConversationComposer: View {
                         AnyView(modelBrowser(in: available))
                     case .projects:
                         AnyView(projectBrowser(in: available))
+                    case .permissions:
+                        AnyView(permissionBrowser(in: available))
                     case .commands:
                         AnyView(
                             ComposerCommandPopover(
@@ -409,10 +414,11 @@ struct ConversationComposer: View {
 
     private func anchor(of panel: ComposerPanel.ID) -> CGRect {
         switch panel {
-            case .models:   viewModel.modelButtonFrame
-            case .projects: viewModel.projectButtonFrame
+            case .models:      viewModel.modelButtonFrame
+            case .projects:    viewModel.projectButtonFrame
+            case .permissions: viewModel.permissionButtonFrame
             // Over the slash, which begins the draft.
-            case .commands: CGRect(x: shelf.minX + 60, y: shelf.maxY, width: 0, height: 0)
+            case .commands:    CGRect(x: shelf.minX + 60, y: shelf.maxY, width: 0, height: 0)
         }
     }
 
@@ -448,6 +454,20 @@ struct ConversationComposer: View {
             },
             close        : closePanel
         )
+    }
+
+    @ViewBuilder
+    private func permissionBrowser(in available: CGSize) -> some View {
+        if let modes = viewModel.permissionModes {
+            ComposerPermissionPopover(
+                modes    : modes,
+                chosen   : viewModel.modelSelection.permissionMode,
+                maxWidth : available.width,
+                maxHeight: available.height,
+                onChoose : viewModel.selectPermissionMode,
+                onClose  : closePanel
+            )
+        }
     }
 
     private func projectBrowser(in available: CGSize) -> some View {

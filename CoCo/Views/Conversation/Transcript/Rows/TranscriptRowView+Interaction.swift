@@ -6,6 +6,8 @@ extension TranscriptRowView {
     // MARK: Selection and action
 
     override func mouseDown(with event: NSEvent) {
+        if onPress?(event.clickCount) == true { return }
+
         let point = convert(event.locationInWindow, from: nil)
         if let row, let block = copyControl(at: point, in: row) {
             onAction?(.copyBlock(index: block))
@@ -22,8 +24,8 @@ extension TranscriptRowView {
             super.mouseDown(with: event)
             return
         }
-        // Only the summary opens and folds the line: a click in the opened card leaves it open.
-        if let line = Self.lineFrame(of: row), line.contains(point), event.clickCount == 1 {
+        // The summary opens and folds the line however quickly it is clicked, and so does what is empty under it.
+        if Self.lineFrame(of: row)?.contains(point) == true || isEmpty(at: point, in: row) {
             // A press first, as on any row, so the keyboard comes here and no outline is drawn.
             onPointer?(.press, event.locationInWindow)
             onActivate?()
@@ -57,11 +59,40 @@ extension TranscriptRowView {
             return
         }
         // On the release, as the words of a step can be selected with a drag.
-        if event.clickCount == 1, let step = planStep(at: convert(event.locationInWindow, from: nil)) {
+        let point = convert(event.locationInWindow, from: nil)
+        if let step = planStep(at: point) {
             onAction?(.togglePlanStep(index: step))
             return
         }
-        onPointer?(.click(count: event.clickCount, modifiers: event.modifierFlags), event.locationInWindow)
+        // Outside a message, which is selected whole from anywhere on it, only a double click on words selects.
+        let count = row?.item.messageID != nil || isOnWords(point) ? event.clickCount : 1
+        onPointer?(.click(count: count, modifiers: event.modifierFlags), event.locationInWindow)
+    }
+
+    /// Whether `point` is on nothing in an open tool line: no words, no link, no commit and no box.
+    private func isEmpty(at point: CGPoint, in row: PreparedRow) -> Bool {
+        guard row.item.disclosure == true, !isOnWords(point), link(at: point) == nil, commit(at: point) == nil else { return false }
+
+        return !row.text.blocks.indices.contains { index in
+            switch row.text.blocks[index].kind {
+            case .toolCommand, .toolHeader: Self.box(at: index, of: row).contains(point)
+            default:                        false
+            }
+        }
+    }
+
+    /// Whether `point` is on a line of words as they are laid out, and not beside or between them.
+    func isOnWords(_ point: CGPoint) -> Bool {
+        stacks.indices.contains { block in
+            guard let (_, manager, container) = stacks[block], textWindow(of: block).contains(point) else { return false }
+
+            let frame = textFrame(of: block)
+            let place = CGPoint(x: point.x - frame.minX, y: point.y - frame.minY)
+            let glyph = manager.glyphIndex(for: place, in: container)
+            guard glyph < manager.numberOfGlyphs else { return false }
+
+            return manager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil).insetBy(dx: -2, dy: 0).contains(place)
+        }
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -80,7 +111,10 @@ extension TranscriptRowView {
     override func accessibilityLabel() -> String? {
         guard let row else { return nil }
         return TranscriptWording.accessibilityLabel(
-            for: row.item, assistantName: assistantName, content: row.item.messageID != nil ? PreparedText.plain(row.text.string) : nil
+            for          : row.item,
+            assistantName: assistantName,
+            content      : row.item.messageID != nil ? PreparedText.plain(row.text.string) : nil,
+            showsTime    : row.item.endsGroup && style.showsTimes
         )
     }
 

@@ -71,6 +71,9 @@ struct ComposerScrollPill: ViewModifier {
 
     let pill       : TranscriptController.ScrollPill?
     let isSuppressed: Bool
+    /// The room of the strips, which the layout gives them before they are there. It is told and not measured here:
+    /// a `PartsReport` set inside another one is equal to it, so SwiftUI never puts it in the environment.
+    let room       : CGFloat
     /// How far the strips are out of the composer's box, over which the pill stands.
     let shoulder   : CGFloat
     let onTap      : () -> Void
@@ -89,15 +92,6 @@ struct ComposerScrollPill: ViewModifier {
 
     @Environment(\.composerSwell)
     private var parentSwell
-
-    @Environment(\.composerBoxParts)
-    private var parentReportPart
-
-    @State
-    private var composerFrame: CGRect = .zero
-
-    @State
-    private var boxFrame: CGRect = .zero
 
     @State
     private var displayed: TranscriptController.ScrollPill?
@@ -124,20 +118,10 @@ struct ComposerScrollPill: ViewModifier {
         pill != nil && !isSuppressed
     }
 
-    private var glassGap: CGFloat {
-        guard !boxFrame.isEmpty else { return Self.gap }
-
-        return Self.gap + room
-    }
-
-    /// The room of the strips, which the layout gives them before they are there.
-    private var room: CGFloat {
-        boxFrame.isEmpty ? 0 : max(boxFrame.minY - composerFrame.minY, 0)
-    }
-
     func body(content: Content) -> some View {
         ZStack(alignment: .top) {
             pillLayer
+                // Down to the box, and up over the strips as far as they are drawn. Apart, as only one is animated.
                 .offset(y: room)
                 .offset(y: -shoulder)
                 .zIndex(0)
@@ -147,20 +131,6 @@ struct ComposerScrollPill: ViewModifier {
                     \.composerSwell,
                     max(parentSwell, swell)
                 )
-                .environment(
-                    \.composerBoxParts,
-                    ComposerBox.PartsReport { part, frame in
-                        if part == .box {
-                            boxFrame = frame
-                        }
-                        parentReportPart?(part, frame)
-                    }
-                )
-                .onGeometryChange(for: CGRect.self) { proxy in
-                    proxy.frame(in: .global)
-                } action: { frame in
-                    composerFrame = frame
-                }
                 .zIndex(1)
         }
         .onChange(of: pill) {
@@ -254,10 +224,10 @@ struct ComposerScrollPill: ViewModifier {
                         rise        : rise,
                         isOpen      : isOpen,
                         cornerRadius: Self.pillHeight / 2,
-                        gap         : glassGap,
+                        gap         : Self.gap,
                         // Anchor just inside the composer's top rim so the drop merges and
                         // dissolves right at the edge instead of sliding behind the glass.
-                        sinkDepth   : glassGap + 2,
+                        sinkDepth   : Self.gap + 2,
                         dropSide    : Self.dropSide,
                         detachLift  : Self.detachLift,
                         tint        : tint
@@ -402,6 +372,7 @@ extension View {
     func composerScrollPill(
         pill        : TranscriptController.ScrollPill?,
         isSuppressed: Bool = false,
+        room        : CGFloat = 0,
         shoulder    : CGFloat = 0,
         onTap       : @escaping () -> Void
     ) -> some View {
@@ -409,6 +380,7 @@ extension View {
             ComposerScrollPill(
                 pill        : pill,
                 isSuppressed: isSuppressed,
+                room        : room,
                 shoulder    : shoulder,
                 onTap       : onTap
             )

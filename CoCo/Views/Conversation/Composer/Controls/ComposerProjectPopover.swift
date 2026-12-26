@@ -8,13 +8,6 @@ struct ComposerProjectPopover: View {
     static let width       : CGFloat = 240
     static let cornerRadius: CGFloat = ComposerBox.cornerRadius
 
-    private static let inset: CGFloat = 6
-
-    /// Rows nest in the popup's own corners.
-    fileprivate static let rowShape = CoCoRadii.shape(
-        CoCoRadii.concentric(outer: cornerRadius, padding: inset)
-    )
-
     let projects         : [SidebarProject]
     let selectedProjectID: UUID?
     let maxWidth         : CGFloat
@@ -47,7 +40,7 @@ struct ComposerProjectPopover: View {
                                     .id(index)
                             }
                         }
-                        .padding(Self.inset)
+                        .padding(ComposerPopoverRowStyle.inset)
                     }
                     .onChange(of: highlighted) {
                         proxy.scrollTo(highlighted)
@@ -101,10 +94,10 @@ struct ComposerProjectPopover: View {
                     7
                 )
                 .frame(maxWidth: .infinity)
-                .contentShape(Self.rowShape)
+                .contentShape(ComposerPopoverRowStyle.shape)
             }
-            .buttonStyle(ProjectPopoverRowStyle(isHighlighted: highlighted == projects.count))
-            .padding(Self.inset)
+            .buttonStyle(ComposerPopoverRowStyle(isHighlighted: highlighted == projects.count))
+            .padding(ComposerPopoverRowStyle.inset)
         }
         .frame(width: min(Self.width, max(maxWidth, 160)))
         .fixedSize(
@@ -216,30 +209,9 @@ struct ComposerProjectPopover: View {
                 7
             )
             .frame(maxWidth: .infinity)
-            .contentShape(Self.rowShape)
+            .contentShape(ComposerPopoverRowStyle.shape)
         }
-        .buttonStyle(ProjectPopoverRowStyle(isHighlighted: isHighlighted))
-    }
-}
-
-private struct ProjectPopoverRowStyle: ButtonStyle {
-
-    let isHighlighted: Bool
-
-    @State
-    private var isHovered: Bool = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(
-                .secondary.opacity(
-                    configuration.isPressed ? 0.32 : (isHovered || isHighlighted ? 0.22 : 0)
-                ),
-                in: ComposerProjectPopover.rowShape
-            )
-            .onHover { hovering in
-                isHovered = hovering
-            }
+        .buttonStyle(ComposerPopoverRowStyle(isHighlighted: isHighlighted))
     }
 }
 #endif

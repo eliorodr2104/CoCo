@@ -57,7 +57,8 @@ extension TranscriptRowView {
         }
     }
 
-    /// The footer's time, and how the turn ended when this is the last thing said in it.
+    /// The footer's time, at the end of the column under the person's message. Under the agent's it leads the line,
+    /// before how the turn ended when this is the last thing said in it.
     func footerWords(of row: PreparedRow) -> (time: NSAttributedString?, status: NSAttributedString?) {
         let key = FooterKey(
             item     : row.item.id,
@@ -68,20 +69,30 @@ extension TranscriptRowView {
         if let footerWords, footerWords.key == key { return (footerWords.time, footerWords.status) }
 
         // The colours are dynamic, so kept strings still follow the appearance.
+        guard Self.isPersonMessage(row) else {
+            let status = TranscriptWording.footer(at: key.date, turn: key.turn).map { words in
+                let status = NSMutableAttributedString(string: words, attributes: [
+                    .font           : style.textFont(ofSize: key.pointSize + 1, weight: .medium),
+                    .foregroundColor: TranscriptColors.quoteText,
+                ])
+                if let turn = key.turn, turn.ending == .failed {
+                    let failure = (words as NSString).range(of: turn.label, options: .backwards)
+                    status.addAttribute(.foregroundColor, value: TranscriptColors.alert, range: failure)
+                }
+                return status
+            }
+            footerWords = (key, nil, status)
+            return (nil, status)
+        }
+
         let time = key.date.map { date in
             NSAttributedString(string: TranscriptWording.time(date), attributes: [
                 .font           : style.textFont(ofSize: key.pointSize),
                 .foregroundColor: NSColor.tertiaryLabelColor,
             ])
         }
-        let status = key.turn.map { turn in
-            NSAttributedString(string: turn.label, attributes: [
-                .font           : style.textFont(ofSize: key.pointSize + 1, weight: .medium),
-                .foregroundColor: turn.ending == .failed ? TranscriptColors.alert : TranscriptColors.quoteText,
-            ])
-        }
-        footerWords = (key, time, status)
-        return (time, status)
+        footerWords = (key, time, nil)
+        return (time, nil)
     }
 
     // MARK: What to do about a failure

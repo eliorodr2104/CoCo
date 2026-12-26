@@ -31,6 +31,10 @@ final class TranscriptRowView: NSView {
     /// Called with a press, drag or click on the row's bubble and its window location.
     var onPointer: ((PointerPhase, NSPoint) -> Void)?
 
+    /// Asked at each press, with its place in a quick series of them: true when an earlier one opened or closed a row,
+    /// which this one then did again, wherever that row has moved to from under the pointer.
+    var onPress: ((_ clickCount: Int) -> Bool)?
+
     /// Called when the row's own action runs: a tool run expands or folds.
     var onActivate: (() -> Void)?
 
@@ -110,7 +114,7 @@ final class TranscriptRowView: NSView {
     var copiedReset: Task<Void, Never>?
 
     /// A tool line's disclosure chevron, which turns to point down while the line is open.
-    var chevron    : NSImageView?
+    var chevron    : DisclosureChevron?
 
     /// A person's message's shelf of attached files, at the top of its bubble (`AttachmentShelf`).
     var attachmentShelf: AttachmentShelfView?

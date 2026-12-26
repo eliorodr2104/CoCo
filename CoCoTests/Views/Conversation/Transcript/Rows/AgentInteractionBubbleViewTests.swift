@@ -116,15 +116,37 @@ struct AgentInteractionBubbleViewTests {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
         let host  : NSHostingView<InteractionCard>
         var actions: [AgentInteractionAction] = []
+        /// Where the words that can be taken are, from the card's top.
+        var parts  : [String: CGRect] = [:]
 
-        init(_ kind: AgentInteraction.Kind) {
+        init(_ kind: AgentInteraction.Kind, _ resolution: AgentInteraction.Resolution? = nil) {
             var act: (AgentInteractionAction) -> Void = { _ in }
+            var place: (InteractionPart) -> Void = { _ in }
             host = NSHostingView(rootView: InteractionCard(bubble: AgentInteractionBubbleView(
-                interaction: AgentInteraction(kind: kind), style: TranscriptStyle(), onAction: { act($0) }
+                interaction: AgentInteraction(kind: kind, resolution: resolution), style: TranscriptStyle(),
+                onAction   : { act($0) }, onPlacePart: { place($0) }
             )))
             window.isReleasedWhenClosed = false
             window.contentView = host
-            act = { [unowned self] in actions.append($0) }
+            act   = { [unowned self] in actions.append($0) }
+            place = { [unowned self] in parts[$0.id] = $0.frame }
+        }
+
+        /// `point` from the top left corner of the card.
+        func click(_ point: CGPoint) async throws {
+            // Off every screen: controls take no press in a window that is not in one's sight.
+            window.setFrameOrigin(NSPoint(x: -9_000, y: -9_000))
+            window.orderBack(nil)
+            // The card is in the middle of a window higher than it is.
+            let top  = (host.bounds.height - host.fittingSize.height) / 2
+            let spot = host.convert(CGPoint(x: point.x, y: host.isFlipped ? top + point.y : host.bounds.height - top - point.y), to: nil)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                window.sendEvent(try #require(NSEvent.mouseEvent(
+                    with: type, location: spot, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+                )))
+            }
+            try await Task.sleep(for: .milliseconds(50))
         }
 
         func open() async throws {
@@ -191,6 +213,46 @@ struct AgentInteractionBubbleViewTests {
                 continue
             }
         }
+    }
+
+    @Test("An answered card folds from its header and from what is empty in it, and its words stay as they are")
+    func foldsFromAnywhereEmpty() async throws {
+        for (kind, resolution, bottom) in [
+            (Self.question(multiple: true, other: false), .answered(optionIDs: ["a"], labels: ["First"], otherText: nil), "option.1"),
+            (Self.command, .approved(optionID: "allow", label: "Allow"), "detail"),
+        ] as [(AgentInteraction.Kind, AgentInteraction.Resolution, String)] {
+            let card = Asked(kind, resolution)
+            defer { card.window.close() }
+            card.host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(50))
+            let prompt = try #require(card.parts["prompt"])
+            let last   = try #require(card.parts[bottom])
+
+            // The header's words and its middle, the edge beside the prompt, and the line of the outcome.
+            for (index, point) in [
+                CGPoint(x: 60, y: 24), CGPoint(x: 250, y: 24), CGPoint(x: 6, y: prompt.midY), CGPoint(x: 120, y: last.maxY + 20), CGPoint(x: 460, y: last.maxY + 22),
+            ].enumerated() {
+                try await card.click(point)
+                #expect(card.actions.count == index + 1, "\(point)")
+            }
+            #expect(card.actions.allSatisfy { if case .toggleCollapse = $0 { true } else { false } })
+
+            for part in [prompt, last] {
+                try await card.click(CGPoint(x: part.minX + 20, y: part.midY))
+                #expect(card.actions.count == 5)
+            }
+        }
+    }
+
+    @Test("A card that waits for an answer does not fold")
+    func waitsUnfolded() async throws {
+        let card = Asked(Self.command)
+        defer { card.window.close() }
+        card.host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(50))
+        try await card.click(CGPoint(x: 250, y: 24))
+        try await card.click(CGPoint(x: 6, y: 60))
+        #expect(card.actions.isEmpty)
     }
 
     @Test("What is written takes the place of a single choice")

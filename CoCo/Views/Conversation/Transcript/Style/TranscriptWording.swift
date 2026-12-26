@@ -35,6 +35,12 @@ nonisolated enum TranscriptWording {
         return formatter.string(from: date)
     }
 
+    /// Under the agent's message: `12:48 · Finished · 4s`, or what of it there is.
+    static func footer(at date: Date?, turn: TurnStatus?) -> String? {
+        let parts = [date.map(time), turn?.label].compactMap(\.self)
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     static func context(_ change: TranscriptItem.ContextChange, at date: Date) -> String {
         switch change {
         case .compacted: "Context compacted"
@@ -175,7 +181,8 @@ nonisolated enum TranscriptWording {
     static func accessibilityLabel(
         for item: TranscriptItem,
         assistantName: String,
-        content: String?
+        content: String?,
+        showsTime: Bool = false
     ) -> String {
         switch item.kind {
         case .personMessage(_, let delivery, let badge):
@@ -192,7 +199,7 @@ nonisolated enum TranscriptWording {
             var parts = [name]
             if isInterrupted { parts.append("interrupted") }
             if let content, !content.isEmpty { parts.append(content) }
-            if let turn = item.turn { parts.append(turn.label) }
+            if let footer = footer(at: showsTime ? item.date : nil, turn: item.turn) { parts.append(footer) }
             return parts.joined(separator: ", ")
         case .toolRun(let steps, let isExpanded, let ending, let duration):
             let summary = [toolSummary(steps, ending: ending), duration.map(self.duration)]

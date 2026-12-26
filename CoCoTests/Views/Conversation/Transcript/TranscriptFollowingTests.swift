@@ -112,6 +112,19 @@ struct TranscriptFollowingTests {
         #expect(controller.newActivity != nil)
     }
 
+    @Test("Return folds an answered card, as a click does")
+    func returnFolds() async throws {
+        let (controller, window) = try await open()
+        defer { window.close() }
+        var actions: [AgentInteractionAction] = []
+        controller.onInteractionAction = { actions.append($0) }
+        await update(answered(.answered(optionIDs: ["1"], labels: ["Test 1"], otherText: nil)), in: controller)
+
+        controller.focus(.interaction(card.id))
+        controller.activateFocused()
+        #expect(actions == [.toggleCollapse(interactionID: card.id)])
+    }
+
     @Test("Folding a card that brings the end back in sight takes the news of it away")
     func foldingClearsTheNews() async throws {
         let (controller, window) = try await open()

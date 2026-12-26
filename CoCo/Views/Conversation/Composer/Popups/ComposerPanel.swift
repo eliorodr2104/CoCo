@@ -8,6 +8,7 @@ struct ComposerPanel: Identifiable {
 
         case projects
         case models
+        case permissions
         case commands
     }
 
