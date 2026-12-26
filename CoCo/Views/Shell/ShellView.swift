@@ -404,13 +404,17 @@ struct ShellView: View {
     /// `Details`, apart from the toolbar and the rest: together they are too much for the compiler.
     private var inspector: some View {
         ChatInspector(
-            changes       : shownChanges,
-            card          : diffCard,
-            onOpen        : { workspace.open($0) },
-            onReveal      : { workspace.reveal($0) },
-            onOpenWorktree: openWorktree,
-            isInUse       : isInUse,
-            onChooseFolder: activeProject.map { project in { chooseFolder(for: project.id) } }
+            changes           : shownChanges,
+            card              : diffCard,
+            onOpen            : { workspace.open($0) },
+            onReveal          : { workspace.reveal($0) },
+            onOpenWorktree    : openWorktree,
+            isInUse           : isInUse,
+            onChooseFolder    : activeProject.map { project in { chooseFolder(for: project.id) } },
+            dockedTerminals   : showsSample ? [] : terminals.dockedSessions(in: model.terminalScope),
+            selectedTerminalID: Binding(get: { model.selectedTerminalID }, set: { model.selectedTerminalID = $0 }),
+            onNewTerminal     : showsSample ? nil : { model.openNewTerminal() },
+            onCloseTerminal   : { id in Task { await terminals.terminateSession(id) } }
         )
     }
 
