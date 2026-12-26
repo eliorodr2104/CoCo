@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import Testing
 @testable import CoCo
 
@@ -36,11 +37,11 @@ struct ProviderGuideTests {
         let found = guide(.ready)
         #expect(found.action == .test)
         #expect(states(found) == [.done, .current, .upcoming])
-        #expect(!found.next.hasPrefix("It answers"))
+        #expect(!found.next.hasPrefix("Connected"))
 
         let tested = guide(.ready, test: .connected)
         #expect(states(tested) == [.done, .done, .done])
-        #expect(tested.next.hasPrefix("It answers"))
+        #expect(tested.next == "Connected and signed in.")
         #expect(tested.command == nil)
     }
 
@@ -95,6 +96,27 @@ struct ProviderGuideTests {
         for provider in ModelProvider.allCases {
             let command = ProviderInstallCommand.command(for: provider)
             #expect((command != nil) == (ProviderProfile.defaultProfiles[provider] != nil), "\(provider)")
+        }
+    }
+
+    @Test("What it says fits on one line beside its button, whatever it is")
+    func oneLine() {
+        for provider in ModelProvider.allCases {
+            for status in ProviderDiscoveryResult.Status.all {
+                for test in [nil, ProviderTest.checking, .connected, .signInRequired] {
+                    let next = guide(status, provider: provider, test: test).next
+                    #expect(next.count <= 48 && !next.contains(where: \.isNewline), "\(next)")
+                }
+            }
+        }
+    }
+
+    @Test("Only what looks again is a symbol alone, and each action has one")
+    func actions() {
+        let actions = [ProviderGuide.Action.setUp, .refresh, .test, .installAdapter, .useAdapter]
+        #expect(actions.filter(\.isPlain) == [.refresh, .test])
+        for action in actions {
+            #expect(NSImage(systemSymbolName: action.symbol, accessibilityDescription: nil) != nil, "\(action.symbol)")
         }
     }
 

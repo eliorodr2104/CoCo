@@ -15,15 +15,17 @@ nonisolated extension ProviderAgent {
 
         var agents: [ModelProvider: ProviderAgent] = [:]
         for result in await ProviderDiscoveryService.discover(profiles: profiles) {
-            let provider = result.provider
+            let provider    = result.provider
+            let adapterPath = ACPAdapterRecommendation.recommendation(for: provider)
+                .flatMap(ACPAdapterInstaller.resolvedAdapterPath)
             agents[provider] = ProviderAgent(
-                result     : result,
-                version    : result.resolvedPath.flatMap(ProviderVersion.installed),
-                profile    : profiles[provider],
-                adapterPath: ACPAdapterRecommendation.recommendation(for: provider)
-                    .flatMap(ACPAdapterInstaller.resolvedAdapterPath),
-                connection : connections[provider],
-                events     : Array(events.reversed().lazy.filter { $0.provider == provider }.prefix(shownEvents))
+                result        : result,
+                version       : result.resolvedPath.flatMap(ProviderVersion.installed),
+                profile       : profiles[provider],
+                adapterPath   : adapterPath,
+                adapterVersion: adapterPath.flatMap(ProviderVersion.installed),
+                connection    : connections[provider],
+                events        : Array(events.reversed().lazy.filter { $0.provider == provider }.prefix(shownEvents))
             )
         }
         return agents

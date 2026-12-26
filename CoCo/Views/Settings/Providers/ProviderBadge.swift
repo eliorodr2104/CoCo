@@ -5,6 +5,9 @@ import SwiftUI
 nonisolated enum ProviderBadge: Sendable, Hashable, CaseIterable {
 
     case checking
+    /// It answered: to a test, or as chats go through it now.
+    case connected
+    /// Found on this Mac, and not asked anything yet.
     case ready
     /// A server that is in use and was not asked anything since CoCo was opened.
     case on
@@ -21,18 +24,19 @@ nonisolated enum ProviderBadge: Sendable, Hashable, CaseIterable {
     /// Of an agent. What a test found is newer than what looking for it did.
     init(
         availability: ProviderAvailability,
-        test        : ProviderTest?
+        test        : ProviderTest?,
+        isLive      : Bool = false
     ) {
         self = switch (availability, test) {
         case (.notConfigured, _):            .notSetUp
         case (.missing, _):                  .notFound
         case (.notExecutable, _):            .notRunnable
         case (_, .checking?):                .checking
-        case (_, .connected?):               .ready
+        case (_, .connected?):               .connected
         case (_, .signInRequired?):          .signInRequired
         case (_, .failed?):                  .failed
         case (.needsLogin, nil):             .signInRequired
-        case (.ready, nil):                  .ready
+        case (.ready, nil):                  isLive ? .connected : .ready
         }
     }
 
@@ -50,7 +54,7 @@ nonisolated enum ProviderBadge: Sendable, Hashable, CaseIterable {
         case .checking:                                           .checking
         case .failed:                                             .failed
         case _ where needsKey && !configuration.hasUsableKey:     .keyRequired
-        case .connected:                                          .ready
+        case .connected:                                          .connected
         case .notTested:                                          .on
         }
     }
@@ -58,6 +62,7 @@ nonisolated enum ProviderBadge: Sendable, Hashable, CaseIterable {
     var title: String {
         switch self {
         case .checking:       "Checking"
+        case .connected:      "Connected"
         case .ready:          "Ready"
         case .on:             "On"
         case .signInRequired: "Needs Sign In"
@@ -71,10 +76,27 @@ nonisolated enum ProviderBadge: Sendable, Hashable, CaseIterable {
         }
     }
 
+    /// So that no state is told by its colour alone.
+    var symbol: String {
+        switch self {
+        case .checking:             "ellipsis.circle"
+        case .connected:            "checkmark.circle.fill"
+        case .ready:                "checkmark.circle"
+        case .on, .notFound:        "circle.dashed"
+        case .signInRequired:       "person.crop.circle.badge.exclamationmark"
+        case .keyRequired:          "key.fill"
+        case .originMismatch:       "key.slash"
+        case .notRunnable:          "exclamationmark.triangle.fill"
+        case .failed:               "xmark.circle.fill"
+        case .disabled:             "pause.circle"
+        case .notSetUp:             "plus.circle.dashed"
+        }
+    }
+
     /// Nil for what is neither good news nor a fault.
     var color: Color? {
         switch self {
-        case .ready:                                                      .green
+        case .connected, .ready:                                          .green
         case .signInRequired, .keyRequired, .originMismatch, .notRunnable: .orange
         case .failed:                                                     .red
         case .checking, .on, .notFound, .disabled, .notSetUp:             nil

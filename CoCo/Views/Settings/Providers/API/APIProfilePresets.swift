@@ -1,7 +1,7 @@
 #if os(macOS)
 import SwiftUI
 
-/// The servers there can be, side by side, with where each one is and how it stands. The chosen one is set up below.
+/// The servers there can be, side by side, with how each one stands. The chosen one is set up below.
 struct APIProfilePresets: View {
 
     let stores: [CLIProxyStore]
@@ -16,7 +16,7 @@ struct APIProfilePresets: View {
     private var reducesMotion
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             ForEach(stores, id: \.kind) { store in
                 APIProfileChip(store: store, isSelected: store.kind == selection, frame: frame) {
                     selection = store.kind
@@ -24,6 +24,7 @@ struct APIProfilePresets: View {
             }
         }
         .animation(reducesMotion ? nil : .spring(duration: 0.32, bounce: 0.12), value: selection)
+        .padding(.vertical, 4)
         .settingsBlock()
         .contentShape(.focusEffect, CoCoRadii.shape(CoCoRadii.codeBox))
         .focusable(interactions: .activate)

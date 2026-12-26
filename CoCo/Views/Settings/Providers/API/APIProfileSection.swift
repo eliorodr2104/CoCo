@@ -24,9 +24,8 @@ struct APIProfileSection: View {
         let steps = APIProfileSteps(kind: store.kind, configuration: configuration, state: store.state)
 
         SettingsSection(
-            title : "API Profiles",
-            footer: "Chats run in Claude Code or Codex on this Mac, and ask this server for the answers.",
-            item  : .agent(store.kind.provider)
+            title: "API Profiles",
+            item : .agent(store.kind.provider)
         ) {
             APIProfilePresets(stores: stores, selection: $kind)
 
@@ -46,13 +45,14 @@ struct APIProfileSection: View {
                     )
                 }
             }
+            .padding(.vertical, 4)
             .help("Shows \(store.kind.title) in the model picker. When off, CoCo asks nothing of it.")
 
             if let earlier = configuration.strandedKeyOrigin {
                 mismatch(earlier)
             }
 
-            SettingsRow("Runs through", detail: store.configuration.usedRunner.requirement) {
+            SettingsRow("Runs through") {
                 SettingsSegmented(
                     title    : "Runs through",
                     values   : APIRunner.allCases,
@@ -63,6 +63,8 @@ struct APIProfileSection: View {
                     )
                 )
             }
+            .padding(.vertical, 4)
+            .help("Chats run in it on this Mac, and ask \(store.kind.title) for the answers. \(configuration.usedRunner.requirement)")
 
             APIProfileServerStep(store: store, state: steps.server, draft: $draft)
             APIProfileKeyStep(store: store, state: steps.key, draft: draft)

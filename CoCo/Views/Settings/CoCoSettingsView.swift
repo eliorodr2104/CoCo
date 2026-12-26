@@ -37,6 +37,8 @@ struct CoCoSettingsView: View {
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
                         SettingsScopeMenu(services: services, navigation: navigation)
+                            // Its margin is for the window's edge. In Providers the refresh button comes after it.
+                            .padding(.trailing, navigation.tab == .providers ? -8 : 0)
                     }
                     .sharedBackgroundVisibility(.hidden)
                 }

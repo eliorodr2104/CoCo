@@ -20,11 +20,30 @@ nonisolated struct ProviderGuide: Sendable, Equatable {
             case .useAdapter:     "Connect with ACP"
             }
         }
+
+        var symbol: String {
+            switch self {
+            case .setUp:          "wand.and.stars"
+            case .refresh:        "arrow.clockwise"
+            case .test:           "antenna.radiowaves.left.and.right"
+            case .installAdapter: "arrow.down.circle"
+            case .useAdapter:     "point.3.connected.trianglepath.dotted"
+            }
+        }
+
+        /// It only looks again: a symbol is enough. What changes something says so in words.
+        var isPlain: Bool {
+            switch self {
+            case .refresh, .test:                      true
+            case .setUp, .installAdapter, .useAdapter: false
+            }
+        }
     }
 
     let badge  : ProviderBadge
     /// Empty for one that cannot be taken to a chat.
     let steps  : [ProviderStep]
+    /// Shown on one line.
     let next   : String
     /// For the person to run in a terminal.
     var command: String?
@@ -34,40 +53,40 @@ nonisolated struct ProviderGuide: Sendable, Equatable {
         agent: ProviderAgent,
         test : ProviderTest?
     ) {
-        let badge = ProviderBadge(availability: agent.availability, test: test)
+        let badge = ProviderBadge(availability: agent.availability, test: test, isLive: agent.isLive)
         self.badge = badge
         steps      = Self.steps(to: badge, test: test)
 
         switch badge {
         case .notSetUp:
-            next   = "CoCo can’t chat with it yet. You can store its key or address."
+            next   = "Not in chats yet. You can store its key."
             action = .setUp
 
         case .notFound where agent.isUsingAdapter:
-            next    = "Its ACP adapter is missing. CoCo installs it with npm, after you confirm."
+            next    = "Its ACP adapter is missing."
             command = agent.adapter?.installCommand
             action  = .installAdapter
 
         case .notFound where agent.adapterPath != nil:
-            next   = "Its ACP adapter is on this Mac. CoCo can start using it now."
+            next   = "Its ACP adapter is on this Mac."
             action = .useAdapter
 
         case .notFound:
             command = ProviderInstallCommand.command(for: agent.provider)
             next    = command == nil
-                ? "Install \(agent.provider.title) on this Mac, then check again."
+                ? "Install \(agent.provider.title), then check again."
                 : "Run this in a terminal, then check again."
             action  = .refresh
 
         case .notRunnable:
-            next   = "macOS won’t run the file that was found. Choose another under Starts with."
+            next   = "macOS won’t run this file. Choose another below."
             action = .refresh
 
         case .signInRequired:
             command = agent.result.loginHint
             next    = command == nil
-                ? "Sign in with its own app, then test it."
-                : "Run this in a terminal to sign in, then test it."
+                ? "Sign in with its own app, then test."
+                : "Run this in a terminal to sign in, then test."
             action  = .test
 
         case .failed:
@@ -75,15 +94,15 @@ nonisolated struct ProviderGuide: Sendable, Equatable {
             action = .test
 
         case .checking:
-            next   = "Starting it and asking whether you are signed in."
+            next   = "Checking the connection…"
             action = .test
 
-        case .ready where test == .connected:
-            next   = "It answers and you are signed in. Start a chat to use it."
+        case .connected:
+            next   = test == .connected ? "Connected and signed in." : "Connected. Test to check who is signed in."
             action = .test
 
         case .ready, .on, .disabled, .keyRequired, .originMismatch:
-            next   = "Found on this Mac. Start a chat, or test it first to see whether you are signed in."
+            next   = "Found on this Mac. Not tested yet."
             action = .test
         }
     }
@@ -99,7 +118,7 @@ nonisolated struct ProviderGuide: Sendable, Equatable {
         case .notRunnable:                   states = [.attention, .upcoming, .upcoming]
         case .signInRequired:                states = [.done, .attention, .upcoming]
         case .failed:                        states = [.done, .failed, .upcoming]
-        case .ready where test == .connected: states = [.done, .done, .done]
+        case .connected where test == .connected: states = [.done, .done, .done]
         // Found, and nobody knows yet whether somebody is signed in.
         default:                             states = [.done, .current, .upcoming]
         }

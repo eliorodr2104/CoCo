@@ -19,10 +19,6 @@ struct ProviderAgentsSection: View {
             footer: "None is started until you test it or open a chat."
         ) {
             ProviderTallyView(tally: ProviderTally(ProviderAgent.order.compactMap(model.badge)))
-            ProviderActionButton(title: "Refresh", isBusy: model.list.phase != .ready) {
-                Task { await model.refresh() }
-            }
-            .help("Look for the agents on this Mac again")
         } content: {
             ForEach(ProviderAgent.order) { provider in
                 ProviderAgentCard(

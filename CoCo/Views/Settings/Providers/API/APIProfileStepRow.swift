@@ -17,9 +17,9 @@ struct APIProfileStepRow<Accessory: View, Content: View>: View {
     var content: Content
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: 14) {
             ProviderStepMarker(number: number, state: state)
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 8) {
                     Text(title)
                         .font(.system(size: 13, weight: .medium))
@@ -28,10 +28,11 @@ struct APIProfileStepRow<Accessory: View, Content: View>: View {
                     Spacer(minLength: 8)
                     accessory
                 }
-                .frame(minHeight: ProviderStepMarker.side)
+                .frame(height: ProviderStepMarker.side)
                 content
             }
         }
+        .padding(.vertical, 8)
         .settingsBlock()
         .settingsLanding(item, cornerRadius: CoCoRadii.control)
         .accessibilityElement(children: .contain)

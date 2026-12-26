@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import Testing
 @testable import CoCo
 
@@ -8,11 +9,11 @@ struct ProviderBadgeTests {
     @Test("An agent stands as it was found, and a test is the newer word on it", arguments: [
         (ProviderAvailability.ready, ProviderTest?.none, ProviderBadge.ready),
         (.ready, .checking, .checking),
-        (.ready, .connected, .ready),
+        (.ready, .connected, .connected),
         (.ready, .signInRequired, .signInRequired),
         (.ready, .failed(message: "no"), .failed),
         (.needsLogin, nil, .signInRequired),
-        (.needsLogin, .connected, .ready),
+        (.needsLogin, .connected, .connected),
         (.missing, nil, .notFound),
         // It was removed since it was tested.
         (.missing, .connected, .notFound),
@@ -21,6 +22,24 @@ struct ProviderBadgeTests {
     ])
     func agents(availability: ProviderAvailability, test: ProviderTest?, badge: ProviderBadge) {
         #expect(ProviderBadge(availability: availability, test: test) == badge)
+    }
+
+    @Test("One that chats go through now is connected, unless there is a newer word on it")
+    func live() {
+        #expect(ProviderBadge(availability: .ready, test: nil, isLive: true) == .connected)
+        #expect(ProviderBadge(availability: .ready, test: .signInRequired, isLive: true) == .signInRequired)
+        #expect(ProviderBadge(availability: .missing, test: nil, isLive: true) == .notFound)
+        #expect(ProviderBadge(availability: .needsLogin, test: nil, isLive: true) == .signInRequired)
+    }
+
+    @Test("Each has a symbol the system knows, and no colour is alone in telling faults apart")
+    func symbols() {
+        for badge in ProviderBadge.allCases {
+            #expect(NSImage(systemSymbolName: badge.symbol, accessibilityDescription: nil) != nil, "\(badge.symbol)")
+        }
+        let faults = ProviderBadge.allCases.filter(\.needsAttention)
+        #expect(Set(faults.map(\.symbol)).count == faults.count)
+        #expect(ProviderBadge.connected.symbol != ProviderBadge.ready.symbol)
     }
 
     private func badge(
@@ -43,7 +62,7 @@ struct ProviderBadgeTests {
         #expect(badge(isEnabled: false) == .disabled)
         #expect(badge() == .on)
         #expect(badge(state: .checking) == .checking)
-        #expect(badge(state: .connected(models: [])) == .ready)
+        #expect(badge(state: .connected(models: [])) == .connected)
         #expect(badge(state: .failed(message: "no")) == .failed)
         #expect(badge(needsKey: true) == .keyRequired)
         #expect(badge(keyOrigin: "http://localhost:8317", needsKey: true) == .on)

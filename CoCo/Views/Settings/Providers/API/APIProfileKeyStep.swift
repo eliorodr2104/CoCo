@@ -14,47 +14,48 @@ struct APIProfileKeyStep: View {
     @State
     private var isReplacing = false
 
+    @State
+    private var isAskingToRemove = false
+
     private var configuration: CLIProxyConfiguration { store.configuration }
 
     var body: some View {
         APIProfileStepRow(number: 2, title: SettingsItem.proxyKey.title, state: state, item: .proxyKey) {
-            if configuration.hasUsableKey, !isReplacing {
-                Button("Replace…") { isReplacing = true }
-                Button("Remove", role: .destructive) {
+            HStack(spacing: 8) {
+                if configuration.hasUsableKey, !isReplacing {
+                    ProviderIconButton(title: "Replace Key…", symbol: "pencil") { isReplacing = true }
+                    ProviderIconButton(title: "Remove Key…", symbol: "trash", look: .destructive) { isAskingToRemove = true }
+                } else if isReplacing {
+                    ProviderIconButton(title: "Keep the Saved Key", symbol: "xmark", action: endEntry)
+                } else if !store.kind.needsKey, configuration.keyOrigin == nil {
+                    StatusPill(title: "Optional")
+                        .help("Only if the server asks for one")
+                }
+            }
+            .confirmationDialog("Remove the key of \(store.kind.title)?", isPresented: $isAskingToRemove) {
+                Button("Remove Key", role: .destructive) {
                     Task { await store.removeKey() }
                 }
-            } else if isReplacing {
-                Button("Cancel", action: endEntry)
-            } else if !store.kind.needsKey, configuration.keyOrigin == nil {
-                Text("Only if the server asks for one")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(SettingsInk.quiet)
+            } message: {
+                Text("It is deleted from your macOS Keychain.")
             }
         } content: {
             if configuration.hasUsableKey, !isReplacing {
-                Label {
-                    Text("In your macOS Keychain, sent only to \(configuration.keyOrigin ?? "")")
-                        .fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Image(systemName: "lock.fill")
-                        .font(.system(size: 10))
-                }
-                .font(.system(size: 12))
-                .foregroundStyle(SettingsInk.quiet)
+                Label("In Keychain, only for \(configuration.keyOrigin ?? "")", systemImage: "lock.fill")
+                    .font(.system(size: 12))
+                    .foregroundStyle(SettingsInk.quiet)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help("In your macOS Keychain, and sent only to this server")
+                    .accessibilityLabel("Key saved in your macOS Keychain, sent only to \(configuration.keyOrigin ?? "")")
+            } else if draft.allowsKey(for: configuration) {
+                ProviderKeyField(key: $keyDraft, onSave: save)
+                    .help("Kept in your macOS Keychain, and sent only to this server")
             } else {
-                CoCoAPIKeyField(
-                    title               : "API key",
-                    key                 : $keyDraft,
-                    showsKeychainCaption: true,
-                    onSave              : save
-                )
-                .disabled(!draft.allowsKey(for: configuration))
-
-                if !draft.allowsKey(for: configuration) {
-                    Text("Save the base URL first: the key is kept for that server only.")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(SettingsInk.quiet)
-                }
+                // A key is kept for one server, so there is nothing to type it for yet.
+                Text("Save the base URL first.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(SettingsInk.quiet)
             }
 
             if let error = store.keyError {

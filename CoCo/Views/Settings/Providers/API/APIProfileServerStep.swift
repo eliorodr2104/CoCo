@@ -14,21 +14,17 @@ struct APIProfileServerStep: View {
         APIProfileStepRow(number: 1, title: "Server", state: state) {
             EmptyView()
         } content: {
-            HStack(alignment: .top, spacing: 10) {
-                CoCoTextField(
-                    title       : "Base URL",
-                    placeholder : store.kind.suggestedBaseURL.isEmpty ? "https://…" : "e.g. \(store.kind.suggestedBaseURL)",
-                    text        : $draft.address,
-                    isMonospaced: true,
-                    error       : draft.problem?.localizedDescription
-                )
-                .onSubmit(save)
-
-                Button("Save", action: save)
+            ProviderTextField(
+                title      : "Base URL",
+                symbol     : "link",
+                placeholder: store.kind.suggestedBaseURL.isEmpty ? "https://…" : store.kind.suggestedBaseURL,
+                text       : $draft.address,
+                error      : draft.problem?.localizedDescription
+            ) {
+                ProviderIconButton(title: "Save Base URL", symbol: "checkmark", look: .prominent, action: save)
                     .disabled(!draft.canBeSaved(over: store.configuration))
-                    // Level with the box, under its title.
-                    .padding(.top, 22)
             }
+            .onSubmit(save)
 
             if let error = store.saveError {
                 ProviderErrorText(message: error)

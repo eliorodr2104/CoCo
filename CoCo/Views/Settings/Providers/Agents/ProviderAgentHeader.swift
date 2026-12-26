@@ -7,9 +7,6 @@ struct ProviderAgentHeader: View {
 
     static let height: CGFloat = 58
 
-    /// Where the words start, for the detail to start there too.
-    static let column: CGFloat = SettingsRowMetrics.inset + ProviderIconTile.side + 12
-
     let provider: ModelProvider
     /// Nil until it was looked for.
     let agent   : ProviderAgent?

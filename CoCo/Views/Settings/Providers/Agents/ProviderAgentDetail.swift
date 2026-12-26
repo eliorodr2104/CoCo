@@ -1,7 +1,7 @@
 #if os(macOS)
 import SwiftUI
 
-/// What hangs from an open agent: the way to a chat with it, and how it is started.
+/// What is under an open agent: the way to a chat with it, its adapter, and how it is started.
 struct ProviderAgentDetail: View {
 
     let agent  : ProviderAgent
@@ -21,56 +21,57 @@ struct ProviderAgentDetail: View {
     var body: some View {
         let guide = ProviderGuide(agent: agent, test: model.tests[provider])
 
-        VStack(alignment: .leading, spacing: 14) {
-            if !guide.steps.isEmpty {
-                ProviderStepStrip(steps: guide.steps)
-            }
+        // Each thing on a surface of its own, apart from the line above and from the next.
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 18) {
+                if !guide.steps.isEmpty {
+                    ProviderStepStrip(steps: guide.steps)
+                }
 
-            ProviderGuideView(guide: guide, isBusy: isBusy(guide), onAction: perform)
+                ProviderGuideView(guide: guide, isBusy: isBusy(guide), onAction: perform)
 
-            if let problem = model.problems[provider] {
-                ProviderErrorText(message: problem)
+                if let problem = model.problems[provider] {
+                    ProviderErrorText(message: problem)
+                }
             }
+            .providerPanel()
 
             if let profile = agent.profile {
-                Rectangle()
-                    .fill(Color.primary.opacity(SettingsInk.hairline))
-                    .frame(height: 1)
-
-                ProviderLaunchBlock(agent: agent, profile: profile, model: model)
-
                 if let adapter = agent.adapter {
                     ProviderAdapterBlock(
-                        adapter    : adapter,
-                        isUsingACP : agent.isUsingAdapter,
-                        isInstalled: agent.adapterPath != nil,
-                        isBusy     : isInstalling,
-                        isOffered  : guide.action == .installAdapter || guide.action == .useAdapter,
-                        onInstall  : { perform(.installAdapter) },
-                        onUse      : { perform(.useAdapter) },
-                        onLeave    : { Task { await model.reset(provider) } }
+                        agent    : agent,
+                        adapter  : adapter,
+                        isBusy   : isInstalling,
+                        isOffered: guide.action == .installAdapter || guide.action == .useAdapter,
+                        onInstall: { perform(.installAdapter) },
+                        onUse    : { perform(.useAdapter) },
+                        onLeave  : { Task { await model.reset(provider) } }
                     )
                 }
 
+                ProviderLaunchBlock(
+                    agent  : agent,
+                    profile: profile,
+                    onSave : { profile in Task { await model.save(profile) } },
+                    onReset: { Task { await model.reset(provider) } }
+                )
+
                 if !agent.events.isEmpty {
                     ProviderRecentEvents(events: agent.events)
+                        .providerPanel()
                 }
             }
         }
-        .padding(.leading, ProviderAgentHeader.column)
-        .padding(.trailing, SettingsRowMetrics.inset)
-        .padding(.top, 4)
-        .padding(.bottom, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(reducesMotion ? nil : .smooth(duration: 0.25), value: guide)
         .animation(reducesMotion ? nil : .smooth(duration: 0.25), value: agent)
         .confirmationDialog(
-            "Install \(agent.adapter?.displayName ?? "")?",
+            "\(agent.adapterPath == nil ? "Install" : "Update") \(agent.adapter?.displayName ?? "")?",
             isPresented    : $isAsking,
             titleVisibility: .visible,
             presenting     : agent.adapter
         ) { _ in
-            Button("Install via npm") {
+            Button(agent.adapterPath == nil ? "Install via npm" : "Update via npm") {
                 Task { await model.installAdapter(of: provider) }
             }
             Button("Cancel", role: .cancel) {}

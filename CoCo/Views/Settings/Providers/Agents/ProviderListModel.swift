@@ -47,7 +47,7 @@ final class ProviderListModel {
 
     /// Nil until the agent was looked for.
     func badge(of provider: ModelProvider) -> ProviderBadge? {
-        list.agents[provider].map { ProviderBadge(availability: $0.availability, test: tests[provider]) }
+        list.agents[provider].map { ProviderBadge(availability: $0.availability, test: tests[provider], isLive: $0.isLive) }
     }
 
     func refresh() async {

@@ -16,10 +16,20 @@ struct APIProfileStatusTests {
         #expect(APIProfileStatus.preview(of: models(8)) == "m0, m1, m2, m3, m4, m5 and 2 more")
     }
 
+    @Test("A test has a symbol of its own, and what was not tested claims nothing")
+    func badges() {
+        #expect(APIProfileStatus.badge(for: .connected(models: [])) == .connected)
+        #expect(APIProfileStatus.badge(for: .failed(message: "no")) == .failed)
+        #expect(APIProfileStatus.badge(for: .checking) == .checking)
+        for state in [CLIProxyConnectionState.unconfigured, .disabled, .notTested] {
+            #expect(APIProfileStatus.badge(for: state) == .on)
+        }
+    }
+
     @Test("The models of the last test are still told after a relaunch, and as that")
     func remembered() {
         var configuration = CLIProxyConfiguration()
-        #expect(APIProfileStatus.words(for: .notTested, configuration: configuration) == "Test it to see its models.")
+        #expect(APIProfileStatus.words(for: .notTested, configuration: configuration) == "Not tested yet.")
         #expect(APIProfileStatus.models(for: .notTested, configuration: configuration).isEmpty)
 
         configuration.modelIDs = ["m0"]

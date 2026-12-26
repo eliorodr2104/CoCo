@@ -90,7 +90,7 @@ struct ProviderListModelTests {
 
         await model.test(.claudeCode)
         #expect(model.tests[.claudeCode] == .connected)
-        #expect(model.badge(of: .claudeCode) == .ready)
+        #expect(model.badge(of: .claudeCode) == .connected)
         #expect(starts.withLock { $0 } == 2)
     }
 

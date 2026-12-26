@@ -42,6 +42,14 @@ struct ProviderSettingsView: View {
                 APIProfileSection(stores: services.apiProfiles, store: store, kind: $shownProfile)
             }
         }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                ProviderRefreshButton(isBusy: model.list.phase != .ready) {
+                    Task { await model.refresh() }
+                }
+            }
+            .sharedBackgroundVisibility(.hidden)
+        }
         .task {
             // Until then how the agents are started is not what the person saved.
             await services.restoration?.value

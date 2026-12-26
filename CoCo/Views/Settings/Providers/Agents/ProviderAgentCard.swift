@@ -18,6 +18,9 @@ struct ProviderAgentCard: View {
             ProviderAgentHeader(provider: provider, agent: agent, badge: badge, isOpen: isOpen, action: onOpen)
             if isOpen, let agent {
                 ProviderAgentDetail(agent: agent, model: model, onSetUp: onSetUp)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 8)
+                    .padding(.bottom, 14)
                     .transition(.opacity)
             }
         }

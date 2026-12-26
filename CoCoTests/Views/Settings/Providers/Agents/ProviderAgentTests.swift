@@ -14,8 +14,9 @@ struct ProviderAgentTests {
 
     @Test("Agents are counted by how they stand, and those that cannot be used yet are not")
     func tally() {
-        let tally = ProviderTally([.ready, .checking, .ready, .signInRequired, .failed, .notRunnable, .notFound, .notSetUp])
-        #expect(tally.ready == 3)
+        let tally = ProviderTally([.ready, .checking, .connected, .signInRequired, .failed, .notRunnable, .notFound, .notSetUp])
+        #expect(tally.connected == 1)
+        #expect(tally.ready == 2)
         #expect(tally.attention == 3)
         #expect(tally.notFound == 1)
         #expect(ProviderTally([]) == ProviderTally([.notSetUp]))

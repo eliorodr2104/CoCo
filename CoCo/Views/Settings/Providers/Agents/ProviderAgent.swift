@@ -10,6 +10,8 @@ nonisolated struct ProviderAgent: Sendable, Equatable {
     var profile    : ProviderProfile?
     /// Where its ACP adapter is, when there is one and it is installed.
     var adapterPath: String?
+    /// Nil when its place does not tell.
+    var adapterVersion: String?
     /// Nil when it was not started since CoCo was opened.
     var connection : ProviderConnectionState?
     /// The last things its connection did, newest first.
@@ -28,6 +30,9 @@ nonisolated struct ProviderAgent: Sendable, Equatable {
     var availability: ProviderAvailability {
         ProviderAvailability(result: result, connection: connection)
     }
+
+    /// It answered since CoCo was opened, and still does.
+    var isLive: Bool { connection?.isReady == true }
 
     /// Where it is, or what it is looked for as.
     var place: String {

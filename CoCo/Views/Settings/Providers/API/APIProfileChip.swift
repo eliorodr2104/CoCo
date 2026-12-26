@@ -1,7 +1,7 @@
 #if os(macOS)
 import SwiftUI
 
-/// One of the servers there can be: its name, its address or what it waits for, and its dot.
+/// One of the servers there can be: its name and how it stands. Where it is, the tooltip tells.
 struct APIProfileChip: View {
 
     let store     : CLIProxyStore
@@ -12,38 +12,38 @@ struct APIProfileChip: View {
     @State
     private var isHovered = false
 
+    @Environment(\.cocoTheme)
+    private var theme
+
+    @Environment(\.colorScheme)
+    private var colorScheme
+
     var body: some View {
         let shape = CoCoRadii.shape(CoCoRadii.control)
         let badge = store.badge
 
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     // The symbols are not all as wide: each fits the same box, over the start of the name.
-                    ProviderIcon(provider: store.kind.provider, size: 17, weight: .medium, showsBadge: false, isResizable: true)
-                        .frame(width: 17, height: 17)
+                    ProviderIcon(provider: store.kind.provider, size: 18, weight: .medium, showsBadge: false, isResizable: true)
+                        .frame(width: 18, height: 18)
                         .foregroundStyle(isSelected ? .primary : SettingsInk.quiet)
                     Spacer(minLength: 4)
-                    SettingsStatusDot(color: badge.color)
+                    if store.isLoaded {
+                        Image(systemName: badge.symbol)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(badge.color.map { SettingsInk.word($0, in: colorScheme, on: theme) } ?? SettingsInk.quiet)
+                    } else {
+                        ProviderShimmer(width: 12, height: 12)
+                    }
                 }
                 .frame(height: 18)
                 Text(store.kind.title)
                     .font(.system(size: 12, weight: .medium))
-                Group {
-                    if store.isLoaded {
-                        Text(place(badge))
-                    } else {
-                        ProviderShimmer(width: 72, height: 9)
-                    }
-                }
-                .font(.system(size: 10.5))
-                .foregroundStyle(SettingsInk.quiet)
-                .truncationMode(.middle)
-                .frame(height: 13)
+                    .lineLimit(1)
             }
-            .lineLimit(1)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
+            .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.primary.opacity(isSelected ? 0 : isHovered ? SettingsInk.hover : SettingsInk.field), in: shape)
             .overlay {
@@ -60,23 +60,12 @@ struct APIProfileChip: View {
         .buttonStyle(SteadyButtonStyle())
         .focusable(false)
         .onHover { isHovered = $0 }
+        .help([badge.title, store.configuration.endpoint?.origin].compactMap(\.self).joined(separator: "\n"))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(store.kind.title), \(badge.title)")
         .accessibilityValue(store.configuration.endpoint?.origin ?? "")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction(.default, action)
-    }
-
-    /// Where it is, unless there is something to do about it first.
-    private func place(_ badge: ProviderBadge) -> String {
-        switch badge {
-        case .ready, .on, .checking:
-            guard let url = store.configuration.endpoint?.baseURL, let host = url.host() else { return badge.title }
-
-            return url.port.map { "\(host):\($0)" } ?? host
-        default:
-            return badge.title
-        }
     }
 }
 #endif

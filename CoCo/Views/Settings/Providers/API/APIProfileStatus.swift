@@ -11,17 +11,27 @@ nonisolated enum APIProfileStatus {
         configuration: CLIProxyConfiguration
     ) -> String {
         switch state {
-        case .unconfigured:          "Save the server’s address first."
+        case .unconfigured:          "Save the base URL first."
         case .disabled:              "Turn on “\(SettingsItem.proxyServer.title)” to test it."
         case .notTested:
             if let models = configuration.modelIDs, !models.isEmpty {
                 "\(count(models.count)) at the last test"
             } else {
-                "Test it to see its models."
+                "Not tested yet."
             }
         case .checking:              "Asking for its models…"
         case .connected(let models): models.isEmpty ? "Connected, no models" : "Connected, \(count(models.count))"
         case .failed(let message):   message
+        }
+    }
+
+    /// How a test went. What else there is to settle is said where it is settled.
+    static func badge(for state: CLIProxyConnectionState) -> ProviderBadge {
+        switch state {
+        case .checking:                            .checking
+        case .connected:                           .connected
+        case .failed:                              .failed
+        case .unconfigured, .disabled, .notTested: .on
         }
     }
 
