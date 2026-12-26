@@ -5,7 +5,7 @@
 <p align="center">CoCo connects to Claude Code, Codex, Antigravity, Gemini, and other ACP-compatible agents. Follow edits as they happen, approve actions in the chat, and switch agents without losing the conversation.</p>
 
 <p align="center">
-  <a href="https://github.com/eliorodr2104/CoCo/releases/tag/v0.0.2"><img src="https://img.shields.io/badge/Release-v0.0.2-7C3AED?style=flat-square" alt="Download CoCo v0.0.2" /></a>
+  <a href="https://github.com/eliorodr2104/CoCo/releases/tag/v0.0.3"><img src="https://img.shields.io/badge/Release-v0.0.3-7C3AED?style=flat-square" alt="Download CoCo v0.0.3" /></a>
   <a href="docs/roadmap/ARCHITECTURE_AUDIT.md"><img src="https://img.shields.io/badge/Docs-Roadmap-0A84FF?style=flat-square" alt="Roadmap and architecture docs" /></a>
   <a href="docs/onboarding/ACP_SETUP.md"><img src="https://img.shields.io/badge/Protocol-ACP%20%7C%20CLI-30D158?style=flat-square" alt="ACP and CLI bridges" /></a>
   <a href="#license"><img src="https://img.shields.io/badge/License-AGPL--3.0-E5484D?style=flat-square" alt="License: AGPL-3.0" /></a>
@@ -14,14 +14,14 @@
 
 ## Download
 
-**[CoCo v0.0.2](https://github.com/eliorodr2104/CoCo/releases/tag/v0.0.2)** requires **macOS 26.0 or later** on Apple Silicon.
+**[CoCo v0.0.3](https://github.com/eliorodr2104/CoCo/releases/tag/v0.0.3)** requires **macOS 26.0 or later** on Apple Silicon.
 
-- **[`CoCo-0.0.2-arm64.dmg`](https://github.com/eliorodr2104/CoCo/releases/download/v0.0.2/CoCo-0.0.2-arm64.dmg)** · [SHA-256 checksum](https://github.com/eliorodr2104/CoCo/releases/download/v0.0.2/CoCo-0.0.2-arm64.dmg.sha256)
+- **[`CoCo-0.0.3-arm64.dmg`](https://github.com/eliorodr2104/CoCo/releases/download/v0.0.3/CoCo-0.0.3-arm64.dmg)** · [SHA-256 checksum](https://github.com/eliorodr2104/CoCo/releases/download/v0.0.3/CoCo-0.0.3-arm64.dmg.sha256)
 
 Save both files in the same folder. From there, verify the disk image.
 
 ```sh
-shasum -a 256 -c CoCo-0.0.2-arm64.dmg.sha256
+shasum -a 256 -c CoCo-0.0.3-arm64.dmg.sha256
 ```
 
 CoCo is **signed ad hoc and has not been notarized**. If the checksum matches and you trust the download, open the disk image and drag `CoCo.app` to `Applications`. Then remove the quarantine attribute.
@@ -90,7 +90,7 @@ The capture used `ScreenCaptureKit` on the built-in **120 Hz** display of an M4 
 - **Local storage.** CoCo writes projects, threads, messages, drafts, and usage records atomically to JSON files with `0600` permissions. It stores secrets in the macOS Keychain. Active turns keep running when you switch chats.
 - **Updates.** CoCo asks GitHub for a new version once a day, checks its [Sparkle](https://sparkle-project.org) signature, and installs it when you choose to restart. It sends no system profile. To set up signing, see [packaging/updates](packaging/updates/README.md).
 - **Installer cleanup.** When you launch CoCo from `Applications`, it offers to eject the disk image and move the DMG to the Trash.
-- **Tests.** `CoCoTests` mirrors the source tree and contains 794 passing tests, including parameterized tests and opt-in live agent tests.
+- **Tests.** `CoCoTests` mirrors the source tree and contains 801 passing tests, including parameterized tests and opt-in live agent tests.
 
 ## Why CoCo
 
@@ -144,7 +144,7 @@ CoCo/
   Components/      Reusable native surfaces, Metal shaders, icons, motion views
   Assets.xcassets/ Themes, syntax palettes, provider marks
   AppIcon.icon/    Native Icon Composer bundle (frameless editor, concentric continuous curves)
-CoCoTests/         Unit tests mirroring CoCo/ (794 tests)
+CoCoTests/         Unit tests mirroring CoCo/ (801 tests)
 CoCoUITests/       UI tests mirroring CoCo/
 packaging/
   dmg/             Graphite horizon installer background & layout scripts
@@ -184,7 +184,7 @@ docs/
 
 [docs/issues/INDEX.md](docs/issues/INDEX.md) tracks seven milestones.
 
-1. **M1 · Foundations, Toolbar & Provider Hub** *(in progress)* covers test targets, MCP management, onboarding, durable storage, workspace identity, attachments, toolbar usage charts, `CLIProxyAPI` discovery, the app icon, and DMG packaging for `v0.0.2`. End-to-end checks with live agents are still underway.
+1. **M1 · Foundations, Toolbar & Provider Hub** *(in progress)* covers test targets, MCP management, onboarding, durable storage, workspace identity, attachments, toolbar usage charts, `CLIProxyAPI` discovery, the app icon, and DMG packaging for `v0.0.3`. End-to-end checks with live agents are still underway.
 2. **M2 · Sidebar UI/UX Rework** *(done)* added the Living Glass tree, a selection capsule aligned with each node, a pill-shaped search field, compact filters, alerts for waiting chats, and `Pinned` and `Archived` sections.
 3. **M3 · File Inspector & In-App Terminal** *(backlog)* includes a native file drawer for reading and editing (`COCO-016`) and a PTY terminal.
 4. **M4 · Settings UI/UX Rework** *(done)* added native macOS settings, sliding segmented controls, scope and override badges, guided provider and MCP setup, and clearer permissions and diagnostics (`COCO-008`).
