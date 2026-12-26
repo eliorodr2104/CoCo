@@ -14,6 +14,8 @@ final class AppServices {
     let permissionPolicy: ProviderPermissionPolicy
     let permissionBridge: ProviderPermissionBridge
     let acpRegistry     : ProviderRegistry
+    /// Hears of what may have signed somebody in to an agent, or out of it.
+    let authWatcher     : any ProviderAuthWatching
     let preferencesStore : PreferencesStore
     let shortcutStore    : ShortcutBindingsStore
     let conversationStore: DurableConversationStore
@@ -104,6 +106,8 @@ final class AppServices {
         ),
         permissionBridge: ProviderPermissionBridge? = nil,
         acpRegistry     : ProviderRegistry? = nil,
+        // The app gives it the files to watch. Tests and previews leave those of this Mac alone.
+        authWatcher     : any ProviderAuthWatching = ProviderAuthWatcher(markers: []),
         profileStore    : ProviderProfileStore = ProviderProfileStore(),
         mcpStore        : MCPServerStore = MCPServerStore(),
         preferencesStore : PreferencesStore = PreferencesStore(),
@@ -129,6 +133,7 @@ final class AppServices {
         self.permissionPolicy = permissionPolicy
         self.permissionBridge = bridge
         self.acpRegistry      = registry
+        self.authWatcher      = authWatcher
         self.preferencesStore  = preferencesStore
         self.shortcutStore     = shortcutStore
         self.conversationStore = conversationStore
@@ -257,6 +262,19 @@ final class AppServices {
         Task {
             await refreshUsageDigest()
         }
+    }
+
+    /// Turns an agent on or off. One that is off is not offered to chats; those it already answers in go on.
+    func setAgent(_ provider: ModelProvider, isEnabled: Bool) {
+        var preferences = appPreferences
+        if isEnabled {
+            preferences.disabledProviders.remove(provider)
+        } else {
+            preferences.disabledProviders.insert(provider)
+        }
+        guard preferences != appPreferences else { return }
+
+        saveAppPreferences(preferences)
     }
 
     func shortcut(for action: ShortcutAction) -> ShortcutBinding {

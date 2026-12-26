@@ -60,6 +60,21 @@ struct ProviderListModelTests {
         #expect(model().0.list.phase == .loading)
     }
 
+    @Test("One that is off says so and is of no count, and is what it was once it is on")
+    func enablement() async {
+        let (model, _) = model()
+        #expect(model.badge(of: .claudeCode, disabled: [.claudeCode]) == .disabled)
+        await model.refresh()
+        let all = model.tally(disabled: [])
+        #expect(all == ProviderTally(ProviderAgent.order.compactMap(model.badge)))
+        #expect(all.ready == 1)
+        #expect(model.badge(of: .claudeCode, disabled: [.claudeCode]) == .disabled)
+        #expect(model.badge(of: .openCode, disabled: [.claudeCode]) == .notFound)
+        #expect(model.tally(disabled: [.claudeCode]).ready == 0)
+        #expect(model.tally(disabled: [.claudeCode]).notFound == all.notFound)
+        #expect(model.badge(of: .claudeCode, disabled: []) == .ready)
+    }
+
     @Test("The card is as tall while it loads as it is once it is read")
     func height() async {
         let (model, _) = model()

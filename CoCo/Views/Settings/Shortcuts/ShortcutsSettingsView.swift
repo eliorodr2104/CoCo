@@ -9,12 +9,9 @@ struct ShortcutsSettingsView: View {
     @State
     private var errorMessage: String?
 
-    @State
-    private var isAskingToReset = false
-
-    private var isCustomized: Bool {
-        services.shortcuts != ShortcutBindingsStore.defaults
-    }
+    /// Set by the button in the window's toolbar.
+    @Binding
+    var isAskingToReset: Bool
 
     var body: some View {
         SettingsPane {
@@ -60,31 +57,12 @@ struct ShortcutsSettingsView: View {
                 }
             }
         }
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    isAskingToReset = true
-                } label: {
-                    Image(systemName: "arrow.counterclockwise")
-                        .font(.system(size: 12, weight: .medium))
-                        .opacity(isCustomized ? 1 : 0.4)
-                        .frame(width: SettingsRowMetrics.toolbarHeight, height: SettingsRowMetrics.toolbarHeight)
-                        .contentShape(Circle())
-                        .glassEffect(.regular.interactive(isCustomized), in: .circle)
-                }
-                .buttonStyle(SteadyButtonStyle())
-                .disabled(!isCustomized)
-                .help("Reset All Shortcuts")
-                .accessibilityLabel("Reset All Shortcuts")
-                .confirmationDialog("Reset all shortcuts?", isPresented: $isAskingToReset) {
-                    Button("Reset All Shortcuts", role: .destructive) {
-                        apply { try await $0.resetAll() }
-                    }
-                } message: {
-                    Text("Every shortcut goes back to its default.")
-                }
+        .confirmationDialog("Reset all shortcuts?", isPresented: $isAskingToReset) {
+            Button("Reset All Shortcuts", role: .destructive) {
+                apply { try await $0.resetAll() }
             }
-            .sharedBackgroundVisibility(.hidden)
+        } message: {
+            Text("Every shortcut goes back to its default.")
         }
     }
 
@@ -139,7 +117,7 @@ struct ShortcutsSettingsView: View {
 }
 
 #Preview("Shortcuts Settings · Dark") {
-    ShortcutsSettingsView(services: .makePreviewServices())
+    ShortcutsSettingsView(services: .makePreviewServices(), isAskingToReset: .constant(false))
         .frame(width: 640, height: 640)
         .preferredColorScheme(.dark)
 }

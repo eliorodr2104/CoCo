@@ -11,6 +11,8 @@ struct ProviderAgentHeader: View {
     /// Nil until it was looked for.
     let agent   : ProviderAgent?
     let badge   : ProviderBadge?
+    @Binding
+    var isOn    : Bool
     let isOpen  : Bool
     let action  : () -> Void
 
@@ -20,50 +22,71 @@ struct ProviderAgentHeader: View {
     @Environment(\.accessibilityReduceMotion)
     private var reducesMotion
 
+    /// One CoCo cannot start is off as it is.
+    private var canBeOn: Bool {
+        agent?.profile != nil || ProviderProfile.defaultProfiles[provider] != nil
+    }
+
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                ProviderIconTile(provider: provider, badge: badge)
+        HStack(spacing: 12) {
+            Button(action: action) {
+                HStack(spacing: 12) {
+                    ProviderIconTile(provider: provider, badge: badge)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 7) {
-                        Text(provider.title)
-                            .font(.system(size: 13, weight: .medium))
-                            .fixedSize()
-                        kind
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 7) {
+                            Text(provider.title)
+                                .font(.system(size: 13, weight: .medium))
+                                .fixedSize()
+                            kind
+                        }
+                        .frame(height: 16)
+                        place
+                            .frame(height: 14)
                     }
-                    .frame(height: 16)
-                    place
-                        .frame(height: 14)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
-                ZStack(alignment: .trailing) {
-                    if let badge {
-                        ProviderBadgeView(badge: badge)
-                            .transition(.opacity)
-                    } else {
-                        ProviderShimmer(width: 68, height: ProviderBadgeView.height)
-                            .fixedSize()
-                            .transition(.opacity)
+                    ZStack(alignment: .trailing) {
+                        if let badge {
+                            ProviderBadgeView(badge: badge)
+                                .transition(.opacity)
+                        } else {
+                            ProviderShimmer(width: 68, height: ProviderBadgeView.height)
+                                .fixedSize()
+                                .transition(.opacity)
+                        }
                     }
                 }
-
-                SettingsChevron(isOpen: isOpen)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, SettingsRowMetrics.inset)
-            .frame(height: Self.height)
-            .background(Color.primary.opacity(isHovered ? SettingsInk.selected / 2 : 0))
-            .contentShape(Rectangle())
+            .buttonStyle(SteadyButtonStyle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(spokenFacts)
+            .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(.default, action)
+
+            Toggle("\(provider.title) enabled", isOn: $isOn)
+                .labelsHidden()
+                .toggleStyle(.settings)
+                .help(isOn ? "Enabled: new chats can go to \(provider.title)" : "Disabled: left out of new chats. Those it answers in go on")
+                // Its place is kept, for the badges to be in one line.
+                .opacity(canBeOn ? 1 : 0)
+                .disabled(!canBeOn)
+                .accessibilityHidden(!canBeOn)
+
+            // The row's own button says so already.
+            SettingsChevron(isOpen: isOpen)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .onTapGesture(perform: action)
         }
-        .buttonStyle(SteadyButtonStyle())
+        .padding(.horizontal, SettingsRowMetrics.inset)
+        .frame(height: Self.height)
+        .background(Color.primary.opacity(isHovered ? SettingsInk.selected / 2 : 0))
         .onHover { isHovered = $0 }
         .animation(reducesMotion ? nil : .smooth(duration: 0.3), value: agent == nil)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(spokenFacts)
-        .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction(.default, action)
     }
 
     /// How it connects, and its version when the place it is in tells.

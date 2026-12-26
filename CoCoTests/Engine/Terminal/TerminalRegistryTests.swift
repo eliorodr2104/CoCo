@@ -52,6 +52,25 @@ struct TerminalRegistryTests {
         #expect(running.terminations == 0)
     }
 
+    @Test("Each end is told, of a shell or of its terminal, and none of a shutdown")
+    func tellsOfEnds() async throws {
+        let registry = TerminalRegistry(engine: StubTerminalEngine())
+        let ends     = Mutex(0)
+        await registry.setOnEnd { ends.withLock { $0 += 1 } }
+        let exits  = try await add(to: registry, one)
+        let closed = try await add(to: registry, one)
+        _ = try await add(to: registry, two)
+        #expect(ends.withLock { $0 } == 0)
+
+        exits.exit(at: .now)
+        try await TerminalBench.wait { ends.withLock { $0 } == 1 }
+        await registry.removeAndTerminate(id: closed.id)
+        #expect(ends.withLock { $0 } == 2)
+        await registry.removeAndTerminate(id: UUID())
+        await registry.shutdownAll()
+        #expect(ends.withLock { $0 } == 2)
+    }
+
     @Test("Room is made as soon as one too many ends, with none made after it and none that runs let go")
     func prunesAtOnce() async throws {
         let registry = TerminalRegistry(engine: StubTerminalEngine())

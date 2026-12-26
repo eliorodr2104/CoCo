@@ -16,8 +16,8 @@ final class ChatToolbarModel {
         let count : Int
     }
 
-    /// The room left and right of the title for the window's buttons and the chat's.
-    private static let trailing: CGFloat = 130
+    /// The room left and right of the title for the window's buttons, and for the chat's with the title's own margins.
+    private static let trailing = 118 + ChatTitle.leading + ChatTitle.trailing
     private static let windowButtons: CGFloat = 90
 
     private(set) var git: GitSummary?
@@ -25,6 +25,14 @@ final class ChatToolbarModel {
     private(set) var folderStatus: WorkspaceStatus?
     /// The most the title takes.
     private(set) var titleWidth: CGFloat = 320
+
+    /// How much of `Details` is in the window: what is right of the chat. Read only by their part of the toolbar, as it
+    /// changes at each step of their opening.
+    var detailsWidth: CGFloat { max(0, windowEdge - paneEdge) }
+
+    /// The right edges of the window and of the chat in it.
+    var windowEdge: CGFloat = 0
+    private var paneEdge: CGFloat = 0
 
     private let service: GitWorkspaceService
     private var folder : URL?
@@ -60,6 +68,7 @@ final class ChatToolbarModel {
     /// Follows the chat's pane, in steps, so that resizing a window does not lay the title out at every point. `taken` is
     /// the room of whatever else came to the toolbar.
     func place(in pane: CGRect, taken: CGFloat = 0) {
+        if pane.maxX != paneEdge { paneEdge = pane.maxX }
         let room = pane.width - Self.trailing - taken - max(0, Self.windowButtons - pane.minX)
         let step = max(80, (room / 16).rounded(.down) * 16)
         if step != titleWidth { titleWidth = step }

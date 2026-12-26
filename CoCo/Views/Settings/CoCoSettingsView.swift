@@ -13,6 +13,13 @@ struct CoCoSettingsView: View {
     @State
     private var navigation: SettingsNavigation
 
+    /// What the open Providers go by, for the toolbar's button.
+    @State
+    private var providers: ProviderListModel?
+
+    @State
+    private var isAskingToResetShortcuts = false
+
     init(
         services  : AppServices,
         navigation: SettingsNavigation? = nil
@@ -36,14 +43,20 @@ struct CoCoSettingsView: View {
                 .navigationSubtitle(navigation.tab.subtitle)
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
-                        SettingsScopeMenu(services: services, navigation: navigation)
-                            // Its margin is for the window's edge. In Providers the refresh button comes after it.
-                            .padding(.trailing, navigation.tab == .providers ? -8 : 0)
+                        SettingsToolbarRow(
+                            services       : services,
+                            navigation     : navigation,
+                            providers      : providers,
+                            isAskingToReset: $isAskingToResetShortcuts
+                        )
                     }
                     .sharedBackgroundVisibility(.hidden)
                 }
         }
         .background { SettingsToolbarStyle() }
+        .background {
+            WindowLeaveReader { services.authWatcher.note(.leftSettings) }
+        }
         .environment(\.cocoTheme, services.activeTheme)
         .environment(
             \.editorTypography,
@@ -85,11 +98,11 @@ struct CoCoSettingsView: View {
         switch tab {
         case .general:     GeneralSettingsView(services: services)
         case .appearance:  AppearanceSettingsView(services: services)
-        case .shortcuts:   ShortcutsSettingsView(services: services)
+        case .shortcuts:   ShortcutsSettingsView(services: services, isAskingToReset: $isAskingToResetShortcuts)
         case .voice:       VoiceTranscriptSettingsView(services: services)
         case .projects:    ProjectsSettingsView(services: services)
         case .git:         GitSettingsView(services: services)
-        case .providers:   ProviderSettingsView(services: services)
+        case .providers:   ProviderSettingsView(services: services) { providers = $0 }
         case .mcpTools:    MCPServersView(services: services)
         case .browser:     BrowserSettingsView(services: services)
         case .permissions: PermissionsDiagnosticsView(services: services)

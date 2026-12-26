@@ -62,7 +62,7 @@ extension ConversationTurnIsolationTests {
         vm.onTurnStarted  = { sidebar.updateStatus(.working, for: $0, provider: $1) }
         vm.onTurnFinished = { sidebar.updateStatus(.finished, for: $0) }
         vm.onAnswered     = { sidebar.noteReply(in: $0) }
-        vm.onTurnFailed   = { sidebar.updateStatus(.error, for: $0) }
+        vm.onTurnFailed   = { sidebar.updateStatus(.error, for: $0.conversationID) }
         vm.onAwaitingChange = { [weak vm] id, isAwaiting in
             if isAwaiting {
                 sidebar.updateStatus(.waiting, for: id)

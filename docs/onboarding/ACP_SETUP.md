@@ -45,6 +45,37 @@ Onboarding should mark each provider as one of:
 - **Claude Code (`claude`):** Run `claude` once in Terminal to sign in via subscription or API key.
 - **Codex (`codex`):** Run `codex login` in Terminal to sign in.
 
+### How a sign-in is noticed
+
+`ProviderAuthWatcher` tells the model picker when to look again. It has no timer, starts no process and never opens a
+file to read it. Of a marker it asks only whether it is there, which file it is and when it last changed (`stat`), and
+the system tells when that is worth asking (`O_EVTONLY` with a dispatch source).
+
+| Agent | File watched | Signed in | Signed out |
+| --- | --- | --- | --- |
+| Codex | `~/.codex/auth.json` | The file comes or changes | The file goes, or a chat is refused |
+| OpenCode | `~/.local/share/opencode/auth.json` | The file comes or changes | The file goes, or a chat is refused |
+| Kimi | `~/.kimi-code/credentials/managed:kimi-code.json` | The file comes or changes | The file goes, or a chat is refused |
+| Gemini | `~/.gemini/oauth_creds.json` | The file comes or changes | The file goes, or a chat is refused |
+| Claude Code | None: the macOS Keychain | Only at run time | Only at run time, a chat is refused |
+| Antigravity | None: no documented file | Only at run time | Only at run time, a chat is refused |
+| Mistral | None: the keychain, or a `.env` that holds other secrets too | Only at run time | Only at run time, a chat is refused |
+
+- **At run time** means that only the agent knows. One that refused is left out of the picker, and is offered again after
+  an event that can have signed somebody in. The next message tells whether it did.
+- **Such events** are a terminal that is put away or whose shell ends, Settings being left, and `Refresh` in Settings.
+  An answer, or a test in Settings that connects, settles it. A window that becomes key has the files and the
+  installed agents looked at again, and does not by itself bring back an agent that refused.
+- **Events that come together** are one reading, a quarter of a second after the first and at least two seconds after the
+  reading before it.
+- **A file that was never seen** says nothing: Codex can keep its sign-in in the keychain, and newer versions of OpenCode
+  in a database. Such an agent is known at run time only, as those without a file are.
+- **Only the default places are watched.** A profile that moves them, as with `CODEX_HOME`, is known at run time only.
+- **An agent turned off in Settings** is not offered, opened ahead or looked for by the model picker. Chats it already
+  answers in go on with it.
+
+The file of Gemini is known from its source and not from its documentation, so it can move without notice.
+
 ## 4. Permission Handling
 
 - Native ACP agents (`.acp`) send bidirectional `session/request_permission` requests.

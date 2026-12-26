@@ -11,7 +11,8 @@ import SwiftUI
 
     init() {
         let updates = Self.makeUpdates()
-        let shell   = ShellModel(services: AppServices(updates: updates))
+        let watcher = ProviderAuthWatcher(markers: Self.isRunForReal ? ProviderAuthMarker.known() : [])
+        let shell   = ShellModel(services: AppServices(authWatcher: watcher, updates: updates))
         shell.conversation.preopenDelay = .milliseconds(300)
         _shell = State(initialValue: shell)
         delegate.beforeQuit = {
@@ -29,12 +30,16 @@ import SwiftUI
         delegate.afterLaunch     = { updates.start() }
     }
 
+    /// Not for tests, nor for previews.
+    private static var isRunForReal: Bool {
+        let environment = ProcessInfo.processInfo.environment
+        return environment["XCTestConfigurationFilePath"] == nil && environment["XCODE_RUNNING_FOR_PREVIEWS"] != "1"
+    }
+
     /// Tests and previews have no updater and keep no history: nothing goes to the network, nor to the disk.
     private static func makeUpdates() -> UpdateModel {
-        let environment = ProcessInfo.processInfo.environment
-        guard environment["XCTestConfigurationFilePath"] == nil, environment["XCODE_RUNNING_FOR_PREVIEWS"] != "1" else {
-            return UpdateModel()
-        }
+        guard isRunForReal else { return UpdateModel() }
+
         #if DEBUG
         let updater: any SoftwareUpdating = DebugUpdater()
         #else

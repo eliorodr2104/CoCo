@@ -35,8 +35,8 @@ final class ConversationViewModel {
     /// Called when a response came whole, and not when it was stopped.
     var onAnswered: ((_ conversationID: UUID) -> Void)?
 
-    /// Called when a live response fails so the sidebar can mark the thread as errored.
-    var onTurnFailed: ((_ conversationID: UUID) -> Void)?
+    /// Called when a live response fails, with why, so the sidebar can mark the thread as errored.
+    var onTurnFailed: ((TurnFailure) -> Void)?
 
     /// Called when a live response starts running so the sidebar can show the working status.
     var onTurnStarted: ((_ conversationID: UUID, _ provider: ModelProvider) -> Void)?
@@ -1513,7 +1513,7 @@ final class ConversationViewModel {
                 guard ProviderTurnAdapter.shortfall(of: stopReason) == nil else {
                     self.endTurn(in: activeConversationID)
                     self.reportUsage(of: turn, failed: true, usage: usage)
-                    self.onTurnFailed?(activeConversationID)
+                    self.onTurnFailed?(TurnFailure(conversationID: activeConversationID, provider: provider, error: nil))
                     return
                 }
                 let next = self.takeNextItem(in: activeConversationID)
@@ -1563,7 +1563,11 @@ final class ConversationViewModel {
                 self.transcript.refresh()
                 self.endTurn(in: activeConversationID)
                 self.reportUsage(of: turn, failed: true, usage: usage)
-                self.onTurnFailed?(activeConversationID)
+                self.onTurnFailed?(TurnFailure(
+                    conversationID: activeConversationID,
+                    provider      : provider,
+                    error         : error as? ProviderError
+                ))
             }
         }
     }
@@ -1630,6 +1634,11 @@ final class ConversationViewModel {
     func stopPreopening() {
         for preopening in preopenings.values { preopening.task.cancel() }
         preopenings.removeAll()
+    }
+
+    /// Has agents opened ahead again that could not be: something changed since, as a sign-in does.
+    func retryPreopening(with providers: Set<ModelProvider>) {
+        unopenedProviders.subtract(providers)
     }
 
     /// Fails without a word: the message that needs the session tries again, and tells.

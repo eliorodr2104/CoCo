@@ -148,6 +148,22 @@ struct InspectorEmptyStateTests {
 
     private static let sections = GitSection.allCases.map(InspectorCard.section)
 
+    @Test("A name and a line are over the cards, and take no more than their own room")
+    func heading() {
+        #expect(InspectorEmptyState.title == "Details")
+        #expect(InspectorEmptyState.intro == "Add views and tools beside this chat.")
+        #expect(![InspectorEmptyState.title, InspectorEmptyState.intro].contains { $0.contains("\u{2014}") })
+
+        func height(of view: some View) -> CGFloat { NSHostingView(rootView: view.fixedSize()).fittingSize.height }
+        let state = InspectorEmptyState(hasFolder: true, isRepository: true, onOpen: { _ in }, onNewTerminal: {}, onChooseFolder: nil)
+        let cards = BalancedCardGrid(items: InspectorCard.all(offersTerminal: true), minColumnWidth: 88, spacing: 8) { card in
+            InspectorCardButton(card: card) {}
+        }
+        .frame(width: 304)
+        let above = NSHostingView(rootView: state.frame(width: 360).fixedSize()).fittingSize.height - 32 - height(of: cards)
+        #expect((45 ... 75).contains(above), "\(above)")
+    }
+
     @Test("There is a card for each part of the project, and one for a terminal only where one can be opened")
     func cards() {
         #expect(InspectorCard.all(offersTerminal: false) == Self.sections)

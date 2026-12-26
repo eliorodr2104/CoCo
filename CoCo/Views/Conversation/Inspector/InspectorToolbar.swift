@@ -2,41 +2,30 @@
 import SwiftUI
 
 /// The part of the window's toolbar over `Details`: their tabs, what opens another, and the button that puts them away.
-/// The button is there without them too, at the same place. A toolbar keeps what a closed column brought to it, so the
-/// rest is taken out by hand. It follows the column in a body of its own.
+/// The button is there without them too, at the same place.
+///
+/// It is one item for as long as the window is there. Items that come and go are laid out at once, which had the chat's
+/// buttons in the middle of the chat before the column was there, and a button given another item can not morph.
 struct InspectorToolbar: ToolbarContent {
-
-    /// What is right of the tabs, to the window's edge.
-    private static let trailing: CGFloat = 89
-    /// How far before the column the room of the tabs begins, for the chat's own buttons to end before it too.
-    private static let lead    : CGFloat = 4
 
     let strip: InspectorTabStrip
     let add  : InspectorAddMenu
 
-    /// Of the column.
+    /// Of the column, all of it.
     @Binding
     var width: CGFloat
+
+    /// How much of it is in the window.
+    let shownWidth: () -> CGFloat
 
     @Binding
     var isPresented: Bool
 
     var body: some ToolbarContent {
-        if isPresented {
-            // There without a tab too, or the chat's buttons would be over the column.
-            ToolbarItem(placement: .primaryAction) {
-                strip
-                    .padding(.leading, 2 * Self.lead)
-                    .frame(width: max(width, ChatInspector.minimumWidth) - Self.trailing + Self.lead)
-            }
-            .sharedBackgroundVisibility(.hidden)
+        ToolbarItem(placement: .primaryAction) {
+            InspectorToolbarRow(strip: strip, add: add, width: $width, shownWidth: shownWidth, isPresented: $isPresented)
         }
-
-        ToolbarItemGroup(placement: .primaryAction) {
-            if isPresented { add }
-
-            DetailsButton(isPresented: $isPresented)
-        }
+        .sharedBackgroundVisibility(.hidden)
     }
 }
 #endif

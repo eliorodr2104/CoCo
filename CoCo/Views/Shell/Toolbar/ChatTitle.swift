@@ -5,6 +5,10 @@ import SwiftUI
 /// folder has nothing to stand on, and offers to choose one.
 struct ChatTitle: View {
 
+    /// Between the sidebar's edge, or the window's buttons, and the words.
+    static let leading : CGFloat = 14
+    static let trailing: CGFloat = 6
+
     let title    : String
     let project  : String
     let git      : GitSummary?
@@ -49,7 +53,8 @@ struct ChatTitle: View {
                 .foregroundStyle(.secondary)
             }
         }
-        .padding(.horizontal, 6)
+        .padding(.leading, Self.leading)
+        .padding(.trailing, Self.trailing)
     }
 
     private var name: some View {

@@ -7,6 +7,9 @@ struct InspectorEmptyState: View {
     /// Three cards fit beside each other, and four are two over two.
     private static let width: CGFloat = 304
 
+    static let title = "Details"
+    static let intro = "Add views and tools beside this chat."
+
     let hasFolder     : Bool
     /// Taken for one until it is known not to be.
     let isRepository  : Bool
@@ -18,9 +21,15 @@ struct InspectorEmptyState: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Text("Add views and tools beside this chat.")
-                .font(.system(size: 13))
-                .foregroundStyle(.primary)
+            VStack(spacing: 5) {
+                Text(Self.title)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .accessibilityAddTraits(.isHeader)
+                Text(Self.intro)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color(ComposerBox.quietLabel))
+            }
 
             BalancedCardGrid(
                 items         : InspectorCard.all(offersTerminal: onNewTerminal != nil),
@@ -49,7 +58,6 @@ struct InspectorEmptyState: View {
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Details")
     }
 
     private func open(_ card: InspectorCard) {

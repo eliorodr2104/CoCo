@@ -66,6 +66,33 @@ struct DetailsWindowTests {
         await bench.close()
     }
 
+    @Test("As they open and close, the chat's last button goes with the edge of its pane and never ahead of it")
+    func way() async throws {
+        bench.window.orderFrontRegardless()
+        try await bench.wait { bench.toolbarItems.count == 3 }
+        try await bench.rest()
+        let closed = bench.toolbarItems
+        for isOpen in [true, false] {
+            model.showsDetails = isOpen
+            let limit = ContinuousClock.now + .milliseconds(700)
+            while ContinuousClock.now < limit {
+                let items = bench.toolbarItems
+                // Nothing is added or taken away: AppKit would move everything else at once for it.
+                try #require(items.count == 3)
+                let edge = min(bench.window.frame.width - model.toolbar.detailsWidth, closed[1].maxX)
+                // One of them can be a frame behind the other.
+                #expect(abs(items[1].maxX - edge) < 150, "\(items[1].maxX) at \(edge)")
+                #expect(items[0].minX == closed[0].minX)
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            // The toolbar's own room between two items is before the column.
+            let end = isOpen ? bench.window.frame.width - ChatInspector.width - 8 : closed[1].maxX
+            #expect(abs(bench.toolbarItems[1].maxX - end) <= 1)
+        }
+        #expect(bench.toolbarItems == closed)
+        await bench.close()
+    }
+
     @Test("A terminal gets the keyboard as it is opened, chosen again, or asked for while Details are closed")
     func focus() async throws {
         func hasKeyboard(_ id: UUID) -> Bool {

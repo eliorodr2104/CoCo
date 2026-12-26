@@ -6,6 +6,8 @@ import SwiftUI
 struct ProviderSettingsView: View {
 
     let services: AppServices
+    /// Gives what the list goes by to the window, whose toolbar has the button that refreshes it.
+    let onShow  : (ProviderListModel) -> Void
 
     @State
     private var model: ProviderListModel
@@ -22,9 +24,11 @@ struct ProviderSettingsView: View {
 
     init(
         services: AppServices,
-        model   : ProviderListModel? = nil
+        model   : ProviderListModel? = nil,
+        onShow  : @escaping (ProviderListModel) -> Void = { _ in }
     ) {
         self.services = services
+        self.onShow   = onShow
         _model = State(
             initialValue: model ?? ProviderListModel(registry: services.acpRegistry, diagnostics: services.diagnostics)
         )
@@ -34,6 +38,8 @@ struct ProviderSettingsView: View {
         SettingsPane {
             ProviderAgentsSection(
                 model       : model,
+                disabled    : services.appPreferences.disabledProviders,
+                onToggle    : { services.setAgent($0, isEnabled: $1) },
                 onSetUp     : { services.isOnboardingPresented = true },
                 openProvider: $openProvider
             )
@@ -42,14 +48,7 @@ struct ProviderSettingsView: View {
                 APIProfileSection(stores: services.apiProfiles, store: store, kind: $shownProfile)
             }
         }
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                ProviderRefreshButton(isBusy: model.list.phase != .ready) {
-                    Task { await model.refresh() }
-                }
-            }
-            .sharedBackgroundVisibility(.hidden)
-        }
+        .onAppear { onShow(model) }
         .task {
             // Until then how the agents are started is not what the person saved.
             await services.restoration?.value

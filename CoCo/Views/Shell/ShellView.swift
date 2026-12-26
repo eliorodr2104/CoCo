@@ -258,6 +258,11 @@ struct ShellView: View {
                             max  : 680
                         )
                 }
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.frame(in: .global).maxX
+                } action: { edge in
+                    toolbar.windowEdge = edge
+                }
                 .modifier(
                     ProjectChangesReader(
                         services    : services,
@@ -325,6 +330,9 @@ struct ShellView: View {
         .onChange(of: services.apiProfiles.map(\.configuration), initial: true) {
             model.offerAPIProfiles()
         }
+        .onChange(of: services.appPreferences.disabledProviders) {
+            model.followDisabledProviders()
+        }
         #endif
     }
 
@@ -387,6 +395,7 @@ struct ShellView: View {
             isInUse           : model.isInUse,
             onChooseFolder    : activeProject.map { project in { chooseFolder(for: project.id) } },
             isPresented       : $model.showsDetails,
+            shownWidth        : { [toolbar] in toolbar.detailsWidth },
             dockedTerminals   : showsSample ? [] : terminals.dockedSessions(in: model.terminalScope),
             selectedTerminalID: $model.selectedTerminalID,
             terminals         : terminals,

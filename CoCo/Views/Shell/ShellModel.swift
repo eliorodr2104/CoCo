@@ -159,12 +159,12 @@ final class ShellModel {
             self?.sidebar.noteReply(in: id)
             self?.noteAnswer(in: id)
         }
-        conversation.onTurnFailed = { [weak self] id in
+        conversation.onTurnFailed = { [weak self] failure in
             self?.sidebar.updateStatus(
                 .error,
-                for: id
+                for: failure.conversationID
             )
-            self?.noteFailure(in: id)
+            self?.noteFailure(failure)
         }
         conversation.onTurnMeasured = { [weak services] turn, measure in
             services?.recordTurn(turn, measure)
@@ -216,6 +216,7 @@ final class ShellModel {
         // What is being written keeps the model it was written for.
         if !isResuming {
             applyPreferredProvider()
+            leaveDisabledProvider()
         }
     }
 
@@ -261,9 +262,27 @@ final class ShellModel {
         guard sidebar.selectedThreadID == nil,
               let projectID = sidebar.draftProjectID,
               let provider = services.projectOverrides[projectID]?.preferredProvider,
+              !services.appPreferences.disabledProviders.contains(provider),
               composer.modelSelection.provider != provider else { return }
 
-        let info = composer.catalogues[provider]?.first
+        choose(provider)
+    }
+
+    /// Has a chat not begun yet start with an agent that is on, once it is known which are here. One that began, or that
+    /// something is written for, keeps what it has.
+    func leaveDisabledProvider() {
+        let composer = conversation.composer
+        guard agents != nil, sidebar.selectedThreadID == nil, conversation.draft(for: conversation.conversationID)?.hasContent != true,
+              services.appPreferences.disabledProviders.contains(composer.modelSelection.provider),
+              let provider = composer.offeredProviders.first else { return }
+
+        choose(provider)
+    }
+
+    /// Selects the first model of `provider`, as it is before anybody chooses.
+    private func choose(_ provider: ModelProvider) {
+        let composer = conversation.composer
+        let info     = composer.catalogues[provider]?.first
         guard let model = info?.id ?? provider.defaultModels.first else { return }
 
         composer.selectModel(
@@ -324,6 +343,7 @@ final class ShellModel {
             drafts: isFromHistory ? snapshot.typedDrafts : conversation.snapshotDrafts()
         )
         isRestored = true
+        leaveDisabledProvider()
         await followChanges()
     }
 

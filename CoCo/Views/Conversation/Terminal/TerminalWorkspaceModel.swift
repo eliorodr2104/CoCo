@@ -63,6 +63,10 @@ final class TerminalWorkspaceModel {
     /// The terminal the person just asked for, which gets the keyboard once it is there: see `TerminalFocus`.
     private(set) var awaitsFocus: UUID?
 
+    /// Called when the person puts a terminal away. Its shell can go on, with what was run in it over.
+    @ObservationIgnored
+    var onHide: (() -> Void)?
+
     private let registry: TerminalRegistry
 
     init(registry: TerminalRegistry) {
@@ -201,9 +205,10 @@ final class TerminalWorkspaceModel {
 
     /// Puts the card away. A shell that runs goes on in the background, and one that ended goes with the card.
     func hideCard(in scope: TerminalScope) {
-        guard card(in: scope) != nil else { return }
+        guard let card = card(in: scope) else { return }
 
         change(scope) { $0.card = nil }
+        if case .session = card { onHide?() }
     }
 
     // MARK: Ending

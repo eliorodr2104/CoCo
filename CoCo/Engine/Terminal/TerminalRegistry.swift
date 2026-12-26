@@ -22,6 +22,9 @@ actor TerminalRegistry {
     /// Those the last `shutdownAll()` could not end in the time they had. The others are known to be gone.
     private(set) var stuckSessions: Set<UUID> = []
 
+    /// Told of each shell that ended, by itself or because its terminal was closed, and of none that a shutdown ends.
+    private var onEnd: (@Sendable () -> Void)?
+
     var isShuttingDown: Bool { shutdowns > 0 }
 
     /// `maxExitedSessions` is how many terminals whose shell ended are kept to be read, over all chats.
@@ -35,6 +38,10 @@ actor TerminalRegistry {
 
     deinit {
         watches.values.forEach { $0.cancel() }
+    }
+
+    func setOnEnd(_ onEnd: (@Sendable () -> Void)?) {
+        self.onEnd = onEnd
     }
 
     func sessions(for scope: TerminalScope) -> [any TerminalSessionProtocol] {
@@ -67,7 +74,7 @@ actor TerminalRegistry {
         sessions.append(session)
         watches[session.id] = Task { [weak self, weak session] in
             for await hasExited in Observations({ @MainActor [weak session] in session?.hasExited ?? true }) where hasExited {
-                await self?.pruneExited()
+                await self?.noteExit()
                 return
             }
         }
@@ -116,6 +123,12 @@ actor TerminalRegistry {
                 stuckSessions.insert(session.id)
             }
         }
+        if !matching.isEmpty, !isShuttingDown { onEnd?() }
+    }
+
+    private func noteExit() async {
+        onEnd?()
+        await pruneExited()
     }
 
     /// Those that ended longest ago make room, and never one that runs, or that waits to. One on screen goes after those

@@ -26,6 +26,9 @@ struct ChatInspector: View {
 
     /// Whether the column is there. Only its part of the toolbar follows it.
     var isPresented: Binding<Bool> = .constant(true)
+    /// How much of the column is in the window, at each step of its opening. The column itself is not told: AppKit
+    /// slides it in as wide as it will be. Only its part of the toolbar asks.
+    var shownWidth : () -> CGFloat = { ChatInspector.width }
 
     /// The terminals of the chat on screen that are docked here, in the order of their tabs. One that is closed has to
     /// leave them as its end begins, not once it is over.
@@ -104,6 +107,7 @@ struct ChatInspector: View {
             ),
             add        : InspectorAddMenu(onOpen: { choose(.section($0)) }, onNewTerminal: onNewTerminal),
             width      : $columnWidth,
+            shownWidth : shownWidth,
             isPresented: isPresented
         )
     }

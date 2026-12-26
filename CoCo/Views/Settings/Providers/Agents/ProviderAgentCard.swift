@@ -6,16 +6,24 @@ struct ProviderAgentCard: View {
 
     let provider: ModelProvider
     let model   : ProviderListModel
+    let badge   : ProviderBadge?
+    let isOn    : Binding<Bool>
     let isOpen  : Bool
     let onOpen  : () -> Void
     let onSetUp : () -> Void
 
     var body: some View {
         let agent = model.list.agents[provider]
-        let badge = model.badge(of: provider)
 
         VStack(spacing: 0) {
-            ProviderAgentHeader(provider: provider, agent: agent, badge: badge, isOpen: isOpen, action: onOpen)
+            ProviderAgentHeader(
+                provider: provider,
+                agent   : agent,
+                badge   : badge,
+                isOn    : isOn,
+                isOpen  : isOpen,
+                action  : onOpen
+            )
             if isOpen, let agent {
                 ProviderAgentDetail(agent: agent, model: model, onSetUp: onSetUp)
                     .padding(.horizontal, 12)

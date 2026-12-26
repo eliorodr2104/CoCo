@@ -40,20 +40,20 @@ struct SettingsScopeMenu: View {
             .pickerStyle(.inline)
             .labelsHidden()
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: 7) {
                 Image(systemName: project == nil ? "desktopcomputer" : "folder")
-                    .font(.system(size: 11))
+                    .font(.system(size: 13))
                 Text(project?.name ?? "This Mac")
-                    .font(.system(size: 12))
+                    .font(.system(size: 13))
                     .lineLimit(1)
                     .truncationMode(.middle)
                     // A long name does not push the title away.
-                    .frame(maxWidth: 130)
+                    .frame(maxWidth: 150)
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 8, weight: .semibold))
+                    .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 14)
             .frame(height: SettingsRowMetrics.toolbarHeight)
             .opacity(isEnabled ? 1 : 0.5)
             .contentShape(Capsule())
@@ -63,8 +63,6 @@ struct SettingsScopeMenu: View {
         .menuStyle(.button)
         .buttonStyle(SteadyButtonStyle())
         .fixedSize()
-        // As far from the window's edge as the title is from the sidebar. In Shortcuts its reset button comes after.
-        .padding(.trailing, navigation.tab == .shortcuts ? 8 : 16)
         .menuIndicator(.hidden)
         .disabled(!isEnabled)
         .help(navigation.tab.isScoped ? "Whose settings are shown and changed" : "These are the same for every project")

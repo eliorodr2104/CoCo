@@ -20,6 +20,8 @@ struct InspectorAddMenu: View {
         } label: {
             Label("Open in Details", systemImage: "plus")
         }
+        // Any other style has the toolbar draw the label its own way.
+        .menuStyle(.button)
         .menuIndicator(.hidden)
         .help("Open the changes, the commits, the worktrees or a terminal")
     }

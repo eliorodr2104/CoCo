@@ -9,7 +9,7 @@ import Testing
 @Suite("Offered providers")
 struct ShellModelProvidersTests {
 
-    private nonisolated static let profiles: [ModelProvider: ProviderProfile] = [
+    nonisolated static let profiles: [ModelProvider: ProviderProfile] = [
         .codex     : ProviderProfile(provider: .codex, executable: "/bin/sh", loginHint: "codex login"),
         // Without a command to sign in with, the chat is told in other words.
         .gemini    : ProviderProfile(provider: .gemini, executable: "/bin/sh"),
@@ -17,8 +17,9 @@ struct ShellModelProvidersTests {
         .openCode  : ProviderProfile(provider: .openCode, executable: "/bin/coco-not-there"),
     ]
 
-    private func model(
+    func model(
         profiles: [ModelProvider: ProviderProfile] = ShellModelProvidersTests.profiles,
+        watcher : ProviderAuthWatcher = ProviderAuthWatcher(markers: []),
         failure : @escaping @Sendable () -> ProviderError? = { nil }
     ) -> ShellModel {
         ShellModel(
@@ -28,6 +29,7 @@ struct ShellModelProvidersTests {
                     profiles     : profiles,
                     clientFactory: { profile, _, _ in StubAgent(profile.provider, failure: failure()) }
                 ),
+                authWatcher      : watcher,
                 preferencesStore : PreferencesStore(fileURL: nil),
                 shortcutStore    : ShortcutBindingsStore(fileURL: nil),
                 conversationStore: DurableConversationStore(storageURL: nil),
@@ -35,12 +37,13 @@ struct ShellModelProvidersTests {
                 importedUsage    : UsageLedger(fileURL: nil),
                 attachmentStore  : AttachmentStore(folder: FileManager.default.temporaryDirectory.appending(path: "coco-providers-\(UUID().uuidString)")),
                 cliProxy         : CLIProxyStore(file: CLIProxyConfigurationFile(fileURL: nil)),
+                terminals        : TerminalRegistry(engine: StubTerminalEngine()),
                 stateURL         : nil
             )
         )
     }
 
-    private func waitUntil(_ isTrue: () -> Bool) async -> Bool {
+    func waitUntil(_ isTrue: () -> Bool) async -> Bool {
         let deadline = ContinuousClock.now + .seconds(8)
         while ContinuousClock.now < deadline, !isTrue() {
             try? await Task.sleep(for: .milliseconds(10))
@@ -49,7 +52,7 @@ struct ShellModelProvidersTests {
     }
 
     /// Sends a message to `provider` in a chat of its own, and waits for its end.
-    private func ask(_ provider: ModelProvider, in model: ShellModel) async {
+    func ask(_ provider: ModelProvider, in model: ShellModel) async {
         let composer = model.conversation.composer
         composer.selectModel(ModelSelection(provider: provider, model: "m"))
         composer.typedDraft = "Hello"

@@ -55,6 +55,19 @@ struct TerminalWorkspaceModelTests {
         #expect(model.card(in: scope) == nil)
     }
 
+    @Test("A terminal put away is told of once, and a card without one is not")
+    func tellsOfHiding() async throws {
+        var hidden = 0
+        model.onHide = { hidden += 1 }
+        model.noteMissingFolder(in: scope)
+        model.hideCard(in: scope)
+        #expect(hidden == 0)
+        _ = try await run()
+        model.hideCard(in: scope)
+        model.hideCard(in: scope)
+        #expect(hidden == 1)
+    }
+
     @Test("A card put away leaves its shell running, and it comes back as it was")
     func hidesAndReopens() async throws {
         let session = try await run()

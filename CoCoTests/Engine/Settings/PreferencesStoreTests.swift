@@ -4,6 +4,28 @@ import Testing
 
 struct PreferencesStoreTests {
 
+    @Test("Agents that are off stay off, and a file from before there was a switch has all of them on")
+    func disabledProviders() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "coco-disabled-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "preferences.json")
+        #expect(AppPreferences().disabledProviders.isEmpty)
+
+        var preferences = AppPreferences()
+        preferences.showsUsageOnNewChat = true
+        preferences.disabledProviders   = [.codex, .gemini]
+        try await PreferencesStore(fileURL: file).saveApp(preferences)
+        let reloaded = PreferencesStore(fileURL: file)
+        await reloaded.load()
+        #expect(await reloaded.appPreferences() == preferences)
+
+        let old = try JSONDecoder().decode(AppPreferences.self, from: Data(#"{"showsUsageOnNewChat":true}"#.utf8))
+        #expect(old.disabledProviders.isEmpty && old.showsUsageOnNewChat)
+        // One that a later version added costs nothing else.
+        let newer = try JSONDecoder().decode(AppPreferences.self, from: Data(#"{"showsUsageOnNewChat":true,"disabledProviders":["codex","someday"]}"#.utf8))
+        #expect(newer.disabledProviders == [.codex] && newer.showsUsageOnNewChat)
+    }
+
     @Test("Persists device settings and project overrides with ResolvedSetting provenance")
     func persistsAndResolvesOverrides() async throws {
         let tempDir = FileManager.default.temporaryDirectory
