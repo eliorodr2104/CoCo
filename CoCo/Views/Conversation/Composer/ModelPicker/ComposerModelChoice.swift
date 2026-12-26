@@ -45,37 +45,54 @@ nonisolated enum ComposerModelChoice {
     /// What Claude calls the model it takes when it is told none.
     private static let defaultModelID = "default"
 
+    /// Whether `id` leaves the choice to the agent of `provider`. A server may well have a model of that name.
+    private static func isPlaceholder(
+        _ id       : String,
+        of provider: ModelProvider
+    ) -> Bool {
+        id.isEmpty || id == defaultModelID && APIProfileKind(provider: provider) == nil
+    }
+
     /// Builds the complete menu content for `current`, keeping disconnected providers visible with only their active model.
+    /// Leaving the choice to the agent is not offered. A chat that never made one goes on without, and is shown so only
+    /// while there is no model to choose.
     static func menu(
         for current: ModelSelection,
         offered    : [ModelProvider],
         catalogue  : (ModelProvider) -> [ModelInfo]?
     ) -> Menu {
-        func models(of provider: ModelProvider) -> [ModelInfo] {
-            let known = provider.defaultModels.map { modelID in
+        func known(of provider: ModelProvider) -> [ModelInfo] {
+            catalogue(provider) ?? provider.defaultModels.map { modelID in
                 entry(
                     for: modelID,
                     of : provider
                 )
             }
-            guard let listed = catalogue(provider) else { return known }
-            // Leaving the choice to the agent stays possible once it told its models.
-            guard APIProfileKind(provider: provider) == nil, !listed.isEmpty, let own = known.first, own.id.isEmpty,
-                  !listed.contains(where: { $0.id.isEmpty || $0.id == defaultModelID }) else { return listed }
-
-            return [own] + listed
+        }
+        func models(of provider: ModelProvider) -> [ModelInfo] {
+            let named = known(of: provider).filter { !$0.id.isEmpty }
+            let real  = named.filter { !isPlaceholder($0.id, of: provider) }
+            return real.isEmpty ? named : real
         }
 
         let isConnected = offered.contains(current.provider)
         var ownModels   = models(of: current.provider)
-        let currentID   = current.model.isEmpty && ownModels.contains { $0.id == defaultModelID } && !ownModels.contains { $0.id.isEmpty }
+        let currentID   = current.model.isEmpty && ownModels.contains { $0.id == defaultModelID }
             ? defaultModelID
             : current.model
+        let ownKnown    = known(of: current.provider)
+        let chosen      = ownKnown.first { $0.id == current.model }
+            ?? ownKnown.first { current.model.isEmpty && $0.id == defaultModelID }
+            ?? entry(
+                for: current.model,
+                of : current.provider
+            )
 
         if !isConnected {
             ownModels = ownModels.filter { $0.id == currentID }
         }
-        if !ownModels.contains(where: { $0.id == currentID }) {
+        if !ownModels.contains(where: { $0.id == currentID }),
+           ownModels.isEmpty || !isPlaceholder(current.model, of: current.provider) {
             ownModels.insert(
                 entry(
                     for: current.model,
@@ -104,7 +121,7 @@ nonisolated enum ComposerModelChoice {
                     hasEfforts: !model.efforts.isEmpty
                 )
             },
-            efforts    : ownModels.first { $0.id == currentID }?.efforts ?? [],
+            efforts    : chosen.efforts,
             others     : otherProviders.map { provider in
                 Provider(
                     provider: provider,

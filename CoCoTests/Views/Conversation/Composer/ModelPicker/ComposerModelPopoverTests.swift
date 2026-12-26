@@ -125,6 +125,80 @@ struct ComposerModelPopoverTests {
         #expect(asked == [.codex, .codex])
     }
 
+    @Test("A model CLIProxyAPI carries is chosen among those of Codex, and the chat goes through CLIProxyAPI")
+    func choosesACarriedModel() async throws {
+        let composer = composer("plain")
+        composer.offeredProviders      = [.codex, .cliProxy]
+        composer.catalogues[.cliProxy] = [CLIProxyModel(id: "gpt-5.4").info]
+        let window = try await show(composer)
+        defer { window.close() }
+
+        try await press(.down, in: window)
+        try await press(.enter, in: window)
+        #expect(composer.modelSelection == ModelSelection(provider: .cliProxy, model: "gpt-5.4"))
+        #expect(!composer.isBrowsingModels)
+    }
+
+    // MARK: - Layout
+
+    /// Where the lists of the picker are in it, from the left: the rail, the models, and the efforts when there are any.
+    private func columns(in window: NSWindow) throws -> [ClosedRange<CGFloat>] {
+        func lists(in view: NSView) -> [NSScrollView] {
+            view.subviews.flatMap { ($0 as? NSScrollView).map { [$0] } ?? lists(in: $0) }
+        }
+        let content = try #require(window.contentView)
+        content.layoutSubtreeIfNeeded()
+        return lists(in: content)
+            .map { $0.convert($0.bounds, to: content) }
+            .sorted { $0.minX < $1.minX }
+            .map { $0.minX.rounded() ... $0.maxX.rounded() }
+    }
+
+    private func searchField(in view: NSView?) -> NSTextField? {
+        (view as? NSTextField).flatMap { $0.isEditable ? $0 : nil } ?? view?.subviews.lazy.compactMap { searchField(in: $0) }.first
+    }
+
+    @Test("The models take all the room there is, whenever the efforts beside them come and go")
+    func fillsItsWidth() async throws {
+        let composer = ComposerViewModel(
+            recipient       : "CoCo",
+            modelSelection  : ModelSelection(provider: .antigravity, model: "neon", effort: .medium),
+            offeredProviders: [.antigravity, .codex]
+        )
+        composer.showModels([ModelInfo(id: "neon", title: "Gemini Neon", efforts: [.low, .medium, .high])], of: .antigravity)
+        let width  = ComposerModelPopover.width
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: width, height: ComposerModelPopover.height),
+            styleMask  : [.titled], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: ComposerModelPopover(
+            sources: composer.modelBrowserSources, maxHeight: ComposerModelPopover.height, choose: { _, _ in }, close: {}
+        ))
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(600))
+        // Nothing gives it the keyboard in a window of its own.
+        let field = try #require(searchField(in: window.contentView))
+        #expect(window.makeFirstResponder(field))
+        try await Task.sleep(for: .milliseconds(200))
+
+        // Eight points around the models, and around the efforts and their divider.
+        let withEfforts = [0 ... 52, 60 ... width - 8 - ComposerEffortColumn.width - 8 - 1 - 8, width - 8 - ComposerEffortColumn.width ... width - 8]
+        let without     = [0 ... 52, 60 ... width - 8]
+        #expect(try columns(in: window) == withEfforts)
+
+        // Over the rail to Codex, back, and there again.
+        try await press(.left, in: window)
+        for (stroke, expected) in [(Stroke.down, without), (.up, withEfforts), (.down, without)] {
+            try await press(stroke, in: window)
+            #expect(try columns(in: window) == expected)
+        }
+        // A search goes over all of them, with no efforts beside it.
+        try await press(.up, in: window)
+        try await press(.r, in: window)
+        #expect(try columns(in: window) == without)
+    }
+
     // MARK: - The light over the word
 
     /// Red, green and blue of the word's leading and trailing half, where it is drawn.

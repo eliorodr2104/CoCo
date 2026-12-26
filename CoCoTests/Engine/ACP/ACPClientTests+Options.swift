@@ -96,6 +96,23 @@ extension ACPClientTests {
         #expect(await asked(of: transport) == [["session/set_config_option", "e", "Hyper"]])
     }
 
+    @Test("The efforts beside the models are there in whatever order they are told, and none are made up without them", arguments: ["model first", "effort first", "no effort"])
+    func readsEffortsAsAntigravityTellsThem(order: String) async throws {
+        // As `agy` 1.5.30 answers `session/new`, with fewer models.
+        let models  = choice("model", "model", now: "gemini-4-neon", of: ["gemini-4-neon", "gemini-4-carbon"])
+        let efforts = choice("thought_level", "thought_level", now: "high", of: ["low", "medium", "high", "xhigh"])
+        let (client, _) = try await open([
+            "configOptions": .array(order == "no effort" ? [models] : order == "model first" ? [models, efforts] : [efforts, models]),
+            "models"       : .object([
+                "currentModelId" : .string("gemini-4-neon-high"),
+                "availableModels": .array([.object(["modelId": .string("gemini-4-neon-high"), "name": .string("Gemini Neon (High)")])]),
+            ]),
+        ])
+        let told = await client.sessionOptions(sessionID: "s")
+        #expect(told.modelID == "gemini-4-neon" && told.availableModels.map(\.id) == ["gemini-4-neon", "gemini-4-carbon"])
+        #expect(told.availableModels.first?.efforts == (order == "no effort" ? [] : [.low, .medium, .high, .xhigh]))
+    }
+
     @Test("A session is in the mode that was chosen, and back in its first when none is any more")
     func setsTheChosenMode() async throws {
         let modes: JSONValue = .object([

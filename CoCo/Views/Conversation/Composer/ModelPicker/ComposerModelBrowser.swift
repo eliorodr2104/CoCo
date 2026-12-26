@@ -34,6 +34,15 @@ nonisolated struct ComposerModelBrowser: Equatable, Sendable {
         case setEffort(ReasoningEffort)
     }
 
+    /// ListState is what there is to say about the models a provider told.
+    enum ListState: Equatable, Sendable {
+
+        case loading
+        case failed(String)
+        case empty(String)
+        case listed
+    }
+
     /// Sources bundles the immutable snapshot used to construct the browser off the main actor.
     struct Sources: Equatable, Sendable {
 
@@ -43,15 +52,37 @@ nonisolated struct ComposerModelBrowser: Equatable, Sendable {
         var waiting        : [ModelProvider] = []
         var activeSelection: ModelSelection? = nil
         var errors         : [ModelProvider: String] = [:]
+        /// The agents that were asked, and told of no model.
+        var silent         : Set<ModelProvider> = []
+
+        func state(of provider: ModelProvider) -> ListState {
+            if waiting.contains(provider) { return .loading }
+            if let error = errors[provider] { return .failed(error) }
+
+            let known = catalogues[provider]?.map(\.id) ?? provider.defaultModels
+            guard offered.contains(provider), silent.contains(provider) || known.allSatisfy(\.isEmpty) else { return .listed }
+
+            return .empty(
+                APIProfileKind(provider: provider) == nil
+                    ? "No models reported. Try Reload or check sign-in in Settings."
+                    : "No models listed yet. Test the connection in Settings."
+            )
+        }
     }
 
     let menu   : ComposerModelChoice.Menu
+    /// The sections, each named after a provider. The models CLIProxyAPI carries are in those of their makers.
     let rail   : [ModelProvider]
     let current: ModelProvider
+    /// The section the chosen model is in.
+    let home   : ModelProvider
     /// The effort that is chosen, whether or not the model takes it.
     let effort : ReasoningEffort
 
     var waiting: [ModelProvider] = []
+
+    /// The models of CLIProxyAPI by the section they are shown in.
+    private let proxied: [ModelProvider: [ComposerModelChoice.Item]]
 
     private(set) var provider   : ModelProvider
     private(set) var query      : String = ""
@@ -65,18 +96,42 @@ nonisolated struct ComposerModelBrowser: Equatable, Sendable {
         offered    : [ModelProvider],
         catalogue  : (ModelProvider) -> [ModelInfo]?
     ) {
-        self.menu        = ComposerModelChoice.menu(
+        let menu      = ComposerModelChoice.menu(
             for      : current,
             offered  : offered,
             catalogue: catalogue
         )
-        self.rail        = ComposerModelChoice.providers(
+        let providers = ComposerModelChoice.providers(
             offered: offered,
             current: current.provider
         )
+        let carried   = current.provider == .cliProxy
+            ? menu.models
+            : menu.others.first { $0.provider == .cliProxy }?.models ?? []
+        let proxied   = Dictionary(grouping: carried) { item in
+            CLIProxyModelFamily.section(of: item.selection.model, in: providers)
+        }
+        // CLIProxyAPI gives its place to the sections its models need, and keeps one for those that fit nowhere, or for
+        // itself while it has none.
+        let rail      = providers.flatMap { provider in
+            provider != .cliProxy ? [provider] : ModelProvider.allCases.filter { section in
+                section == .cliProxy
+                    ? proxied.isEmpty || proxied[section] != nil
+                    : proxied[section] != nil && !providers.contains(section)
+            }
+        }
+        let section   = current.provider == .cliProxy
+            ? CLIProxyModelFamily.section(of: current.model, in: providers)
+            : current.provider
+        let home      = rail.contains(section) ? section : rail.first { proxied[$0] != nil } ?? section
+
+        self.menu        = menu
+        self.rail        = rail
         self.current     = current.provider
+        self.home        = home
+        self.proxied     = proxied
         self.effort      = current.effort
-        self.provider    = current.provider
+        self.provider    = home
         self.highlighted = startingHighlight
     }
 
@@ -108,7 +163,7 @@ nonisolated struct ComposerModelBrowser: Equatable, Sendable {
     /// The levels of effort of the chosen model. None while its list is not the one shown: beside other models they would
     /// seem to be theirs.
     var efforts: [ReasoningEffort] {
-        provider == current && !isSearching ? menu.efforts : []
+        provider == home && !isSearching ? menu.efforts : []
     }
 
     private var regions: [Region] {
@@ -121,18 +176,50 @@ nonisolated struct ComposerModelBrowser: Equatable, Sendable {
         }
 
         let needle = query.trimmingCharacters(in: .whitespaces)
-        return rail.flatMap { candidateProvider in
-            models(of: candidateProvider).filter { item in
-                item.title.localizedStandardContains(needle)
-                    || candidateProvider.title.localizedStandardContains(needle)
+        return rail.flatMap { section in
+            models(of: section).filter { item in
+                [item.title, section.title, item.selection.provider.title].contains { $0.localizedStandardContains(needle) }
             }
         }
     }
 
+    /// The section `item` is in.
+    func section(of item: ComposerModelChoice.Item) -> ModelProvider {
+        let provider = item.selection.provider
+        // The sections there are lead to the same one as the providers they were made of.
+        return provider == .cliProxy ? CLIProxyModelFamily.section(of: item.selection.model, in: rail) : provider
+    }
+
+    /// Whether a heading goes over the one of `rows` at `index`. The one of the section itself is there without rows too,
+    /// except in a search.
+    func startsGroup(
+        at index: Int,
+        in rows : [ComposerModelChoice.Item]
+    ) -> Bool {
+        let item = rows[index]
+        guard isSearching || item.selection.provider != section(of: item) else { return false }
+        guard index > 0 else { return true }
+
+        let previous = rows[index - 1]
+        return previous.selection.provider != item.selection.provider || section(of: previous) != section(of: item)
+    }
+
+    /// The provider a section is named after has a part in it, and not only the models CLIProxyAPI carries.
+    func hasOwnPart(_ section: ModelProvider) -> Bool {
+        let isOffered = section == current ? isConnected : menu.others.contains { $0.provider == section }
+        return isOffered || proxied[section] == nil || models(of: section).contains { $0.selection.provider == section }
+    }
+
+    /// Nothing in the section can be chatted with but what the chat has already.
+    func isUnconnected(_ section: ModelProvider) -> Bool {
+        section == home && !isConnected && models(of: section).allSatisfy { $0.selection.provider == current }
+    }
+
     private var startingHighlight: Int? {
         let visibleRows = rows
+        // What is there before the provider's own models came is not for Return to choose.
         return visibleRows.firstIndex(where: \.isCurrent)
-            ?? (visibleRows.isEmpty ? nil : 0)
+            ?? (visibleRows.isEmpty || waiting.contains(provider) ? nil : 0)
     }
 
     /// Returns a copy marking `providers` as awaiting catalogue results.
@@ -143,16 +230,19 @@ nonisolated struct ComposerModelBrowser: Equatable, Sendable {
         return copy
     }
 
-    /// Returns the displayed models for `provider`, or empty while its catalogue is loading.
-    func models(of provider: ModelProvider) -> [ComposerModelChoice.Item] {
-        guard !waiting.contains(provider) else { return [] }
+    /// Returns the displayed models for `section`: the provider's own, which are none while its catalogue is loading,
+    /// and then those CLIProxyAPI carries.
+    func models(of section: ModelProvider) -> [ComposerModelChoice.Item] {
+        let carried = proxied[section] ?? []
+        guard section != .cliProxy, !waiting.contains(section) else { return carried }
 
-        return provider == current
+        let own = section == current
             ? menu.models
-            : menu.others.first { $0.provider == provider }?.models ?? []
+            : menu.others.first { $0.provider == section }?.models ?? []
+        return own.filter { carried.isEmpty || !$0.selection.model.isEmpty } + carried
     }
 
-    /// Selects a provider in the rail, clears any active search, and resets the row highlight.
+    /// Selects a section in the rail, clears any active search, and resets the row highlight.
     mutating func show(_ next: ModelProvider) {
         guard rail.contains(next) else { return }
 
@@ -211,7 +301,7 @@ nonisolated struct ComposerModelBrowser: Equatable, Sendable {
         copy.highlighted = listed.isEmpty
             ? nil
             : listed.firstIndex { $0.selection.provider == held?.provider && $0.selection.model == held?.model }
-                ?? min(highlighted ?? copy.startingHighlight ?? 0, listed.count - 1)
+                ?? (highlighted ?? copy.startingHighlight).map { min($0, listed.count - 1) }
         copy.highlightedEffort = highlightedEffort.flatMap { copy.efforts.contains($0) ? $0 : nil } ?? copy.startingEffort
         return copy
     }

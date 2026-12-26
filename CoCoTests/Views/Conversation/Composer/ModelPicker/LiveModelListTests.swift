@@ -135,7 +135,7 @@ struct LiveModelListTests {
         // Shown as loading, not as a list of one.
         #expect(composer.modelBrowserSources.waiting == [.codex])
         #expect(await waitUntil { composer.waitingProviders.isEmpty })
-        #expect(await shown(in: composer) == ["", "gpt-6-astra", "gpt-6-mini"])
+        #expect(await shown(in: composer) == ["gpt-6-astra", "gpt-6-mini"])
         #expect(composer.catalogueErrorByProvider.isEmpty)
         composer.wantModels(of: .codex)
         #expect(agents.all.count == 1)
@@ -144,7 +144,7 @@ struct LiveModelListTests {
         agents.answer([ModelInfo(id: "gpt-7", efforts: [])])
         composer.wantModels(of: .codex, again: true)
         #expect(await waitUntil { composer.waitingProviders.isEmpty })
-        #expect(await shown(in: composer) == ["", "gpt-7"])
+        #expect(await shown(in: composer) == ["gpt-7"])
         #expect(agents.all.count == 2)
         #expect(chat.snapshotSessionBindings().isEmpty)
     }
@@ -163,7 +163,44 @@ struct LiveModelListTests {
         composer.wantModels(of: .codex)
         #expect(composer.catalogueErrorByProvider.isEmpty)
         #expect(await waitUntil { composer.waitingProviders.isEmpty })
-        #expect(await shown(in: composer).count == 3)
+        #expect(await shown(in: composer).count == 2)
+    }
+
+    @Test("An agent that tells of no model is said to, is not asked at each look, and is when it is told to")
+    func silent() async {
+        let agents   = Agents([])
+        let chat     = makeChat(agents)
+        let composer = chat.composer
+        let state    = { composer.modelBrowserSources.state(of: .codex) }
+        composer.wantModels(of: .codex)
+        #expect(state() == .loading)
+        #expect(await waitUntil { composer.waitingProviders.isEmpty })
+        #expect(state() == .empty("No models reported. Try Reload or check sign-in in Settings."))
+        // The chat goes on without a model.
+        #expect(await shown(in: composer) == [""])
+        #expect(composer.modelSelection == ModelSelection(provider: .codex, model: ""))
+        composer.wantModels(of: .codex)
+        #expect(agents.all.count == 1 && state() != .loading)
+
+        agents.answer([], failure: .timeout(method: "session/new"))
+        composer.wantModels(of: .codex, again: true)
+        #expect(state() == .loading)
+        #expect(await waitUntil { composer.waitingProviders.isEmpty })
+        #expect(state() == .failed("Could not load the models. ACP request timed out: session/new"))
+
+        // A session said that it knew of none, which is older than the list.
+        composer.applyLiveSessionOptions(ProviderSessionOptions(advertisesDynamicOptions: true), for: .codex)
+        agents.answer(Self.live)
+        composer.wantModels(of: .codex, again: true)
+        #expect(await waitUntil { composer.waitingProviders.isEmpty })
+        #expect(state() == .listed)
+        #expect(await shown(in: composer) == ["gpt-6-astra", "gpt-6-mini"])
+
+        // Nor does it go on saying so once there are some, whoever told them.
+        composer.showModels([], of: .codex)
+        #expect(state() != .listed)
+        composer.showModels(Self.live, of: .codex)
+        #expect(state() == .listed)
     }
 
     @Test("Neither an API profile nor an agent nobody is signed in to is asked")
@@ -189,7 +226,7 @@ struct LiveModelListTests {
         chat.preopenDelay = .milliseconds(10)
         chat.composer.typedDraft = "hello"
         #expect(await waitUntil { chat.composer.listedProviders == [.codex] })
-        #expect(await shown(in: chat.composer) == ["", "gpt-6-astra", "gpt-6-mini"])
+        #expect(await shown(in: chat.composer) == ["gpt-6-astra", "gpt-6-mini"])
         chat.composer.wantModels(of: .codex)
         #expect(agents.all.count == 1)
     }

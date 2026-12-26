@@ -33,6 +33,17 @@ reason is an error.
 An account that failed is left aside while another works. When none is known to work all are asked again, so one error
 never shuts a server out.
 
+### In the model picker
+
+Its models are listed under `Via CLIProxyAPI` in the section of whoever made them (`CLIProxyModelFamily`), after the
+agent's own. Only the place changes: the selection keeps `ModelProvider.cliProxy`, so the turn, the limits and the saved
+chat are those of CLIProxyAPI.
+
+- GPT models are with Codex and Claude models with Claude, also when that tool is not on this Mac.
+- Gemini models are with Gemini, or with Antigravity when that is offered and Gemini is not.
+- Mistral and Kimi models join their agent when it is offered.
+- Any other name stays in a section of CLIProxyAPI's own, which is there only for those or while no model is listed.
+
 ### Keychain scopes
 
 | Scope | Holds |

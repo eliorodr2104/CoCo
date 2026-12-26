@@ -13,6 +13,8 @@ struct ComposerModelPopover: View {
 
     private static let railWidth: CGFloat = 52
     private static let bandHeight: CGFloat = 56
+    /// The line under the search field that tells the model of the chat from the next one.
+    private static let changeHeight: CGFloat = 20
     private static let scaffoldBleed: CGFloat = 24
 
     /// Height over which a list's bottom edge fades while more of it lies below.
@@ -121,22 +123,7 @@ struct ComposerModelPopover: View {
             searchField
                 .padding(12)
 
-            if let errorMessage = sources.errors[browser.provider], !browser.isSearching {
-                HStack(spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.caption2)
-                        .foregroundStyle(.orange)
-                    Text(errorMessage)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 6)
-            } else if let active = sources.activeSelection,
-                      active != sources.selection,
-                      !browser.isSearching {
+            if let active = changedFrom {
                 HStack(spacing: 6) {
                     Text("Active: \(active.model.isEmpty ? "Provider default" : active.model)")
                         .font(.caption2)
@@ -151,7 +138,10 @@ struct ComposerModelPopover: View {
                         .truncationMode(.middle)
                 }
                 .padding(.horizontal, 12)
-                .padding(.bottom, 6)
+                .frame(
+                    height   : Self.changeHeight,
+                    alignment: .top
+                )
             }
 
             HStack(
@@ -191,8 +181,9 @@ struct ComposerModelPopover: View {
                 }
             }
             .frame(
+                maxWidth : .infinity,
                 maxHeight: .infinity,
-                alignment: .top
+                alignment: .topLeading
             )
         }
         .frame(
@@ -204,7 +195,7 @@ struct ComposerModelPopover: View {
             // Bleeds past the top and sides so the scaffold still fills the glass when the spring
             // overshoots the panel's resting size; the composer's outline clips it.
             ComposerPopupFrame(
-                band       : Self.bandHeight + Self.scaffoldBleed,
+                band       : Self.bandHeight + (changedFrom == nil ? 0 : Self.changeHeight) + Self.scaffoldBleed,
                 rail       : Self.railWidth + Self.scaffoldBleed,
                 innerRadius: CoCoRadii.concentric(outer: Self.cornerRadius, padding: 8)
             )
@@ -237,6 +228,11 @@ struct ComposerModelPopover: View {
         .onChange(of: wanted, initial: true) {
             for provider in wanted { list(provider, false) }
         }
+    }
+
+    /// What the chat is with, while the next message goes to something else.
+    private var changedFrom: ModelSelection? {
+        browser.isSearching || sources.activeSelection == sources.selection ? nil : sources.activeSelection
     }
 
     /// Whose models are looked at. A search goes over those of every provider.
@@ -615,7 +611,7 @@ struct ComposerModelPopover: View {
 
     private func railButton(_ provider: ModelProvider) -> some View {
         let isShown       = provider == browser.provider && !browser.isSearching
-        let isUnconnected = provider == browser.current && !browser.isConnected
+        let isUnconnected = browser.isUnconnected(provider)
         let isKeyboard    = isShown && browser.region == .rail
         let fillOpacity   = isShown ? 0.9 : (hoveredProvider == provider ? 0.5 : 0)
 
@@ -689,9 +685,9 @@ struct ComposerModelPopover: View {
     }
 
     private func railLabel(_ provider: ModelProvider) -> String {
-        provider == browser.current && !browser.isConnected
-            ? "\(provider.title), Not Connected"
-            : provider.title
+        if browser.isUnconnected(provider) { return "\(provider.title), Not Connected" }
+
+        return browser.hasOwnPart(provider) ? provider.title : "\(provider.title) via \(ModelProvider.cliProxy.title)"
     }
 
     private var modelList: some View {
@@ -706,11 +702,13 @@ struct ComposerModelPopover: View {
                     alignment: .leading,
                     spacing  : 2
                 ) {
-                    if !browser.isSearching {
+                    if !browser.isSearching, browser.hasOwnPart(browser.provider) {
                         sectionHeader(
                             browser.provider,
+                            in     : browser.provider,
                             isFirst: true
                         )
+                        note(on: browser.provider)
                     }
 
                     ForEach(
@@ -718,12 +716,13 @@ struct ComposerModelPopover: View {
                         id: \.element.selection
                     ) { index, item in
                         let provider = item.selection.provider
-                        if browser.isSearching,
-                           index == 0 || rows[index - 1].selection.provider != provider {
+                        if browser.startsGroup(at: index, in: rows) {
                             sectionHeader(
                                 provider,
-                                isFirst: index == 0
+                                in     : browser.section(of: item),
+                                isFirst: index == 0 && (browser.isSearching || !browser.hasOwnPart(browser.provider))
                             )
+                            if !browser.isSearching { note(on: provider) }
                         }
 
                         ConversationModelRow(
@@ -746,10 +745,8 @@ struct ComposerModelPopover: View {
                         }
                     }
 
-                    if !browser.isSearching, browser.waiting.contains(browser.provider) {
-                        waitingRows
-                    } else if rows.isEmpty {
-                        emptyNote(emptyListMessage)
+                    if browser.isSearching, rows.isEmpty {
+                        emptyNote("No Models Match “\(browser.query)”")
                     }
 
                     if browser.hasNothingUsable, !browser.isSearching {
@@ -766,6 +763,12 @@ struct ComposerModelPopover: View {
                     HorizontalScrollLock()
                 }
             }
+            // A scroll view is as wide as what is in it, which is as wide as it was. It has to be told to take the room
+            // the efforts leave, and to give it back.
+            .frame(
+                minWidth: 0,
+                maxWidth: .infinity
+            )
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.size.width
             } action: { width in
@@ -800,16 +803,22 @@ struct ComposerModelPopover: View {
         }
     }
 
+    /// Heads the models of `provider`. Those it carries for another section say so, as a chat with them goes through it.
     private func sectionHeader(
         _ provider: ModelProvider,
+        in section: ModelProvider,
         isFirst   : Bool
     ) -> some View {
-        HStack(
+        let title = provider == section
+            ? provider.title
+            : browser.isSearching ? "\(section.title) via \(provider.title)" : "Via \(provider.title)"
+
+        return HStack(
             alignment: .bottom,
             spacing  : 6
         ) {
             HStack(spacing: 6) {
-                Text(provider.title)
+                Text(title)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(SidebarInk.quiet)
 
@@ -822,10 +831,14 @@ struct ComposerModelPopover: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
 
-            // The models of an API profile are read when it is tested in Settings.
-            if !browser.isSearching, sources.offered.contains(provider), APIProfileKind(provider: provider) == nil {
+            if !browser.isSearching, sources.offered.contains(provider) {
                 Spacer(minLength: 0)
-                reloadButton(provider)
+                // The models of an API profile are read when it is tested in Settings.
+                if APIProfileKind(provider: provider) == nil {
+                    reloadButton(provider)
+                } else {
+                    testButton(provider)
+                }
             }
         }
         .padding(
@@ -850,15 +863,7 @@ struct ComposerModelPopover: View {
         Button {
             list(provider, true)
         } label: {
-            Image(systemName: "arrow.clockwise")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(SidebarInk.quiet)
-                .frame(
-                    width    : 20,
-                    height   : 20,
-                    alignment: .bottomTrailing
-                )
-                .contentShape(Rectangle())
+            headerSymbol("arrow.clockwise")
         }
         .buttonStyle(.plain)
         .keyboardShortcut("r")
@@ -867,10 +872,78 @@ struct ComposerModelPopover: View {
         .accessibilityLabel("Reload Models")
     }
 
-    private var emptyListMessage: String {
-        browser.isSearching
-            ? "No Models Match “\(browser.query)”"
-            : "Provider default (no models advertised)"
+    private func testButton(_ provider: ModelProvider) -> some View {
+        Button {
+            showProviderSettings(leaving: openProviders)
+        } label: {
+            headerSymbol("gearshape")
+        }
+        .buttonStyle(.plain)
+        .help("Test \(provider.title) in Settings")
+        .accessibilityLabel("Test \(provider.title) in Settings")
+    }
+
+    private func headerSymbol(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(SidebarInk.quiet)
+            .frame(
+                width    : 20,
+                height   : 20,
+                alignment: .bottomTrailing
+            )
+            .contentShape(Rectangle())
+    }
+
+    /// Under the heading of `provider`: that its models are on their way, or why there are none.
+    @ViewBuilder
+    private func note(on provider: ModelProvider) -> some View {
+        if browser.waiting.contains(provider) {
+            waitingRows
+        } else {
+            switch sources.state(of: provider) {
+                case .loading, .listed:
+                    EmptyView()
+                case .failed(let reason):
+                    stateNote(reason, symbol: "exclamationmark.triangle.fill")
+                case .empty(let hint):
+                    stateNote(hint)
+            }
+        }
+    }
+
+    private func stateNote(
+        _ text: String,
+        symbol: String? = nil
+    ) -> some View {
+        HStack(
+            alignment: .firstTextBaseline,
+            spacing  : 6
+        ) {
+            if let symbol {
+                Image(systemName: symbol)
+                    .foregroundStyle(.orange)
+                    .accessibilityHidden(true)
+            }
+            Text(text)
+                .foregroundStyle(.secondary)
+                .lineLimit(3)
+        }
+        .font(.caption)
+        .padding(
+            .horizontal,
+            10
+        )
+        .padding(
+            .bottom,
+            6
+        )
+        .frame(
+            maxWidth : .infinity,
+            alignment: .leading
+        )
+        .help(text)
+        .accessibilityElement(children: .combine)
     }
 
     private var disconnectedState: some View {

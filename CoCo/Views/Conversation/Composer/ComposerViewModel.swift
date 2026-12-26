@@ -88,6 +88,8 @@ final class ComposerViewModel {
     var catalogues           : [ModelProvider: [ModelInfo]]
     /// The agents that told their own models in this launch. Of the others there is only what CoCo knows beforehand.
     private(set) var listedProviders: Set<ModelProvider> = []
+    /// Those among them that told of no model.
+    private var silentProviders: Set<ModelProvider> = []
     var liveOptionsByProvider: [ModelProvider: ProviderSessionOptions] = [:]
     var activeSessionSelection: ModelSelection?
     /// What each agent can be told to ask for: what its session said, or else what is known of it beforehand.
@@ -183,7 +185,8 @@ final class ComposerViewModel {
             catalogues     : effectiveCatalogues,
             waiting        : Array(waitingProviders),
             activeSelection: activeSessionSelection,
-            errors         : catalogueErrorByProvider
+            errors         : catalogueErrorByProvider,
+            silent         : silentProviders
         )
     }
 
@@ -213,6 +216,7 @@ final class ComposerViewModel {
         if !options.availableModels.isEmpty {
             catalogues[provider] = options.availableModels
             listedProviders.insert(provider)
+            silentProviders.remove(provider)
         }
         catalogueErrorByProvider.removeValue(forKey: provider)
     }
@@ -228,17 +232,26 @@ final class ComposerViewModel {
               waitingProviders.insert(provider).inserted else { return }
 
         catalogueErrorByProvider.removeValue(forKey: provider)
+        silentProviders.remove(provider)
         onModelsWanted(provider)
     }
 
-    /// The models `provider` listed, outside of any chat. One that has none to choose from is not asked at each look.
+    /// The models `provider` listed, outside of any chat. One that has none to choose from is not asked at each look, and
+    /// the picker says so.
     func showModels(
         _ models   : [ModelInfo],
         of provider: ModelProvider
     ) {
         waitingProviders.remove(provider)
         listedProviders.insert(provider)
-        if !models.isEmpty { catalogues[provider] = models }
+        guard !models.isEmpty else {
+            silentProviders.insert(provider)
+            return
+        }
+        silentProviders.remove(provider)
+        catalogues[provider] = models
+        // These are newer than what a session said when it knew of none.
+        if liveOptionsByProvider[provider]?.availableModels.isEmpty == true { liveOptionsByProvider[provider] = nil }
     }
 
     /// The next look at `provider` asks again.
@@ -253,6 +266,7 @@ final class ComposerViewModel {
     func invalidateLiveOptions(for provider: ModelProvider) {
         liveOptionsByProvider.removeValue(forKey: provider)
         listedProviders.remove(provider)
+        silentProviders.remove(provider)
         permissionModesByProvider.removeValue(forKey: provider)
         catalogueErrorByProvider.removeValue(forKey: provider)
         if activeSessionSelection?.provider == provider {
