@@ -1,0 +1,6 @@
+Model Picker: fixed layout width when switching between providers
+CLIProxyAPI: models now appear inside their maker section
+New Chats: preselect the first real model instead of Provider default
+Antigravity: accurate per-model effort levels from agy variants
+Empty Lists: clearer message and Reload when no models are returned
+Sparkle: improved delta update diagnostics in release CI
