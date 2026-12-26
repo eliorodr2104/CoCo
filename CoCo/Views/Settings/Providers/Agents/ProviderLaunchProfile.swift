@@ -5,31 +5,46 @@ import UniformTypeIdentifiers
 /// What a provider is started with, to change by hand.
 struct ProviderLaunchProfile: View {
 
-    let services: AppServices
-    let profile : ProviderProfile
-    /// Reads everything again.
-    let onChange: () async -> Void
+    let profile: ProviderProfile
+    let onSave : (ProviderProfile) -> Void
+    let onReset: () -> Void
 
     @State
-    private var executableDraft = ""
+    private var executableDraft: String
 
     @State
-    private var argumentsDraft = ""
-
-    @State
-    private var errorMessage: String?
+    private var argumentsDraft: String
 
     @State
     private var isExecutablePickerPresented = false
 
+    init(
+        profile: ProviderProfile,
+        onSave : @escaping (ProviderProfile) -> Void,
+        onReset: @escaping () -> Void
+    ) {
+        self.profile = profile
+        self.onSave  = onSave
+        self.onReset = onReset
+        _executableDraft = State(initialValue: profile.executable)
+        _argumentsDraft  = State(initialValue: profile.arguments.joined(separator: "\n"))
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .bottom, spacing: 10) {
-                CoCoTextField(title: "Executable", placeholder: "Name or path", text: $executableDraft, isMonospaced: true)
+            HStack(alignment: .top, spacing: 10) {
+                CoCoTextField(
+                    title       : "Executable",
+                    placeholder : "Name or path",
+                    text        : $executableDraft,
+                    isMonospaced: true,
+                    error       : hasExecutable ? nil : "Enter a name or a path."
+                )
                 Button("Choose…") {
                     isExecutablePickerPresented = true
                 }
-                .padding(.bottom, 3)
+                // Level with the box, under its title.
+                .padding(.top, 22)
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -51,17 +66,11 @@ struct ProviderLaunchProfile: View {
                     .accessibilityLabel("Arguments, one per line")
             }
 
-            if let errorMessage {
-                ProviderErrorText(message: errorMessage)
-            }
-
             HStack(spacing: 8) {
-                Button("Save Override") {
-                    Task { await save() }
-                }
-                Button("Reset Default") {
-                    Task { await reset() }
-                }
+                Button("Save Override", action: save)
+                    .disabled(!hasExecutable || draft == profile)
+                Button("Reset Default", action: onReset)
+                    .disabled(profile == ProviderProfile.defaultProfiles[profile.provider])
                 Spacer(minLength: 8)
                 Text("Used from the next connection.")
                     .font(.system(size: 11))
@@ -69,7 +78,7 @@ struct ProviderLaunchProfile: View {
                     .help("Overrides are saved locally in Application Support. Answers under way finish with the earlier settings.")
             }
         }
-        .onChange(of: profile, initial: true) {
+        .onChange(of: profile) {
             executableDraft = profile.executable
             argumentsDraft  = profile.arguments.joined(separator: "\n")
         }
@@ -84,26 +93,23 @@ struct ProviderLaunchProfile: View {
         }
     }
 
-    private func save() async {
-        var updated = profile
-        updated.executable = executableDraft
-        updated.arguments = argumentsDraft
+    private var hasExecutable: Bool {
+        !executableDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// The profile with what is in the fields.
+    private var draft: ProviderProfile {
+        var draft = profile
+        draft.executable = executableDraft
+        draft.arguments  = argumentsDraft
             .split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
-        do {
-            try await services.acpRegistry.setProfile(updated)
-            errorMessage = nil
-            await onChange()
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+        return draft
     }
 
-    private func reset() async {
-        await services.acpRegistry.resetProfile(for: profile.provider)
-        errorMessage = nil
-        await onChange()
+    private func save() {
+        onSave(draft)
     }
 }
 #endif

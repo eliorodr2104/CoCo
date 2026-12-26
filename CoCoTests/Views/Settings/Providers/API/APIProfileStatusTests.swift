@@ -1,0 +1,33 @@
+#if os(macOS)
+import Testing
+@testable import CoCo
+
+@Suite("API profile status")
+struct APIProfileStatusTests {
+
+    private func models(_ count: Int) -> [CLIProxyModel] {
+        (0..<count).map { CLIProxyModel(id: "m\($0)") }
+    }
+
+    @Test("A few models are named and the rest counted")
+    func preview() {
+        #expect(APIProfileStatus.preview(of: models(2)) == "m0, m1")
+        #expect(APIProfileStatus.preview(of: models(6)) == "m0, m1, m2, m3, m4, m5")
+        #expect(APIProfileStatus.preview(of: models(8)) == "m0, m1, m2, m3, m4, m5 and 2 more")
+    }
+
+    @Test("The models of the last test are still told after a relaunch, and as that")
+    func remembered() {
+        var configuration = CLIProxyConfiguration()
+        #expect(APIProfileStatus.words(for: .notTested, configuration: configuration) == "Test it to see its models.")
+        #expect(APIProfileStatus.models(for: .notTested, configuration: configuration).isEmpty)
+
+        configuration.modelIDs = ["m0"]
+        #expect(APIProfileStatus.words(for: .notTested, configuration: configuration) == "1 model at the last test")
+        #expect(APIProfileStatus.models(for: .notTested, configuration: configuration) == models(1))
+        // What it answers now is newer.
+        #expect(APIProfileStatus.models(for: .connected(models: models(3)), configuration: configuration) == models(3))
+        #expect(APIProfileStatus.words(for: .connected(models: models(3)), configuration: configuration) == "Connected, 3 models")
+    }
+}
+#endif

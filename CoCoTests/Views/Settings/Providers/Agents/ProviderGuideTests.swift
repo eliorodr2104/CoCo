@@ -1,0 +1,115 @@
+#if os(macOS)
+import Testing
+@testable import CoCo
+
+@Suite("Provider guide")
+struct ProviderGuideTests {
+
+    private func guide(
+        _ status : ProviderDiscoveryResult.Status,
+        provider : ModelProvider = .claudeCode,
+        bridge   : ProviderProfile.BridgeKind? = .claudeCLI,
+        login    : ProviderDiscoveryResult.LoginStatus = .unknown,
+        hint     : String? = "agent login",
+        adapterAt: String? = nil,
+        test     : ProviderTest? = nil
+    ) -> ProviderGuide {
+        let result = ProviderDiscoveryResult(
+            provider    : provider,
+            bridge      : bridge,
+            displayName : provider.title,
+            executable  : "agent",
+            resolvedPath: nil,
+            status      : status,
+            loginStatus : login,
+            loginHint   : hint
+        )
+        return ProviderGuide(agent: ProviderAgent(result: result, adapterPath: adapterAt), test: test)
+    }
+
+    private func states(_ guide: ProviderGuide) -> [ProviderStep.State] {
+        guide.steps.map(\.state)
+    }
+
+    @Test("One that is found is offered a test, and says it is signed in only after one")
+    func ready() {
+        let found = guide(.ready)
+        #expect(found.action == .test)
+        #expect(states(found) == [.done, .current, .upcoming])
+        #expect(!found.next.hasPrefix("It answers"))
+
+        let tested = guide(.ready, test: .connected)
+        #expect(states(tested) == [.done, .done, .done])
+        #expect(tested.next.hasPrefix("It answers"))
+        #expect(tested.command == nil)
+    }
+
+    @Test("One that is not there gives the command that installs it, and nothing is promised to run it")
+    func missing() {
+        let missing = guide(.missing)
+        #expect(missing.action == .refresh)
+        #expect(missing.command == "brew install --cask claude-code")
+        #expect(states(missing) == [.current, .upcoming, .upcoming])
+
+        #expect(guide(.missing, adapterAt: "/bin/adapter").action == .useAdapter)
+        #expect(guide(.inaccessible).action == .refresh)
+        #expect(states(guide(.inaccessible)).first == .attention)
+    }
+
+    @Test("When the adapter in use is missing, it is that one that is installed")
+    func missingAdapter() {
+        let guide = guide(.missing, bridge: .acp)
+        #expect(guide.action == .installAdapter)
+        #expect(guide.command == "npm install -g @agentclientprotocol/claude-agent-acp")
+    }
+
+    @Test("Signing in gives the command for it, when it is known")
+    func signIn() {
+        for guide in [guide(.ready, login: .required), guide(.ready, test: .signInRequired)] {
+            #expect(guide.badge == .signInRequired)
+            #expect(guide.command == "agent login")
+            #expect(guide.action == .test)
+            #expect(states(guide) == [.done, .attention, .upcoming])
+        }
+        #expect(guide(.ready, login: .required, hint: nil).command == nil)
+    }
+
+    @Test("A test that failed says why")
+    func failed() {
+        let guide = guide(.ready, test: .failed(message: "It broke."))
+        #expect(guide.next == "It broke.")
+        #expect(states(guide) == [.done, .failed, .upcoming])
+        // It is not known to be about who is signed in.
+        #expect(guide.steps[1].title == "Connect")
+    }
+
+    @Test("One with no way to start it is set up elsewhere")
+    func setUp() {
+        let guide = guide(.unsupported, provider: .anthropic, bridge: nil)
+        #expect(guide.action == .setUp)
+        #expect(guide.steps.isEmpty)
+    }
+
+    @Test("Every agent CoCo can start has a command to install it, and no server has")
+    func installCommands() {
+        for provider in ModelProvider.allCases {
+            let command = ProviderInstallCommand.command(for: provider)
+            #expect((command != nil) == (ProviderProfile.defaultProfiles[provider] != nil), "\(provider)")
+        }
+    }
+
+    @Test("No words have an em dash")
+    func dashes() {
+        let guides = ProviderDiscoveryResult.Status.all.flatMap { status in
+            [nil, .checking, .connected, .signInRequired].map { guide(status, test: $0) }
+        }
+        let words = guides.flatMap { [$0.next, $0.action.title, $0.badge.title] + $0.steps.map(\.title) }
+        #expect(words.filter { $0.contains("\u{2014}") }.isEmpty)
+    }
+}
+
+private extension ProviderDiscoveryResult.Status {
+
+    static let all: [Self] = [.ready, .missing, .inaccessible, .unsupported]
+}
+#endif
