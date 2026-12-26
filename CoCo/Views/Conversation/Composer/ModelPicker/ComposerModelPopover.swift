@@ -8,6 +8,9 @@ struct ComposerModelPopover: View {
     static let height: CGFloat = 360
     static let cornerRadius: CGFloat = CoCoRadii.sheet
 
+    /// Posted before Settings is opened from here, for whoever owns it to show the providers in it.
+    nonisolated static let providersRequested = Notification.Name("coco.composer.providersRequested")
+
     private static let railWidth: CGFloat = 52
     private static let bandHeight: CGFloat = 56
     private static let scaffoldBleed: CGFloat = 24
@@ -59,6 +62,9 @@ struct ComposerModelPopover: View {
 
     @Environment(\.colorScheme)
     private var colorScheme
+
+    @Environment(\.openSettings)
+    private var openSettings
 
     init(
         sources      : ComposerModelBrowser.Sources,
@@ -588,7 +594,9 @@ struct ComposerModelPopover: View {
     }
 
     private var addProviderButton: some View {
-        Button(action: addProvider) {
+        Button {
+            showProviderSettings(leaving: addProvider)
+        } label: {
             Image(systemName: "plus")
                 .font(
                     .system(
@@ -774,14 +782,13 @@ struct ComposerModelPopover: View {
             alignment: .leading,
             spacing  : 8
         ) {
-            Text("No Provider Connected")
+            Text("No signed-in providers")
                 .font(.callout)
                 .foregroundStyle(.secondary)
 
-            Button(
-                "Providers…",
-                action: openProviders
-            )
+            Button("Open Provider Settings…") {
+                showProviderSettings(leaving: openProviders)
+            }
         }
         .padding(
             .horizontal,
@@ -791,6 +798,13 @@ struct ComposerModelPopover: View {
             .vertical,
             8
         )
+    }
+
+    /// Opens Settings on its providers. `leave` is last: it closes the panel this is in.
+    private func showProviderSettings(leaving leave: () -> Void) {
+        NotificationCenter.default.post(name: Self.providersRequested, object: nil)
+        openSettings()
+        leave()
     }
 
     private func emptyNote(_ text: String) -> some View {

@@ -41,7 +41,18 @@ final class ShellModel {
     /// The history is read: what is on screen may be saved from now on.
     private(set) var isRestored = false
 
-    private let source: InMemoryConversationSource
+    let source: InMemoryConversationSource
+
+    /// The agents of this Mac as they were last looked for; nil until then.
+    @ObservationIgnored
+    var agents: [ModelProvider: ProviderAgent]?
+
+    /// Those whose last turn failed for want of a sign-in. Forgotten at the next launch.
+    @ObservationIgnored
+    var signedOutProviders: Set<ModelProvider> = []
+
+    @ObservationIgnored
+    var providerRefresh: Task<Void, Never>?
 
     /// The one chat that is not in the sidebar yet. It keeps its ID, and so its draft, until its first message.
     @ObservationIgnored
@@ -100,6 +111,7 @@ final class ShellModel {
             self?.runTerminalCommand(suggestion)
         }
         wireSidebar()
+        followProviders()
     }
 
     private func wireSidebar() {
@@ -143,14 +155,16 @@ final class ShellModel {
                 for: id
             )
         }
-        conversation.onAnswered = { [weak sidebar] id in
-            sidebar?.noteReply(in: id)
+        conversation.onAnswered = { [weak self] id in
+            self?.sidebar.noteReply(in: id)
+            self?.noteAnswer(in: id)
         }
-        conversation.onTurnFailed = { [weak sidebar] id in
-            sidebar?.updateStatus(
+        conversation.onTurnFailed = { [weak self] id in
+            self?.sidebar.updateStatus(
                 .error,
                 for: id
             )
+            self?.noteFailure(in: id)
         }
         conversation.onTurnMeasured = { [weak services] turn, measure in
             services?.recordTurn(turn, measure)
@@ -239,16 +253,6 @@ final class ShellModel {
             sidebar.draftProjectID = sidebar.projects.first?.id
         }
         sidebar.onStateChanged?()
-    }
-
-    /// Offers the API profiles that are in use, with the models their servers listed.
-    func offerAPIProfiles() {
-        let composer = conversation.composer
-        for profile in services.apiProfiles {
-            composer.catalogues[profile.kind.provider] = profile.configuration.offeredModels
-        }
-        let unused = services.apiProfiles.filter { !$0.configuration.isInUse }.map(\.kind.provider)
-        composer.offeredProviders = ModelProvider.allCases.filter { !unused.contains($0) }
     }
 
     /// Selects a project's preferred provider for the next session; a running chat is left alone.
