@@ -62,6 +62,24 @@ struct AboutSettingsView: View {
                     Button("Reveal in Finder", action: revealDataFolder)
                 }
             }
+
+            SettingsSection(title: "Open Source") {
+                licenseRow("SwiftTerm", license: "MIT License", url: "https://github.com/migueldeicaza/SwiftTerm")
+                licenseRow("Sparkle", license: "MIT License", url: "https://github.com/sparkle-project/Sparkle")
+            }
+        }
+    }
+
+    private func licenseRow(
+        _ name   : String,
+        license  : String,
+        url      : String
+    ) -> some View {
+        SettingsRow(name, detail: license) {
+            if let destination = URL(string: url) {
+                Link("GitHub", destination: destination)
+                    .accessibilityLabel("\(name) on GitHub")
+            }
         }
     }
 

@@ -18,6 +18,13 @@
         "up-to-next-major-version": "2.11.1",
       },
     },
+    {
+      "kind": "remote",
+      "repository": "https://github.com/migueldeicaza/SwiftTerm.git",
+      "version": {
+        "up-to-next-minor-version": "1.21.0",
+      },
+    },
   ],
   "files": [
     { "kind": "folder", "path": "CoCo", "target-membership": [ "CoCo" ] },
@@ -48,6 +55,11 @@
         {
           "package": "Sparkle",
           "product-name": "Sparkle",
+          "build-phase": { "build-phase": "frameworks" },
+        },
+        {
+          "package": "SwiftTerm",
+          "product-name": "SwiftTerm",
           "build-phase": { "build-phase": "frameworks" },
         },
       ],

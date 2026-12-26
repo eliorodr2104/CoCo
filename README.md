@@ -220,7 +220,7 @@ Give the test runner a separate home directory to keep it from writing to your a
 
 ```sh
 TEST_RUNNER_CFFIXED_USER_HOME="$PWD/.build/home" \
-  xcodebuild test -project CoCo.xcodeproj -scheme CoCo -destination 'platform=macOS' -only-testing:CoCoTests
+  xcodebuild test -project CoCo.xcodeproj -scheme CoCo -destination 'platform=macOS' -skipPackagePluginValidation -only-testing:CoCoTests
 ```
 
 For v0.0.3, separate live checks covered `claude 2.1.353`, `codex 0.179.0`, and `agy 1.5.30`. The test Mac didn’t have `gemini`, `opencode`, `kimi`, or `mistral` installed. We didn’t run `CoCoUITests` or check every new screen with Reduce Motion and VoiceOver.
@@ -232,3 +232,5 @@ Read [AGENTS.md](AGENTS.md) and [docs/issues/README.md](docs/issues/README.md) f
 ## License
 
 [GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE), Copyright © 2026 Eliomar Rodriguez.
+
+Third-party packages: [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (MIT) and [Sparkle](https://github.com/sparkle-project/Sparkle) (MIT).
