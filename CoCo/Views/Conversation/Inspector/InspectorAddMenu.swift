@@ -24,7 +24,7 @@ struct InspectorAddMenu: View {
         .help("Open the changes, the commits, the worktrees or a terminal")
     }
 
-    private static func symbol(of section: GitSection) -> String {
+    nonisolated static func symbol(of section: GitSection) -> String {
         switch section {
         case .changes:   "plus.forwardslash.minus"
         case .commits:   "clock.arrow.trianglehead.counterclockwise.rotate.90"

@@ -2,8 +2,8 @@
 import SwiftUI
 
 /// `Details`, the column beside a chat, with a tab in the toolbar for each thing that was opened in it: what changed in
-/// its project as a tree, its commits, its worktrees, and terminals. There are none at first. The changed lines
-/// themselves always open over the chat, in the glass above the composer.
+/// its project as a tree, its commits, its worktrees, and terminals. There are none at first, only a card for each.
+/// The changed lines themselves always open over the chat, in the glass above the composer.
 struct ChatInspector: View {
 
     static let width       : CGFloat = 360
@@ -127,10 +127,12 @@ struct ChatInspector: View {
                         .transition(.opacity)
                 }
             case nil:
-                InspectorNote(
-                    symbol : "sidebar.trailing",
-                    title  : "Details",
-                    message: onNewTerminal == nil ? "Open a section with +" : "Open a section or a terminal with +"
+                InspectorEmptyState(
+                    hasFolder     : changes.directoryURL != nil,
+                    isRepository  : !changes.isNotRepository,
+                    onOpen        : { choose(.section($0)) },
+                    onNewTerminal : onNewTerminal,
+                    onChooseFolder: onChooseFolder
                 )
                 .transition(.opacity)
             }
