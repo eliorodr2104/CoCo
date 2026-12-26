@@ -1,0 +1,7 @@
+Terminal: open a docked or floating shell with Nerd Font icons
+Live Models: real model lists on open with Cmd+R reload
+Effort Column: pick reasoning effort with a Metal sweep animation
+Providers: redesigned setup, ACP install sheet, update check, and auth watcher
+CLIProxyAPI: direct mode, multi-account pool, and segmented neon limit bars
+Details: toolbar tabs, empty-state cards, and smoother glass transitions
+Onboarding: single bottom row and optional provider connection

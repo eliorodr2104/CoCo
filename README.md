@@ -5,7 +5,7 @@
 <p align="center">CoCo connects to Claude Code, Codex, Antigravity, Gemini, and other ACP-compatible agents. Follow edits as they happen, approve actions in the chat, and switch agents without losing the conversation.</p>
 
 <p align="center">
-  <a href="https://github.com/eliorodr2104/CoCo/releases/tag/v0.0.3"><img src="https://img.shields.io/badge/Release-v0.0.3-7C3AED?style=flat-square" alt="Download CoCo v0.0.3" /></a>
+  <a href="https://github.com/eliorodr2104/CoCo/releases/tag/v0.0.4"><img src="https://img.shields.io/badge/Release-v0.0.4-7C3AED?style=flat-square" alt="Download CoCo v0.0.4" /></a>
   <a href="docs/roadmap/ARCHITECTURE_AUDIT.md"><img src="https://img.shields.io/badge/Docs-Roadmap-0A84FF?style=flat-square" alt="Roadmap and architecture docs" /></a>
   <a href="docs/onboarding/ACP_SETUP.md"><img src="https://img.shields.io/badge/Protocol-ACP%20%7C%20CLI-30D158?style=flat-square" alt="ACP and CLI bridges" /></a>
   <a href="#license"><img src="https://img.shields.io/badge/License-AGPL--3.0-E5484D?style=flat-square" alt="License: AGPL-3.0" /></a>
@@ -14,16 +14,16 @@
 
 ## Download
 
-**[CoCo v0.0.3](https://github.com/eliorodr2104/CoCo/releases/tag/v0.0.3)** requires **macOS 26.0 or later** on Apple Silicon.
+**[CoCo v0.0.4](https://github.com/eliorodr2104/CoCo/releases/tag/v0.0.4)** requires **macOS 26.0 or later** on Apple Silicon.
 
-**If you’re on v0.0.2, install v0.0.3 manually.** This release adds Sparkle. You’ll be able to install v0.0.4 from the toolbar.
+**If you’re already on v0.0.3, update directly from the toolbar.** Starting with this release, Sparkle installs signed binary `.delta` updates.
 
-- **[`CoCo-0.0.3-arm64.dmg`](https://github.com/eliorodr2104/CoCo/releases/download/v0.0.3/CoCo-0.0.3-arm64.dmg)** (10.2 MiB) · [SHA-256 checksum](https://github.com/eliorodr2104/CoCo/releases/download/v0.0.3/CoCo-0.0.3-arm64.dmg.sha256)
+- **[`CoCo-0.0.4-arm64.dmg`](https://github.com/eliorodr2104/CoCo/releases/download/v0.0.4/CoCo-0.0.4-arm64.dmg)** · [SHA-256 checksum](https://github.com/eliorodr2104/CoCo/releases/download/v0.0.4/CoCo-0.0.4-arm64.dmg.sha256)
 
 Save both files in the same folder. From there, verify the disk image.
 
 ```sh
-shasum -a 256 -c CoCo-0.0.3-arm64.dmg.sha256
+shasum -a 256 -c CoCo-0.0.4-arm64.dmg.sha256
 ```
 
 CoCo is **signed ad hoc and has not been notarized**. If the checksum matches and you trust the download, open the disk image and drag `CoCo.app` to `Applications`. Then remove the quarantine attribute.
@@ -97,7 +97,7 @@ The table shows unique frames per second **while recording** the built-in displa
 - **Local storage.** CoCo writes projects, threads, messages, drafts, and usage records atomically to JSON files with `0600` permissions. It stores secrets in the macOS Keychain. Active turns keep running when you switch chats.
 - **Updates.** [Sparkle 2](https://sparkle-project.org) checks the [GitHub release feed](https://github.com/eliorodr2104/CoCo/releases/latest/download/appcast.xml) once a day. The toolbar shows download progress, speed, and signature verification. You choose when to restart. CoCo sends no system profile. To set up signing, see [packaging/updates](packaging/updates/README.md).
 - **Installer cleanup.** When you launch CoCo from `Applications`, it offers to eject the disk image and move the DMG to the Trash.
-- **Tests.** `CoCoTests` mirrors the source tree. For v0.0.3, 801 tests passed with the opt-in `LiveChatTests` suite skipped.
+- **Tests.** `CoCoTests` mirrors the source tree. For v0.0.4, 1,258 tests passed with the opt-in live suites skipped.
 
 ## Why CoCo
 
@@ -151,7 +151,7 @@ CoCo/
   Components/      Reusable native surfaces, Metal shaders, icons, motion views
   Assets.xcassets/ Themes, syntax palettes, provider marks
   AppIcon.icon/    Native Icon Composer bundle (frameless editor, concentric continuous curves)
-CoCoTests/         Unit tests mirroring CoCo/ (801 tests)
+CoCoTests/         Unit tests mirroring CoCo/ (1,258 tests)
 CoCoUITests/       UI tests mirroring CoCo/
 packaging/
   dmg/             Graphite horizon installer background & layout scripts
