@@ -1,5 +1,6 @@
 #if os(macOS)
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The one home for per-project settings and the opt-in local project finder (`COCO-008`).
 struct ProjectsSettingsView: View {
@@ -8,6 +9,13 @@ struct ProjectsSettingsView: View {
 
     @State
     private var selectedProjectID: UUID?
+
+    @State
+    private var isChoosingFolder = false
+
+    /// Waits for the person to agree that its chats go too.
+    @State
+    private var projectToRemove: SidebarProject?
 
     @State
     private var remotes: [URL: String] = [:]
@@ -37,22 +45,15 @@ struct ProjectsSettingsView: View {
                 footer: "Projects and their overrides are saved on this Mac.",
                 item  : .knownProjects
             ) {
+                Button("Add Project…", systemImage: "plus") { isChoosingFolder = true }
+            } content: {
                 if services.knownProjects.isEmpty {
-                    Text("No projects yet. Choose a folder in the composer, or find projects below.")
+                    Text("No projects yet. Add a folder, or find projects below.")
                         .font(.system(size: 13))
                         .foregroundStyle(SettingsInk.quiet)
                         .settingsBlock()
                 } else {
-                    ForEach(services.knownProjects) { project in
-                        ProjectSettingsRow(
-                            project     : project,
-                            remote      : project.folderURL.flatMap { remotes[$0] },
-                            hasOverrides: services.projectOverrides[project.id] != nil,
-                            isSelected  : project.id == selectedProject?.id
-                        ) {
-                            selectedProjectID = project.id
-                        }
-                    }
+                    projectList
                 }
             }
 
@@ -65,6 +66,48 @@ struct ProjectsSettingsView: View {
         }
         .task(id: services.knownProjects.compactMap(\.folderURL)) {
             await loadRemotes()
+        }
+        .fileImporter(
+            isPresented            : $isChoosingFolder,
+            allowedContentTypes    : [.folder],
+            allowsMultipleSelection: false
+        ) { result in
+            if case .success(let folders) = result, let folder = folders.first {
+                add(folder)
+            }
+        }
+        .confirmationDialog(
+            "Remove “\(projectToRemove?.name ?? "")”?",
+            isPresented: Binding(get: { projectToRemove != nil }, set: { if !$0 { projectToRemove = nil } }),
+            presenting : projectToRemove
+        ) { project in
+            Button("Remove Project and Chats", role: .destructive) {
+                services.removeProject(project.id)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { project in
+            Text(Self.removalWarning(chats: project.threads.count))
+        }
+    }
+
+    /// One block of the card, so that the lines are as wide as the chosen row between them.
+    private var projectList: some View {
+        VStack(spacing: 0) {
+            ForEach(services.knownProjects) { project in
+                if project.id != services.knownProjects.first?.id {
+                    Rectangle()
+                        .fill(Color.primary.opacity(SettingsInk.hairline))
+                        .frame(height: 1)
+                }
+                ProjectSettingsRow(
+                    project     : project,
+                    remote      : project.folderURL.flatMap { remotes[$0] },
+                    hasOverrides: services.projectOverrides[project.id] != nil,
+                    isSelected  : project.id == selectedProject?.id,
+                    onSelect    : { selectedProjectID = project.id },
+                    onRemove    : services.onRemoveProject == nil ? nil : { remove(project) }
+                )
+            }
         }
     }
 
@@ -100,12 +143,33 @@ struct ProjectsSettingsView: View {
             }
 
             if didSearch, !isFinding, newDiscoveries.isEmpty {
-                Text("No new projects found. If one is missing, use Choose Folder in the composer. macOS may ask before CoCo can read some folders.")
+                Text("No new projects found. If one is missing, use Add Project. macOS may ask before CoCo can read some folders.")
                     .font(.system(size: 12))
                     .foregroundStyle(SettingsInk.quiet)
                     .fixedSize(horizontal: false, vertical: true)
                     .settingsBlock()
             }
+        }
+    }
+
+    static func removalWarning(chats: Int) -> String {
+        let deleted = chats == 1 ? "Its chat is deleted" : "Its \(chats) chats are deleted"
+        return "\(deleted) from CoCo and can’t be recovered. If an agent is still working, it is stopped. The folder on disk is not touched."
+    }
+
+    /// A folder that is a project already is only selected.
+    private func add(_ folder: URL) {
+        services.addProject(folderURL: folder)
+        let path = folder.standardizedFileURL.path
+        selectedProjectID = services.knownProjects.first { $0.folderURL?.standardizedFileURL.path == path }?.id
+    }
+
+    /// Asks first when there are chats to lose.
+    private func remove(_ project: SidebarProject) {
+        if project.threads.isEmpty {
+            services.removeProject(project.id)
+        } else {
+            projectToRemove = project
         }
     }
 

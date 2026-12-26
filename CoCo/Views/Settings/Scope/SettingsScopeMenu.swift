@@ -63,6 +63,8 @@ struct SettingsScopeMenu: View {
         .menuStyle(.button)
         .buttonStyle(SteadyButtonStyle())
         .fixedSize()
+        // As far from the window's edge as the title is from the sidebar. In Shortcuts its reset button comes after.
+        .padding(.trailing, navigation.tab == .shortcuts ? 8 : 16)
         .menuIndicator(.hidden)
         .disabled(!isEnabled)
         .help(navigation.tab.isScoped ? "Whose settings are shown and changed" : "These are the same for every project")

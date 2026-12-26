@@ -1,42 +1,39 @@
 #if os(macOS)
 import SwiftUI
 
-/// Whose value a row shows, and what it would be without the project's own.
-struct SettingsScopeNote: View {
+/// Whose value a control has, said by VoiceOver alone. Nothing on the row shows it.
+struct SettingsScopeNote: ViewModifier {
 
-    let title       : String
     let isOverridden: Bool
     /// What the project has when it has nothing of its own.
     let inherited   : String
-    let onReset     : () -> Void
 
-    @Environment(\.cocoTheme)
-    private var theme
+    @Environment(\.settingsProject)
+    private var project
 
-    @Environment(\.colorScheme)
-    private var colorScheme
+    func body(content: Content) -> some View {
+        content.accessibilityHint(Self.words(for: project?.name, isOverridden: isOverridden, inherited: inherited))
+    }
 
-    var body: some View {
-        HStack(spacing: 7) {
-            if isOverridden {
-                StatusPill(title: "Project override", color: Color(theme.accentColorName))
-                Text("This Mac: \(inherited)")
-                    .foregroundStyle(SettingsInk.quiet)
-                Button("Reset", action: onReset)
-                    .buttonStyle(.plain)
-                    .fontWeight(.medium)
-                    .foregroundStyle(SettingsInk.word(Color(theme.accentColorName), in: colorScheme, on: theme))
-                    .pointerStyle(.link)
-                    .help("Take the project’s own value away")
-                    .accessibilityLabel("Reset \(title)")
-            } else {
-                StatusPill(title: "Global")
-                Text("Inherits: \(inherited)")
-                    .foregroundStyle(SettingsInk.quiet)
-            }
-        }
-        .font(.system(size: 11.5))
-        .padding(.top, 2)
+    /// Empty for this Mac's own value, which follows no other.
+    static func words(
+        for project : String?,
+        isOverridden: Bool,
+        inherited   : String
+    ) -> String {
+        guard let project else { return "" }
+
+        return isOverridden ? "Set for \(project). This Mac: \(inherited)." : "Follows this Mac."
+    }
+}
+
+extension View {
+
+    func settingsScopeHint(
+        isOverridden: Bool,
+        inherited   : String
+    ) -> some View {
+        modifier(SettingsScopeNote(isOverridden: isOverridden, inherited: inherited))
     }
 }
 #endif

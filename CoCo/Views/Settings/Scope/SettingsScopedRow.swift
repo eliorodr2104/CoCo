@@ -22,15 +22,7 @@ struct SettingsScopedRow<Control: View>: View {
         let setting = services.resolved(preference, in: project?.id)
 
         SettingsRow(title: item.title, detail: detail, item: item, isScoped: true) {
-            if let project {
-                SettingsScopeNote(
-                    title       : item.title,
-                    isOverridden: setting.isOverridden,
-                    inherited   : name(setting.inheritedValue)
-                ) {
-                    services.reset(preference, in: project.id)
-                }
-            } else if let others {
+            if project == nil, let others {
                 Text(others)
                     .font(.system(size: 11.5))
                     .foregroundStyle(SettingsInk.quiet)
@@ -40,6 +32,7 @@ struct SettingsScopedRow<Control: View>: View {
                 get: { services.resolved(preference, in: project?.id).value },
                 set: { services.set($0, for: preference, in: project?.id) }
             ))
+            .settingsScopeHint(isOverridden: setting.isOverridden, inherited: name(setting.inheritedValue))
         }
     }
 

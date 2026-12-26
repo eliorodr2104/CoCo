@@ -57,6 +57,9 @@ final class AppServices {
     var knownProjects                : [SidebarProject] = []
     /// Projects added from Settings that the sidebar has not adopted yet.
     var projectsAwaitingSidebar      : [SidebarProject] = []
+    /// Deletes a project's chats and takes it out of the sidebar. Until the shell sets it, Settings removes nothing.
+    @ObservationIgnored
+    var onRemoveProject              : ((UUID) -> Void)?
     var didRecoverPreferencesFromFile  : Bool = false
     var didRecoverConversationsFromFile: Bool = false
     var conversationPersistenceError   : String?
@@ -269,6 +272,17 @@ final class AppServices {
         let project = SidebarProject(name: folder.lastPathComponent, folderURL: folder)
         knownProjects.append(project)
         projectsAwaitingSidebar.append(project)
+    }
+
+    /// Forgets a project with its chats and overrides. Its folder is left alone.
+    func removeProject(_ projectID: UUID) {
+        guard let onRemoveProject else { return }
+
+        onRemoveProject(projectID)
+        // The sidebar's own list only comes back while the main window is open.
+        knownProjects.removeAll { $0.id == projectID }
+        projectsAwaitingSidebar.removeAll { $0.id == projectID }
+        resetProjectOverride(for: projectID)
     }
 
     func resetProjectOverride(for projectID: UUID) {

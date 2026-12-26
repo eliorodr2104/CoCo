@@ -7,6 +7,12 @@ struct ProjectOverridesSection: View {
     let services: AppServices
     let project : SidebarProject
 
+    @Environment(\.cocoTheme)
+    private var theme
+
+    @Environment(\.colorScheme)
+    private var colorScheme
+
     var body: some View {
         let override = services.projectOverrides[project.id] ?? ProjectSettingsOverride(projectID: project.id)
 
@@ -18,17 +24,19 @@ struct ProjectOverridesSection: View {
             Button("Reset All") {
                 services.resetProjectOverride(for: project.id)
             }
+            .buttonStyle(.plain)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(
+                override.isEmpty
+                    ? SettingsInk.quiet
+                    : SettingsInk.word(Color(theme.accentColorName), in: colorScheme, on: theme)
+            )
             .disabled(override.isEmpty)
+            .help("Follow this Mac’s settings again")
             .accessibilityLabel("Reset All Overrides")
         } content: {
             SettingsRow(title: "Preferred provider", isScoped: true) {
-                SettingsScopeNote(
-                    title       : "Preferred provider",
-                    isOverridden: override.preferredProvider != nil,
-                    inherited   : "the composer’s choice"
-                ) {
-                    services.changeOverride(of: project.id) { $0.preferredProvider = nil }
-                }
+                EmptyView()
             } control: {
                 Picker("Preferred provider", selection: Binding(
                     get: { override.preferredProvider },

@@ -56,6 +56,13 @@ struct SettingsScopeTests {
         #expect(services.projectOverrides[project]?.opensToolSteps == nil)
     }
 
+    @Test("VoiceOver still says whose value it is, though no row shows it")
+    func spokenScope() {
+        #expect(SettingsScopeNote.words(for: nil, isOverridden: false, inherited: "Off").isEmpty)
+        #expect(SettingsScopeNote.words(for: "One", isOverridden: false, inherited: "Off") == "Follows this Mac.")
+        #expect(SettingsScopeNote.words(for: "One", isOverridden: true, inherited: "Off") == "Set for One. This Mac: Off.")
+    }
+
     private func services() async -> AppServices {
         let services = AppServices.makePreviewServices()
         await services.restoration?.value

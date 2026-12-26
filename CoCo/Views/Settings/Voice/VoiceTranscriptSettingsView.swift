@@ -33,12 +33,8 @@ struct VoiceTranscriptSettingsView: View {
             ) {
                 StatusPill(title: "Coming soon")
             } content: {
-                SettingsToggle(
-                    item  : .voiceInput,
-                    detail: "CoCo’s own dictation is not built yet.",
-                    isOn  : .constant(false)
-                )
-                .disabled(true)
+                SettingsToggle(item: .voiceInput, isOn: .constant(false))
+                    .disabled(true)
             }
         }
     }
