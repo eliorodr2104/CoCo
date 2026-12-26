@@ -57,6 +57,17 @@ struct UsageHomeLayoutTests {
         #expect(layout(700, lowest: .numbers).last == .numbers)
     }
 
+    @Test("It is text alone exactly when no chart shows, whatever took them away", arguments: [300, 463, 464, 687, 688, 1_000] as [CGFloat])
+    func isTextOnly(width: CGFloat) {
+        for lowest in [Row.numbers, .heatmap, .details] {
+            for height in stride(from: 0, through: 700, by: 5) as StrideThrough<CGFloat> {
+                let layout = layout(height, width: width, lowest: lowest)
+                #expect(layout.isTextOnly == !(layout.shows(.heatmap) || layout.shows(.details)))
+            }
+        }
+        #expect(layout(700, width: width).isTextOnly == (width < 464))
+    }
+
     @Test("The layout only changes when a row comes or goes, however often the pane does")
     func changesSeldom() {
         let changes = stride(from: 700, through: 0, by: -1).map { layout($0) }

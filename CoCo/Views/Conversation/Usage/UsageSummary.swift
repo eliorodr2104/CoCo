@@ -5,12 +5,18 @@ import SwiftUI
 /// at its foot.
 struct UsageSummary: View {
 
-    private let tally: UsageTally
-    private let axis : Axis
+    /// Of a centred figure: as wide as most get, so that they are evenly apart and the middle one is in the middle.
+    private static let columnWidth: CGFloat = 90
 
-    init(tally: UsageTally, axis: Axis) {
-        self.tally = tally
-        self.axis  = axis
+    private let tally    : UsageTally
+    private let axis     : Axis
+    /// Of each number and its unit.
+    private let alignment: HorizontalAlignment
+
+    init(tally: UsageTally, axis: Axis, alignment: HorizontalAlignment = .leading) {
+        self.tally     = tally
+        self.axis      = axis
+        self.alignment = alignment
     }
 
     init(digest: UsageDigest, axis: Axis) {
@@ -20,7 +26,7 @@ struct UsageSummary: View {
     var body: some View {
         switch axis {
             case .horizontal:
-                HStack(alignment: .firstTextBaseline, spacing: 28) {
+                HStack(alignment: .firstTextBaseline, spacing: alignment == .center ? 10 : 28) {
                     turns(size: 26)
                     others(size: 26)
                 }
@@ -54,13 +60,14 @@ struct UsageSummary: View {
     }
 
     private func figure(_ value: String, _ unit: String, size: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: alignment, spacing: 0) {
             Text(value)
                 .font(.system(size: size, weight: .semibold))
                 .tracking(size > 30 ? -0.8 : -0.2)
             Text(unit)
                 .usageCaption()
         }
+        .frame(minWidth: alignment == .center ? Self.columnWidth : nil)
         .accessibilityElement(children: .combine)
     }
 }

@@ -43,6 +43,11 @@ nonisolated struct UsageHomeLayout: Equatable, Sendable {
         self.last   = last
     }
 
+    /// Whether no chart shows. The words and figures then stand in the middle; over charts they start where those do.
+    var isTextOnly: Bool {
+        (last ?? .greeting) <= .numbers
+    }
+
     static func height(of row: Row) -> CGFloat {
         switch row {
             case .greeting: 51

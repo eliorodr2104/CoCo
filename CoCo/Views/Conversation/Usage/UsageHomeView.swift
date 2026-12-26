@@ -47,9 +47,18 @@ struct UsageHomeView: View {
     }
 
     private func rows(in layout: UsageHomeLayout) -> some View {
-        ZStack(alignment: digest == nil ? .top : .topLeading) {
-            row(.greeting, in: layout) { heading }
-            row(.numbers, in: layout) { UsageSummary(tally: tally, axis: .horizontal) }
+        // Every row is as wide as the layout, so that only the words and figures move when the charts go.
+        let edge: HorizontalAlignment = layout.isTextOnly ? .center : .leading
+
+        return ZStack(alignment: .top) {
+            row(.greeting, in: layout) {
+                heading(alignment: edge)
+                    .frame(width: layout.size.width, alignment: Alignment(horizontal: edge, vertical: .top))
+            }
+            row(.numbers, in: layout) {
+                UsageSummary(tally: tally, axis: .horizontal, alignment: edge)
+                    .frame(width: layout.size.width, alignment: Alignment(horizontal: edge, vertical: .top))
+            }
             if let digest {
                 row(.heatmap, in: layout) {
                     HStack(alignment: .top, spacing: UsageHomeLayout.columnGap) {
@@ -67,11 +76,7 @@ struct UsageHomeView: View {
                 }
             }
         }
-        .frame(
-            width    : layout.size.width,
-            height   : layout.size.height,
-            alignment: digest == nil ? .top : .topLeading
-        )
+        .frame(width: layout.size.width, height: layout.size.height, alignment: .top)
     }
 
     private func row(
@@ -84,8 +89,8 @@ struct UsageHomeView: View {
             .modifier(UsageRowPresence(isShown: layout.shows(row), top: layout.top(of: row)))
     }
 
-    private var heading: some View {
-        VStack(alignment: digest == nil ? .center : .leading, spacing: 4) {
+    private func heading(alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 4) {
             Text(greeting.title)
                 .font(.system(size: 26, weight: .semibold))
                 .tracking(-0.4)
