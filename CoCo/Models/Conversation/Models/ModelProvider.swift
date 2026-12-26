@@ -67,7 +67,9 @@ nonisolated enum ModelProvider: String, Sendable, CaseIterable, Codable, Identif
                 "ProviderKimi"
             case .gemini:
                 "ProviderGemini"
-            case .openRouter, .ollama, .cliProxy, .customAPI:
+            case .openRouter:
+                "ProviderOpenRouter"
+            case .ollama, .cliProxy, .customAPI:
                 nil
         }
     }

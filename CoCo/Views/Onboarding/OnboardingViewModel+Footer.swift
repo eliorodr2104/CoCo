@@ -8,8 +8,10 @@ extension OnboardingViewModel {
         case .switcher:
             .openWorkspace
         case .detail(let provider):
-            if isACPNextStep(for: provider) {
-                adapterStateByProvider[provider] == .installing ? .connectingACP : .connectACP
+            if acpSetup(of: provider).isInstalling {
+                .connectingACP
+            } else if isACPNextStep(for: provider) {
+                .connectACP
             } else {
                 .provider(primaryAction(for: provider))
             }
@@ -46,20 +48,6 @@ extension OnboardingViewModel {
         case .provider(.verifying): cancelRunningVerification()
         case .saveServer:           closeMCPEditor()
         default:                    break
-        }
-    }
-
-    /// Connecting over ACP comes before verifying: switching afterwards would throw the check away.
-    func isACPNextStep(for provider: ModelProvider) -> Bool {
-        offeredACPAdapter(for: provider) != nil && primaryAction(for: provider) == .verify
-    }
-
-    /// Connects the provider over its recommended ACP adapter, asking first if it has to be installed.
-    func connectWithACP(_ provider: ModelProvider) {
-        if installedACPAdapterPaths[provider] == nil {
-            isACPInstallConfirmPresented = true
-        } else {
-            Task { await switchToACPAdapter(for: provider) }
         }
     }
 }

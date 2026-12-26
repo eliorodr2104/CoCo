@@ -5,6 +5,9 @@ import Foundation
 /// and confirmation. Never uses shell interpolation.
 nonisolated enum ACPAdapterInstaller {
 
+    /// How whoever offers an adapter has it installed.
+    typealias Install = @Sendable (ACPAdapterRecommendation, ACPAdapterVersion?) async throws(InstallError) -> String
+
     enum InstallError: LocalizedError, Sendable, Equatable {
         case npmNotFound
         case failed(exitCode: Int32, detail: String)
@@ -14,16 +17,19 @@ nonisolated enum ACPAdapterInstaller {
         var errorDescription: String? {
             switch self {
             case .npmNotFound:
-                "npm was not found on this Mac. Install Node.js (e.g. brew install node) and try again."
+                "npm was not found. It comes with Node.js."
             case .failed(let exitCode, let detail):
-                detail.isEmpty
-                    ? "npm install failed with exit code \(exitCode)."
-                    : "npm install failed (\(exitCode)): \(detail)"
+                detail.isEmpty ? "npm stopped with exit code \(exitCode)." : detail
             case .timedOut:
-                "Installation timed out after 120 seconds."
+                "npm took too long and was stopped."
             case .binaryMissingAfterInstall(let executable):
-                "npm finished, but \(executable) was not found on PATH. Check your npm global bin directory."
+                "npm finished, but \(executable) is not on your PATH."
             }
+        }
+
+        /// A command the person can run to put it right, when there is one.
+        var fixCommand: String? {
+            self == .npmNotFound ? "brew install node" : nil
         }
     }
 
@@ -31,8 +37,17 @@ nonisolated enum ACPAdapterInstaller {
         StdioACPTransport.resolveExecutable(recommendation.executableName)
     }
 
+    /// Where the adapters that are installed are.
+    @concurrent
+    static func resolvedAdapterPaths() async -> [ModelProvider: String] {
+        ACPAdapterRecommendation.all.compactMapValues(resolvedAdapterPath)
+    }
+
+    /// Runs npm off the main actor. Without a `version` it installs the newest one.
+    @concurrent
     static func install(
         _ recommendation: ACPAdapterRecommendation,
+        version         : ACPAdapterVersion? = nil,
         timeout         : Duration = .seconds(120)
     ) async throws(InstallError) -> String {
         guard let npmPath = StdioACPTransport.resolveExecutable("npm") else {
@@ -41,7 +56,7 @@ nonisolated enum ACPAdapterInstaller {
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: npmPath)
-        process.arguments     = recommendation.installArguments
+        process.arguments     = recommendation.installArguments(of: version)
         process.environment   = StdioACPTransport.mergedEnvironment(with: [:])
 
         let outputPipe = Pipe()
@@ -50,7 +65,7 @@ nonisolated enum ACPAdapterInstaller {
         process.standardInput  = FileHandle.nullDevice
 
         let exitStatus: Int32
-        let tailOutput: String
+        let output: String
         do {
             try process.run()
             let readerTask = Task.detached(priority: .utility) {
@@ -64,9 +79,7 @@ nonisolated enum ACPAdapterInstaller {
             }
             exitStatus = process.terminationStatus
             let data = await readerTask.value
-            let full = String(decoding: data, as: UTF8.self)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            tailOutput = full.count > 400 ? String(full.suffix(400)) : full
+            output = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         } catch let error as InstallError {
             throw error
         } catch {
@@ -74,7 +87,7 @@ nonisolated enum ACPAdapterInstaller {
         }
 
         guard exitStatus == 0 else {
-            throw .failed(exitCode: exitStatus, detail: tailOutput)
+            throw .failed(exitCode: exitStatus, detail: output)
         }
 
         guard let installedPath = resolvedAdapterPath(for: recommendation) else {
@@ -89,7 +102,8 @@ nonisolated enum ACPAdapterInstaller {
     ) async -> Bool {
         let deadline = ContinuousClock.now + timeout
         while process.isRunning {
-            if ContinuousClock.now >= deadline {
+            // Called off, it would no longer wait between one look and the next.
+            if ContinuousClock.now >= deadline || Task.isCancelled {
                 return false
             }
             try? await Task.sleep(for: .milliseconds(150))

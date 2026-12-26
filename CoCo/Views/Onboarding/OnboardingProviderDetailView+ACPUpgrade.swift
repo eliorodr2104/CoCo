@@ -3,78 +3,42 @@ import SwiftUI
 
 extension OnboardingProviderDetailView {
 
-    /// The rest of the install step while a CLI can still be connected over ACP: the recommended way
-    /// to use it. The primary `Connect` action lives in the footer, while CLI verification stays
-    /// beside the folder icon above.
+    /// Under the installed CLI while it can still be connected over ACP, the recommended way to use it: what the footer's
+    /// `Connect` adds, then how that goes. CLI verification stays beside the folder icon above.
     func acpConnection(_ adapter: ACPAdapterRecommendation) -> some View {
-        let isInstalled  = viewModel.installedACPAdapterPaths[provider] != nil
-        let installState = viewModel.adapterStateByProvider[provider] ?? .idle
+        let plan  = ACPAdapterPlan(adapter: adapter)
+        let phase = viewModel.acpSetup(of: provider)
 
         return VStack(
             alignment: .leading,
-            spacing  : 10
+            spacing  : 12
         ) {
-            VStack(
-                alignment: .leading,
-                spacing  : 4
-            ) {
-                HStack(spacing: 6) {
-                    Text("Connect with ACP")
-                        .font(.headline)
-                        .foregroundStyle(Color.primary)
-                        .fixedSize()
-
+            if phase == .ready {
+                HStack(spacing: 9) {
+                    Image(systemName: "point.3.connected.trianglepath.dotted")
+                        .font(.system(size: 13, weight: .medium))
+                        .frame(width: 18, height: 18)
+                        .accessibilityHidden(true)
+                    Text(viewModel.installedACPAdapterPaths[provider] == nil ? "Connect adds its ACP adapter" : "Connect uses its ACP adapter")
+                        .font(.system(size: 12.5))
+                        .lineLimit(1)
                     StatusPill(title: "Recommended", color: .primary)
-
-                    if installState == .installing {
-                        ProgressView()
-                            .controlSize(.small)
-                            .padding(.leading, 4)
-                    }
                 }
-
-                Text(adapter.summary)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            if case .failed(let message) = installState {
-                Label(message, systemImage: "xmark.circle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .fixedSize(horizontal: false, vertical: true)
+                .foregroundStyle(.secondary)
+                .help(adapter.summary)
+                .accessibilityElement(children: .combine)
+                .accessibilityHint(adapter.summary)
+                .transition(.opacity)
+            } else {
+                ProviderStatusLine(text: phase.title(for: plan), badge: phase.badge, output: phase.output)
+                    .transition(.opacity)
             }
 
-            if !isInstalled {
-                CodeBoxView(
-                    code    : adapter.installCommand,
-                    language: "bash",
-                    title   : "Install ACP adapter",
-                    onCopy  : { copy(adapter.installCommand) }
-                )
-            }
-
-            if isACPNextStep {
-                Text("Prefer the CLI? Click the shield button next to the folder icon above.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            if let command = phase.command(for: plan) {
+                ProviderCommandBox(command: command) {}
             }
         }
         .padding(.top, 2)
-        .confirmationDialog(
-            "Install \(adapter.displayName)?",
-            isPresented    : $viewModel.isACPInstallConfirmPresented,
-            titleVisibility: .visible
-        ) {
-            Button("Install via npm") {
-                Task { await viewModel.installAndSwitchToACPAdapter(for: provider) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("CoCo will run:\n\(adapter.installCommand)")
-        }
     }
 }
 #endif

@@ -8,6 +8,8 @@ struct ProviderAdapterBlock: View {
 
     let agent    : ProviderAgent
     let adapter  : ACPAdapterRecommendation
+    /// The newer version npm has, once that is certain.
+    let update   : ACPAdapterVersion?
     let isBusy   : Bool
     /// Whether its command and the button for it are already above.
     let isOffered: Bool
@@ -86,11 +88,11 @@ struct ProviderAdapterBlock: View {
         HStack(spacing: 8) {
             switch state {
             case .inUse, .missing:
-                // Installing puts its own way of starting it back, which would undo what the person changed.
-                if state == .inUse, agent.adapterPath != nil, !agent.isCustomized {
+                if let update {
                     ProviderIconButton(
-                        title : "Update with npm…",
+                        title : "Update to \(update)",
                         symbol: "arrow.down.circle",
+                        look  : .prominent,
                         isBusy: isBusy,
                         action: onInstall
                     )

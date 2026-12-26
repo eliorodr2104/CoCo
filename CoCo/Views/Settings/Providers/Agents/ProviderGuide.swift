@@ -1,4 +1,6 @@
 #if os(macOS)
+import Foundation
+
 /// The way from where an agent stands to a chat with it: the steps, what to do now, and the one button for it.
 nonisolated struct ProviderGuide: Sendable, Equatable {
 
@@ -45,13 +47,18 @@ nonisolated struct ProviderGuide: Sendable, Equatable {
     let steps  : [ProviderStep]
     /// Shown on one line.
     let next   : String
-    /// For the person to run in a terminal.
+    /// Who answered and when, after it.
+    var detail : String?
+    /// All that was said by one that failed.
+    var output : String?
+    /// For the person to run.
     var command: String?
     let action : Action
 
     init(
-        agent: ProviderAgent,
-        test : ProviderTest?
+        agent   : ProviderAgent,
+        test    : ProviderTest?,
+        testedAt: Date? = nil
     ) {
         let badge = ProviderBadge(availability: agent.availability, test: test, isLive: agent.isLive)
         self.badge = badge
@@ -75,7 +82,7 @@ nonisolated struct ProviderGuide: Sendable, Equatable {
             command = ProviderInstallCommand.command(for: agent.provider)
             next    = command == nil
                 ? "Install \(agent.provider.title), then check again."
-                : "Run this in a terminal, then check again."
+                : "Run this, then check again."
             action  = .refresh
 
         case .notRunnable:
@@ -85,20 +92,32 @@ nonisolated struct ProviderGuide: Sendable, Equatable {
         case .signInRequired:
             command = agent.result.loginHint
             next    = command == nil
-                ? "Sign in with its own app, then test."
-                : "Run this in a terminal to sign in, then test."
+                ? "Sign in with its own app, then test again"
+                : "Sign in with this command, then test again"
             action  = .test
 
         case .failed:
-            next   = if case .failed(let message)? = test { message } else { "It did not answer." }
+            let failure = if case .failed(let message)? = test { ProviderFailure(message) } else { ProviderFailure("") }
+            next   = failure.line
+            output = failure.output
             action = .test
 
         case .checking:
-            next   = "Checking the connection…"
+            next   = "Checking connection…"
+            action = .test
+
+        case .connected where test == .connected:
+            next   = "Connected and signed in"
+            detail = [
+                [agent.result.displayName, agent.version].compactMap(\.self).joined(separator: " "),
+                testedAt?.formatted(date: .omitted, time: .shortened),
+            ]
+            .compactMap(\.self)
+            .joined(separator: " · ")
             action = .test
 
         case .connected:
-            next   = test == .connected ? "Connected and signed in." : "Connected. Test to check who is signed in."
+            next   = "Connected. Test to check who is signed in."
             action = .test
 
         case .ready, .on, .disabled, .keyRequired, .originMismatch:

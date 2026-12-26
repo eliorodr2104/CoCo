@@ -5,10 +5,14 @@ import SwiftUI
 /// reads all of it.
 struct ProviderStatusLine: View {
 
-    let text : String
-    let badge: ProviderBadge
+    let text  : String
+    let badge : ProviderBadge
     /// For the tooltip, after the words.
-    var note : String?
+    var note  : String?
+    /// Said quietly after the words, as far as there is room.
+    var detail: String?
+    /// All that was said behind the words, a click away.
+    var output: String?
 
     @Environment(\.cocoTheme)
     private var theme
@@ -21,7 +25,8 @@ struct ProviderStatusLine: View {
 
     var body: some View {
         let line = Self.line(text)
-        let ink  = badge.color.map { SettingsInk.word($0, in: colorScheme, on: theme) }
+        // One that was only found has nothing to be green about yet.
+        let ink  = (badge == .ready ? nil : badge.color).map { SettingsInk.word($0, in: colorScheme, on: theme) }
 
         HStack(spacing: 9) {
             ZStack {
@@ -41,16 +46,46 @@ struct ProviderStatusLine: View {
             .accessibilityHidden(true)
 
             Text(line)
-                .font(.system(size: 12.5))
-                .foregroundStyle(badge == .failed ? ink ?? .primary : .primary)
+                .font(.system(size: 12.5, weight: ink == nil ? .regular : .medium))
+                .foregroundStyle(ink ?? .primary)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .contentTransition(.opacity)
                 .textSelection(.enabled)
                 .help([line, note].compactMap(\.self).joined(separator: "\n"))
+                .layoutPriority(1)
+
+            if let detail {
+                Text(detail)
+                    .font(.system(size: 11.5).monospacedDigit())
+                    .foregroundStyle(SettingsInk.quiet)
+                    .lineLimit(1)
+                    .textSelection(.enabled)
+                    .help(detail)
+                    .transition(.opacity)
+            }
+            if let output {
+                ProviderOutputButton(output: output)
+                    // It adds nothing to the height of the line.
+                    .padding(.vertical, (18 - ProviderIconButton.side) / 2)
+                    .transition(.opacity)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(reducesMotion ? nil : .smooth(duration: 0.25), value: badge)
+    }
+
+    /// What went wrong, with all that was said behind it.
+    init(failure: ProviderFailure) {
+        self.init(text: failure.line, badge: .failed, output: failure.output)
+    }
+
+    init(text: String, badge: ProviderBadge, note: String? = nil, detail: String? = nil, output: String? = nil) {
+        self.text   = text
+        self.badge  = badge
+        self.note   = note
+        self.detail = detail
+        self.output = output
     }
 
     /// `text` without its line breaks: with them, only what is before the first would show.

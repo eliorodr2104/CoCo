@@ -1,8 +1,8 @@
 #if os(macOS)
 import SwiftUI
 
-/// Welcome stage: every provider standing directly in the light, three large ones above a luminous
-/// horizon and five smaller ones below it on the same outer edges, with the title underneath.
+/// Welcome stage: every provider standing directly in the light, four large ones above a luminous
+/// horizon and a smaller one below each of them, with the title underneath.
 struct OnboardingWelcomeView: View {
 
     let viewModel     : OnboardingViewModel
@@ -52,25 +52,14 @@ struct OnboardingWelcomeView: View {
             Color.clear
                 .frame(width: metrics.span, height: metrics.horizonHeight)
 
-            VStack(spacing: metrics.secondaryRowGap) {
-                row(
-                    OnboardingViewModel.secondaryProviders,
-                    side     : metrics.secondarySide,
-                    iconSide : metrics.secondaryIcon,
-                    labelSize: metrics.secondaryLabel - 3,
-                    spacing  : metrics.secondaryPairSpacing,
-                    // The line stops just above these, so its glow reaches them as it slows down.
-                    range    : -56 ... -6
-                )
-
-                row(
-                    OnboardingViewModel.apiProviders,
-                    side     : metrics.secondarySide,
-                    iconSide : metrics.secondaryIcon,
-                    labelSize: metrics.secondaryLabel - 3,
-                    range    : -40 ... -2
-                )
-            }
+            row(
+                OnboardingViewModel.secondaryProviders,
+                side     : metrics.secondarySide,
+                iconSide : metrics.secondaryIcon,
+                labelSize: metrics.secondaryLabel - 3,
+                // The line stops just above these, so its glow reaches them as it slows down.
+                range    : -56 ... -6
+            )
         }
         .padding(.horizontal, metrics.horizontalPadding)
         .padding(.vertical, metrics.verticalPadding)
@@ -94,17 +83,11 @@ struct OnboardingWelcomeView: View {
         side       : CGFloat,
         iconSide   : CGFloat,
         labelSize  : CGFloat,
-        spacing    : CGFloat? = nil,
         range      : ClosedRange<CGFloat>
     ) -> some View {
         // One pass for the row's glass. Without spacing, neighboring tiles never flow together.
         GlassEffectContainer(spacing: 0) {
-            HStack(
-                spacing: spacing ?? metrics.spacing(
-                    side : side,
-                    count: providers.count
-                )
-            ) {
+            HStack(spacing: metrics.spacing(side: side)) {
                 ForEach(providers, id: \.self) { provider in
                     OnboardingProviderTile(
                         provider : provider,

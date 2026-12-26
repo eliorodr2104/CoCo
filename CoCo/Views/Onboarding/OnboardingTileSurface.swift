@@ -61,7 +61,7 @@ struct OnboardingTileSurface: View {
     }
 
     private var isLuminous: Bool {
-        state == .found || state == .keySaved
+        state == .found || state == .keySaved || state == .unverified
     }
 
     private var badge: (symbol: String, color: Color)? {
@@ -71,7 +71,7 @@ struct OnboardingTileSurface: View {
         case .failed:     ("xmark.circle.fill", .red)
         case .keySaved:   ("key.circle.fill", .primary)
         case .setUp:      ("clock.fill", .secondary)
-        case .pending, .available, .notFound, .found, .checking: nil
+        case .pending, .available, .notFound, .found, .notSetUp, .unverified, .checking: nil
         }
     }
 
@@ -220,7 +220,7 @@ struct OnboardingTileSurface: View {
                         .delay(state == .verified && !reducesMotion ? Self.lockInDuration * 0.8 : 0)
                     )
                 )
-        } else if state == .found {
+        } else if state == .found || state == .unverified {
             // Not `primary`, which the glass would dim to a gray.
             Circle()
                 .fill(isDark ? Color.white : Color.black)

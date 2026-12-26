@@ -20,7 +20,8 @@ struct ProviderListModelTests {
         agent   : @escaping @Sendable () -> StubAgent = { StubAgent(.claudeCode) }
     ) -> (ProviderListModel, ProviderRegistry) {
         let registry = ProviderRegistry(profiles: profiles, clientFactory: { _, _, _ in agent() })
-        return (ProviderListModel(registry: registry, diagnostics: ProviderDiagnosticsStore(), settling: settling), registry)
+        let updates  = ACPAdapterUpdateChecker { _ in throw URLError(.notConnectedToInternet) }
+        return (ProviderListModel(registry: registry, diagnostics: ProviderDiagnosticsStore(), settling: settling, updates: updates), registry)
     }
 
     @Test("The list is loading until it is read, then keeps what it shows while it is read again")
@@ -102,6 +103,7 @@ struct ProviderListModelTests {
         await model.test(.claudeCode)
         #expect(model.tests[.claudeCode] == .signInRequired)
         #expect(model.badge(of: .claudeCode) == .signInRequired)
+        #expect(model.testedAt[.claudeCode] != nil)
 
         await model.test(.claudeCode)
         #expect(model.tests[.claudeCode] == .connected)

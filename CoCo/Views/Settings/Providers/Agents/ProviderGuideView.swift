@@ -11,7 +11,7 @@ struct ProviderGuideView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 14) {
-                ProviderStatusLine(text: guide.next, badge: guide.badge)
+                ProviderStatusLine(text: guide.next, badge: guide.badge, detail: guide.detail, output: guide.output)
 
                 if guide.action.isPlain {
                     ProviderIconButton(title: guide.action.title, symbol: guide.action.symbol, isBusy: isBusy, action: act)
@@ -21,7 +21,7 @@ struct ProviderGuideView: View {
             }
 
             if let command = guide.command {
-                ProviderCommandBox(command: command)
+                ProviderCommandBox(command: command, onRan: guide.action.isPlain ? { act() } : nil)
                     .transition(.opacity)
             }
         }

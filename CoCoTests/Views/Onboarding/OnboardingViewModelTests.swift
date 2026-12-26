@@ -10,7 +10,7 @@ struct OnboardingViewModelTests {
     /// Nothing is persisted (`stateURL` is nil), and keys saved on this Mac are ignored.
     private func makeModel() -> OnboardingViewModel {
         let model = OnboardingViewModel(
-            services: AppServices(),
+            services: .isolated(),
             stateURL: nil
         )
         model.savedAPIKeyProviders = []
@@ -79,15 +79,14 @@ struct OnboardingViewModelTests {
 
     // MARK: - Ready count
 
-    @Test("Ollama and API keys can be set up, and are never told as ready while no chat can use them")
+    @Test("Direct API keys can be saved, and are never told as ready while no chat can use them")
     func directProvidersAreNotReady() {
         let model = makeModel()
-        model.handshakeByProvider[.ollama] = .ready(agentName: "2 local models found")
-        model.savedAPIKeyProviders         = [.openAIAPI, .openRouter]
+        model.savedAPIKeyProviders            = [.openAIAPI, .anthropic]
         model.handshakeByProvider[.openAIAPI] = .ready(agentName: nil)
         #expect(model.readyCount == 0 && model.completedStageCount == 0)
-        #expect([.ollama, .openAIAPI].allSatisfy { model.tileState(for: $0) == .setUp })
-        #expect(model.tileState(for: .openRouter) == .keySaved)
+        #expect(model.tileState(for: .openAIAPI) == .setUp)
+        #expect(model.tileState(for: .anthropic) == .keySaved)
         #expect([OnboardingTileState.available, .keySaved, .setUp].allSatisfy { $0.title.localizedStandardContains("not usable in chats yet") })
     }
 
@@ -104,38 +103,36 @@ struct OnboardingViewModelTests {
 
     // MARK: - Keyboard
 
-    @Test("Left and right visit all ten providers in reading order and wrap")
+    @Test("Left and right visit all eight providers in reading order and wrap")
     func horizontalNavigation() {
         let model = makeModel()
         var visited = [model.focusedProvider]
-        for _ in 1..<10 {
+        for _ in 1..<8 {
             model.moveFocus(by: 1)
             visited.append(model.focusedProvider)
         }
         #expect(
             visited == [
                 .claudeCode, .codex, .antigravity, .mistral,
-                .openCode, .ollama,
-                .gemini, .openAIAPI, .anthropic, .openRouter,
+                .openRouter, .kimi, .openCode, .cliProxy,
             ]
         )
+        #expect(OnboardingViewModel.secondaryProviders.map(\.title) == ["OpenRouter", "Kimi", "OpenCode", "CLIProxyAPI"])
 
         model.moveFocus(by: 1)
         #expect(model.focusedProvider == .claudeCode)
         model.moveFocus(by: -1)
-        #expect(model.focusedProvider == .openRouter)
+        #expect(model.focusedProvider == .cliProxy)
     }
 
     @Test(
-        "Down moves to the tile below",
+        "Down moves to the tile below, and stays in the last row",
         arguments: [
-            (ModelProvider.claudeCode, ModelProvider.openCode),
-            (.codex, .openCode),
-            (.antigravity, .ollama),
-            (.mistral, .ollama),
-            (.openCode, .gemini),
-            (.ollama, .openRouter),
-            (.anthropic, .anthropic),
+            (ModelProvider.claudeCode, ModelProvider.openRouter),
+            (.codex, .kimi),
+            (.antigravity, .openCode),
+            (.mistral, .cliProxy),
+            (.kimi, .kimi),
         ]
     )
     func downNavigation(
@@ -146,14 +143,12 @@ struct OnboardingViewModelTests {
     }
 
     @Test(
-        "Up moves to the nearest tile above",
+        "Up moves to the tile above, and stays in the first row",
         arguments: [
-            (ModelProvider.openCode, ModelProvider.claudeCode),
-            (.ollama, .mistral),
-            (.gemini, .openCode),
-            (.openAIAPI, .openCode),
-            (.anthropic, .ollama),
-            (.openRouter, .ollama),
+            (ModelProvider.openRouter, ModelProvider.claudeCode),
+            (.kimi, .codex),
+            (.openCode, .antigravity),
+            (.cliProxy, .mistral),
             (.codex, .codex),
         ]
     )
@@ -180,7 +175,7 @@ struct OnboardingViewModelTests {
         #expect(model.focusedProvider == .codex)
 
         model.selectProvider(.codex)
-        #expect(!model.hover(.ollama, pointer: .zero))
+        #expect(!model.hover(.kimi, pointer: .zero))
         #expect(model.focusedProvider == .codex)
     }
 
@@ -276,11 +271,11 @@ struct OnboardingViewModelTests {
         model.savedAPIKeyProviders             = [.anthropic]
         #expect(model.tileState(for: .claudeCode) == .found)
         #expect(model.tileState(for: .anthropic) == .keySaved)
-        #expect(model.headlineText == "1 agent found on this Mac · 1 API key saved")
+        #expect(model.headlineText == "1 agent found on this Mac")
 
         model.handshakeByProvider[.claudeCode] = .ready(agentName: nil)
         #expect(model.tileState(for: .claudeCode) == .verified)
-        #expect(model.headlineText == "1 verified · 1 API key saved")
+        #expect(model.headlineText == "1 verified")
     }
 
     @Test("Changing an endpoint discards the verification made against the old one")
@@ -297,10 +292,32 @@ struct OnboardingViewModelTests {
     @Test("Leaving a screen never strands a provider in checking")
     func leavingStopsChecking() {
         let model = makeModel()
-        model.selectProvider(.ollama)
-        model.handshakeByProvider[.ollama] = .checking
+        model.selectProvider(.cliProxy)
+        model.handshakeByProvider[.cliProxy] = .checking
         model.goBack()
-        #expect(model.tileState(for: .ollama) == .available)
+        #expect(model.tileState(for: .cliProxy) == .notSetUp)
+    }
+
+    // MARK: - Nothing connected
+
+    @Test("The onboarding goes on to its end with nothing connected, and says that this is fine")
+    func connectingIsOptional() {
+        let model = makeModel()
+        #expect(model.readyCount == 0)
+        #expect(model.headlineText == "Set up an agent now, or continue and do it later.")
+        #expect(model.footerAction == .openWorkspace && model.isFooterActionEnabled)
+
+        // One that was looked at and left as it was changes nothing.
+        model.selectProvider(.kimi)
+        model.goBack()
+        #expect(model.footerAction == .openWorkspace && model.isFooterActionEnabled)
+
+        model.goToWorkspace()
+        #expect(model.footerAction == .openAppearance && model.isFooterActionEnabled)
+        model.goToTheme()
+        #expect(model.footerAction == .start && model.isFooterActionEnabled)
+        model.complete(skipped: false)
+        #expect(model.isCompleted)
     }
 
     // MARK: - Workspace

@@ -42,12 +42,6 @@ final class OnboardingViewModel {
         case localServer
     }
 
-    enum AdapterInstallState: Equatable {
-        case idle
-        case installing
-        case failed(message: String)
-    }
-
     enum HandshakeState: Equatable {
         case idle
         case checking
@@ -133,19 +127,14 @@ final class OnboardingViewModel {
     ]
 
     static let secondaryProviders: [ModelProvider] = [
-        .openCode,
-        .ollama,
-    ]
-
-    static let apiProviders: [ModelProvider] = [
-        .gemini,
-        .openAIAPI,
-        .anthropic,
         .openRouter,
+        .kimi,
+        .openCode,
+        .cliProxy,
     ]
 
     /// Every provider on the welcome screen, in keyboard order.
-    static let allProviders = primaryProviders + secondaryProviders + apiProviders
+    static let allProviders = primaryProviders + secondaryProviders
 
     /// Projects listed before "Show All", unless a tall window has room for more.
     static let collapsedProjectLimit = 5
@@ -157,7 +146,8 @@ final class OnboardingViewModel {
     var profiles            : [ModelProvider: ProviderProfile] = [:]
     var discoveryByProvider : [ModelProvider: ProviderDiscoveryResult] = [:]
     var handshakeByProvider : [ModelProvider: HandshakeState] = [:]
-    var adapterStateByProvider: [ModelProvider: AdapterInstallState] = [:]
+    /// How far the adapters being connected are; read it through `acpSetup(of:)`.
+    var adapterStateByProvider: [ModelProvider: ACPSetupPhase] = [:]
     var installedACPAdapterPaths: [ModelProvider: String] = [:]
     /// Asks before the adapter offered on the provider's screen is installed.
     var isACPInstallConfirmPresented = false
@@ -168,8 +158,8 @@ final class OnboardingViewModel {
     // API & local server setup state (secrets stay strictly in Keychain).
     var apiKeyDrafts        : [ModelProvider: String] = [:]
     var savedAPIKeyProviders: Set<ModelProvider> = []
+    /// What was typed. An API profile takes its own once it is saved.
     var apiEndpoints        : [ModelProvider: String] = [:]
-    var ollamaModels        : [String] = []
 
     // Onboarding setup sections.
     var discoveredProjects      : [DiscoveredProject] = []
@@ -206,11 +196,18 @@ final class OnboardingViewModel {
     private var stateFile: PreservedJSONFile
     private var verificationTask: Task<Void, Never>?
 
+    @ObservationIgnored
+    let installAdapter: ACPAdapterInstaller.Install
+
     init(
-        services: AppServices,
-        stateURL: URL? = CoCoAppSupport.fileURL(named: "onboarding-state.json")
+        services      : AppServices,
+        stateURL      : URL? = CoCoAppSupport.fileURL(named: "onboarding-state.json"),
+        installAdapter: @escaping ACPAdapterInstaller.Install = { adapter, version throws(ACPAdapterInstaller.InstallError) in
+            try await ACPAdapterInstaller.install(adapter, version: version)
+        }
     ) {
-        self.services = services
+        self.services       = services
+        self.installAdapter = installAdapter
         var stateFile = PreservedJSONFile(url: stateURL)
         let decoded   = stateFile.read(PersistedState.self)
         self.stateFile = stateFile
@@ -227,7 +224,8 @@ final class OnboardingViewModel {
             self.editorLineSpacing     = decoded.editorLineSpacing ?? .standard
             if let savedEndpoints = decoded.apiEndpoints {
                 for (raw, url) in savedEndpoints {
-                    if let provider = ModelProvider(rawValue: raw) {
+                    // An API profile keeps its address itself.
+                    if let provider = ModelProvider(rawValue: raw), APIProfileKind(provider: provider) == nil {
                         self.apiEndpoints[provider] = url
                     }
                 }
@@ -251,17 +249,17 @@ final class OnboardingViewModel {
         switch provider {
         case .claudeCode, .codex, .antigravity, .openCode, .mistral, .kimi:
             .cli
-        case .openAIAPI, .anthropic, .gemini, .openRouter, .cliProxy, .customAPI:
+        case .openAIAPI, .anthropic, .gemini, .openRouter, .customAPI:
             .api
-        case .ollama:
+        case .ollama, .cliProxy:
             .localServer
         }
     }
 
-    /// Whether CoCo can chat with it. API keys and Ollama can be set up, but nothing serves them until direct API
-    /// support arrives (M5).
+    /// Whether CoCo can chat with it: through its own CLI, or through the API profile of a server. The other API keys
+    /// can be saved, but nothing serves them until direct API support arrives (M5).
     static func answersInChats(_ provider: ModelProvider) -> Bool {
-        setupMode(for: provider) == .cli
+        setupMode(for: provider) == .cli || APIProfileKind(provider: provider) != nil
     }
 
     static func defaultEndpoint(for provider: ModelProvider) -> String {
@@ -269,11 +267,9 @@ final class OnboardingViewModel {
         case .openAIAPI:   "https://api.openai.com/v1"
         case .anthropic:   "https://api.anthropic.com/v1"
         case .gemini:      "https://generativelanguage.googleapis.com/v1beta"
-        case .openRouter:  "https://openrouter.ai/api/v1"
         case .mistral:     "https://api.mistral.ai/v1"
         case .kimi:        "https://api.moonshot.ai/v1"
-        case .ollama:      "http://localhost:11434"
-        default:           ""
+        default:           APIProfileKind(provider: provider)?.suggestedBaseURL ?? ""
         }
     }
 
@@ -293,8 +289,8 @@ final class OnboardingViewModel {
         "coco-provider-key:\(provider.rawValue)"
     }
 
-    /// Providers that satisfy the Agents stage: CoCo can chat with them and their executable was found on this
-    /// Mac. Being counted here does not mean verified.
+    /// Providers that satisfy the Agents stage: CoCo can chat with them, and their executable was found on this Mac
+    /// or their API profile is set up. Being counted here does not mean verified.
     var readyCount: Int {
         Self.allProviders.filter(isUsable).count
     }
@@ -304,7 +300,7 @@ final class OnboardingViewModel {
         let states   = Self.allProviders.map(tileState)
         let verified = states.count { $0 == .verified }
         let found    = states.count { $0 == .found }
-        let keys     = states.count { $0 == .keySaved }
+        let servers  = states.count { $0 == .unverified }
 
         var parts: [String] = []
         if verified > 0 {
@@ -313,11 +309,11 @@ final class OnboardingViewModel {
         if found > 0 {
             parts.append("\(found) agent\(found == 1 ? "" : "s") found on this Mac")
         }
-        if keys > 0 {
-            parts.append("\(keys) API key\(keys == 1 ? "" : "s") saved")
+        if servers > 0 {
+            parts.append("\(servers) API profile\(servers == 1 ? "" : "s") set up")
         }
         return parts.isEmpty
-            ? "Choose an agent to set it up."
+            ? "Set up an agent now, or continue and do it later."
             : parts.joined(separator: " · ")
     }
 
@@ -328,6 +324,9 @@ final class OnboardingViewModel {
         case .needsLogin: return .needsLogin
         case .failed:     return .failed
         case .idle:       break
+        }
+        if let profile = apiProfile(for: provider) {
+            return Self.isSetUp(profile) ? .unverified : .notSetUp
         }
         return switch Self.setupMode(for: provider) {
         case .cli:
@@ -347,8 +346,10 @@ final class OnboardingViewModel {
     /// One line about a single provider, shown while it is hovered or focused.
     func statusText(for provider: ModelProvider) -> String {
         let detail: String = switch handshakeByProvider[provider] ?? .idle {
-        case .needsLogin(let message), .failed(let message):
+        case .needsLogin(let message):
             message
+        case .failed(let message):
+            ProviderFailure(message).line
         case .idle, .checking, .ready:
             switch tileState(for: provider) {
             case .found:
@@ -369,7 +370,8 @@ final class OnboardingViewModel {
 
         return switch handshakeByProvider[provider] ?? .idle {
         case .needsLogin, .failed:     false
-        case .idle, .checking, .ready: discoveryByProvider[provider]?.status == .ready
+        case .idle, .checking, .ready:
+            apiProfile(for: provider).map(Self.isSetUp) ?? (discoveryByProvider[provider]?.status == .ready)
         }
     }
 
@@ -405,7 +407,10 @@ final class OnboardingViewModel {
     }
 
     func endpoint(for provider: ModelProvider) -> String {
-        apiEndpoints[provider] ?? Self.defaultEndpoint(for: provider)
+        if let typed = apiEndpoints[provider] { return typed }
+
+        let saved = apiProfile(for: provider)?.configuration.baseURLString ?? ""
+        return saved.isEmpty ? Self.defaultEndpoint(for: provider) : saved
     }
 
     func setEndpoint(
@@ -446,6 +451,10 @@ final class OnboardingViewModel {
     }
 
     func saveAPIKey(for provider: ModelProvider) {
+        if let profile = apiProfile(for: provider) {
+            Task { await save(profile) }
+            return
+        }
         let trimmed = (apiKeyDrafts[provider] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             handshakeByProvider[provider] = .failed(message: "Enter an API key first.")
@@ -466,6 +475,12 @@ final class OnboardingViewModel {
     }
 
     func removeAPIKey(for provider: ModelProvider) {
+        cancelRunningVerification()
+        if let profile = apiProfile(for: provider) {
+            handshakeByProvider[provider] = .idle
+            Task { await profile.removeKey() }
+            return
+        }
         let ref = Self.apiKeyRef(for: provider)
         KeychainSecretStore.deleteSecret(forRef: ref)
         savedAPIKeyProviders.remove(provider)
@@ -495,6 +510,8 @@ final class OnboardingViewModel {
         isScanning = true
         defer { isScanning = false }
 
+        // Until then neither the profiles nor the servers are the person's.
+        await services.restoration?.value
         await findSavedAPIKeys()
         let current = await services.acpRegistry.allProfiles()
         profiles = current
@@ -509,50 +526,7 @@ final class OnboardingViewModel {
         }
         discoveryByProvider = mapped
 
-        var adapters: [ModelProvider: String] = [:]
-        for (provider, recommendation) in ACPAdapterRecommendation.all {
-            if let path = ACPAdapterInstaller.resolvedAdapterPath(for: recommendation) {
-                adapters[provider] = path
-            }
-        }
-        installedACPAdapterPaths = adapters
-    }
-
-    /// The adapter that would connect an installed CLI natively, until the provider is set up on ACP.
-    func offeredACPAdapter(for provider: ModelProvider) -> ACPAdapterRecommendation? {
-        guard discoveryByProvider[provider]?.status == .ready,
-              let profile = profiles[provider], profile.bridge != .acp else { return nil }
-
-        return ACPAdapterRecommendation.recommendation(for: provider)
-    }
-
-    func switchToACPAdapter(for provider: ModelProvider) async {
-        guard let recommendation = ACPAdapterRecommendation.recommendation(for: provider) else { return }
-
-        // A check still running is about the CLI and says nothing about the adapter.
-        cancelRunningVerification()
-        do {
-            try await services.acpRegistry.setProfile(recommendation.makeACPProfile())
-        } catch {
-            adapterStateByProvider[provider] = .failed(message: error.localizedDescription)
-            return
-        }
-        adapterStateByProvider[provider] = .idle
-        handshakeByProvider[provider] = .idle
-        await refreshDiscovery()
-    }
-
-    func installAndSwitchToACPAdapter(for provider: ModelProvider) async {
-        guard let recommendation = ACPAdapterRecommendation.recommendation(for: provider) else { return }
-
-        adapterStateByProvider[provider] = .installing
-        do {
-            let installedPath = try await ACPAdapterInstaller.install(recommendation)
-            installedACPAdapterPaths[provider] = installedPath
-            await switchToACPAdapter(for: provider)
-        } catch {
-            adapterStateByProvider[provider] = .failed(message: error.localizedDescription)
-        }
+        installedACPAdapterPaths = await ACPAdapterInstaller.resolvedAdapterPaths()
     }
 
     /// Explicitly scans Claude Code (`~/.claude/projects`), Codex (`~/.codex/sessions`), and
@@ -623,21 +597,14 @@ final class OnboardingViewModel {
         focusedProvider = list[(index + step + list.count) % list.count]
     }
 
-    /// Moves to the nearest tile in the other row. Both rows span the same width, so a tile's
-    /// place is its fraction of the row. Does nothing past the first or last row.
+    /// Moves to the tile right below or above: both rows have the same columns. Does nothing past the first or last row.
     func moveFocusToRow(below: Bool) {
-        let rows = [Self.primaryProviders, Self.secondaryProviders, Self.apiProviders]
-        guard let rowIndex = rows.firstIndex(where: { $0.contains(focusedProvider) }),
-              let index    = rows[rowIndex].firstIndex(of: focusedProvider)
-        else { return }
+        let (source, target) = below
+            ? (Self.primaryProviders, Self.secondaryProviders)
+            : (Self.secondaryProviders, Self.primaryProviders)
+        guard let column = source.firstIndex(of: focusedProvider), target.indices.contains(column) else { return }
 
-        let targetRowIndex = below ? rowIndex + 1 : rowIndex - 1
-        guard rows.indices.contains(targetRowIndex) else { return }
-
-        let source = rows[rowIndex]
-        let target = rows[targetRowIndex]
-        let fraction = Double(index) / Double(max(1, source.count - 1))
-        focusedProvider = target[Int((fraction * Double(max(1, target.count - 1))).rounded())]
+        focusedProvider = target[column]
     }
 
     /// Accepts only an existing folder, as a dropped file cannot be a workspace.
@@ -673,92 +640,38 @@ final class OnboardingViewModel {
     }
 
     func verifyConnection(for provider: ModelProvider) {
-        switch Self.setupMode(for: provider) {
-        case .api:
+        if let profile = apiProfile(for: provider) {
+            verify(provider) { [weak self] in await self?.check(profile) ?? .idle }
+            return
+        }
+        guard Self.setupMode(for: provider) == .cli else {
             verifyAPISetup(for: provider)
             return
-        case .localServer:
-            verifyLocalOllama()
-            return
-        case .cli:
-            break
         }
 
-        cancelRunningVerification()
-        handshakeByProvider[provider] = .checking
-
-        let workspaceURL = selectedWorkspaceURL
-        verificationTask = Task { [weak self] in
-            guard let self else { return }
-
-            do {
-                let client = try await self.services.acpRegistry.connect(provider: provider)
-                guard !Task.isCancelled else { return }
-
-                let state = await client.connectionState()
-                let agentName: String? = if case .ready(let name, _) = state { name } else { nil }
-
-                if let profile = self.profiles[provider], profile.bridge == .acp,
-                   let cwd = workspaceURL?.path {
-                    _ = try await client.newSession(
-                        cwd       : cwd,
-                        mcpServers: []
-                    )
-                }
-                guard !Task.isCancelled else { return }
-
-                self.handshakeByProvider[provider] = .ready(agentName: agentName)
-            } catch let error as ProviderError {
-                guard !Task.isCancelled else { return }
-
-                if case .rpcError(let code, let message) = error, code == ProviderError.authRequired {
-                    self.handshakeByProvider[provider] = .needsLogin(message: message)
-                } else if case .signInRequired = error {
-                    self.handshakeByProvider[provider] = .needsLogin(message: error.localizedDescription)
-                } else {
-                    self.handshakeByProvider[provider] = .failed(message: error.localizedDescription)
-                }
-            } catch {
-                guard !Task.isCancelled else { return }
-
-                self.handshakeByProvider[provider] = .failed(message: error.localizedDescription)
+        verify(provider) { [registry = services.acpRegistry] in
+            switch await ProviderTest.run(provider, through: registry) {
+            case .connected:
+                if case .ready(let name, _)? = await registry.states()[provider] { .ready(agentName: name) } else { .ready(agentName: nil) }
+            case .signInRequired:      .needsLogin(message: "You need to sign in to \(provider.title).")
+            case .failed(let message): .failed(message: message)
+            case .checking:            .idle
             }
         }
     }
 
-    private func verifyLocalOllama() {
+    /// Runs the one check there can be at a time, and shows what came of it unless it was called off.
+    private func verify(
+        _ provider: ModelProvider,
+        by check  : @escaping () async -> HandshakeState
+    ) {
         cancelRunningVerification()
-        let rawBase = endpoint(for: .ollama).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let baseURL = Self.endpointURL(rawBase) else {
-            handshakeByProvider[.ollama] = .failed(message: "Enter a valid local server URL (e.g. http://localhost:11434).")
-            return
-        }
-        let tagsURL = baseURL.appendingPathComponent("api/tags")
-        handshakeByProvider[.ollama] = .checking
+        handshakeByProvider[provider] = .checking
         verificationTask = Task { [weak self] in
-            guard let self else { return }
+            let state = await check()
+            guard !Task.isCancelled else { return }
 
-            do {
-                var request = URLRequest(url: tagsURL)
-                request.timeoutInterval = 4
-                let (data, _) = try await URLSession.shared.data(for: request)
-                guard !Task.isCancelled else { return }
-
-                // Any server can answer on this port; only a model list proves it is Ollama.
-                guard let decoded = try? JSONDecoder().decode(OllamaTagsResponse.self, from: data) else {
-                    self.handshakeByProvider[.ollama] = .failed(message: "The server at \(rawBase) answered, but it isn't Ollama.")
-                    return
-                }
-                let names = decoded.models.map(\.name)
-                self.ollamaModels = names
-                self.handshakeByProvider[.ollama] = .ready(
-                    agentName: names.isEmpty ? "Ollama reachable (no models pulled yet)" : "\(names.count) local models found"
-                )
-            } catch {
-                guard !Task.isCancelled else { return }
-
-                self.handshakeByProvider[.ollama] = .failed(message: "Ollama is not reachable at \(rawBase). Start it locally and recheck.")
-            }
+            self?.handshakeByProvider[provider] = state
         }
     }
 
@@ -796,7 +709,7 @@ final class OnboardingViewModel {
         isCompleted = true
 
         var rawEndpoints: [String: String] = [:]
-        for (provider, value) in apiEndpoints {
+        for (provider, value) in apiEndpoints where APIProfileKind(provider: provider) == nil {
             rawEndpoints[provider.rawValue] = value
         }
         // Keep session usable even if state persistence fails.
@@ -825,7 +738,7 @@ final class OnboardingViewModel {
         case .cli:
             [discoveryByProvider[provider]?.status == .ready, isVerified, hasWorkspace]
         case .api:
-            [savedAPIKeyProviders.contains(provider), hasEndpoint, isVerified]
+            [hasSavedKey(for: provider), hasEndpoint, isVerified]
         case .localServer:
             [hasEndpoint, isVerified, hasWorkspace]
         }
@@ -873,7 +786,7 @@ final class OnboardingViewModel {
     func isPrimaryActionEnabled(for provider: ModelProvider) -> Bool {
         switch primaryAction(for: provider) {
         case .checkAgain: !isScanning
-        case .saveKey:    hasKeyDraft(for: provider)
+        case .saveKey:    hasKeyDraft(for: provider) && apiProfile(for: provider)?.isChangingKey != true
         case .verify:     Self.setupMode(for: provider) == .cli || hasValidEndpoint(for: provider)
         case .verifying:  false
         case .done:       true
@@ -881,18 +794,11 @@ final class OnboardingViewModel {
     }
 
     func hasValidEndpoint(for provider: ModelProvider) -> Bool {
-        Self.endpointURL(endpoint(for: provider)) != nil
+        endpointProblem(for: provider) == nil
     }
 
-    private func hasKeyDraft(for provider: ModelProvider) -> Bool {
+    func hasKeyDraft(for provider: ModelProvider) -> Bool {
         !(apiKeyDrafts[provider] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    private struct OllamaTagsResponse: Decodable {
-        struct Model: Decodable {
-            let name: String
-        }
-        let models: [Model]
     }
 }
 #endif

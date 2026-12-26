@@ -8,18 +8,20 @@ struct ProviderAgentDetail: View {
     let model  : ProviderListModel
     let onSetUp: () -> Void
 
+    /// What npm would be asked for, while the person looks at it.
     @State
-    private var isAsking = false
+    private var plan: ACPAdapterPlan?
 
     @Environment(\.accessibilityReduceMotion)
     private var reducesMotion
 
     private var provider: ModelProvider { agent.provider }
 
-    private var isInstalling: Bool { model.installing.contains(provider) }
+    private var isInstalling: Bool { model.setup(of: provider).isInstalling }
 
     var body: some View {
-        let guide = ProviderGuide(agent: agent, test: model.tests[provider])
+        let guide = ProviderGuide(agent: agent, test: model.tests[provider], testedAt: model.testedAt[provider])
+        let setup = model.setup(of: provider)
 
         // Each thing on a surface of its own, apart from the line above and from the next.
         VStack(alignment: .leading, spacing: 10) {
@@ -28,19 +30,28 @@ struct ProviderAgentDetail: View {
                     ProviderStepStrip(steps: guide.steps)
                 }
 
-                ProviderGuideView(guide: guide, isBusy: isBusy(guide), onAction: perform)
+                if setup.isInstalling, let adapter = agent.adapter {
+                    let plan = ACPAdapterPlan(adapter: adapter, update: model.update(for: agent))
+                    ProviderStatusLine(text: setup.title(for: plan), badge: setup.badge)
+                        .transition(.opacity)
+                } else {
+                    ProviderGuideView(guide: guide, isBusy: isBusy(guide), onAction: perform)
+                        .transition(.opacity)
+                }
 
                 if let problem = model.problems[provider] {
-                    ProviderErrorText(message: problem)
+                    ProviderStatusLine(failure: ProviderFailure(problem))
                 }
             }
-            .providerPanel()
+            // What came of a test is told by the whole panel.
+            .providerPanel(tint: model.tests[provider] == nil ? nil : guide.badge.color)
 
             if let profile = agent.profile {
                 if let adapter = agent.adapter {
                     ProviderAdapterBlock(
                         agent    : agent,
                         adapter  : adapter,
+                        update   : model.update(for: agent),
                         isBusy   : isInstalling,
                         isOffered: guide.action == .installAdapter || guide.action == .useAdapter,
                         onInstall: { perform(.installAdapter) },
@@ -65,18 +76,21 @@ struct ProviderAgentDetail: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(reducesMotion ? nil : .smooth(duration: 0.25), value: guide)
         .animation(reducesMotion ? nil : .smooth(duration: 0.25), value: agent)
-        .confirmationDialog(
-            "\(agent.adapterPath == nil ? "Install" : "Update") \(agent.adapter?.displayName ?? "")?",
-            isPresented    : $isAsking,
-            titleVisibility: .visible,
-            presenting     : agent.adapter
-        ) { _ in
-            Button(agent.adapterPath == nil ? "Install via npm" : "Update via npm") {
-                Task { await model.installAdapter(of: provider) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { adapter in
-            Text("CoCo will run:\n\(adapter.installCommand)")
+        .animation(reducesMotion ? nil : .smooth(duration: 0.25), value: setup)
+        .onChange(of: guide) { old, new in
+            // What came of a test is told by the card. This is for the rest: that it began, or that how the agent is
+            // started was changed.
+            guard old.next != new.next, old.badge != .checking else { return }
+
+            AccessibilityNotification.Announcement("\(provider.title), \(new.next)").post()
+        }
+        .sheet(item: $plan) { plan in
+            ACPAdapterSheet(
+                plan     : plan,
+                phase    : setup,
+                onInstall: { Task { await model.installAdapter(of: provider, version: plan.update) } },
+                onTest   : { Task { await model.test(provider) } }
+            )
         }
     }
 
@@ -94,7 +108,7 @@ struct ProviderAgentDetail: View {
         case .setUp:          onSetUp()
         case .refresh:        Task { await model.refresh() }
         case .test:           Task { await model.test(provider) }
-        case .installAdapter: isAsking = true
+        case .installAdapter: plan = model.planInstall(of: agent)
         case .useAdapter:     Task { await model.useAdapter(of: provider) }
         }
     }

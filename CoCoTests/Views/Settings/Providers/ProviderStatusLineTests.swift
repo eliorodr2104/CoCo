@@ -25,5 +25,13 @@ struct ProviderStatusLineTests {
         }
         #expect(height("Short") == height(String(repeating: "It did not answer.\n", count: 30)))
     }
+
+    @Test("What is quiet after the words, and all that was said behind them, take no line of their own")
+    func rest() {
+        func height(_ line: ProviderStatusLine) -> CGFloat { NSHostingView(rootView: line.frame(width: 240)).fittingSize.height }
+        let plain = height(ProviderStatusLine(text: "Connected and signed in", badge: .connected))
+        #expect(plain == height(ProviderStatusLine(text: "Connected and signed in", badge: .connected, detail: "Claude Code 2.1.0 · 14:03")))
+        #expect(plain == height(ProviderStatusLine(failure: ProviderFailure("fatal: it broke\n" + String(repeating: "and more\n", count: 30)))))
+    }
 }
 #endif

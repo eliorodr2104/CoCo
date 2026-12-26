@@ -121,6 +121,7 @@ struct OnboardingView: View {
                 }
             }
         }
+        .environment(\.terminalRegistry, viewModel.services.terminals)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .onChange(of: viewModel.appearanceChoice) {
             viewModel.applyAppearance()
@@ -645,16 +646,16 @@ private extension OnboardingViewModel {
     )
 }
 
-#Preview("Onboarding · Detail (OpenAI API)") {
+#Preview("Onboarding · Detail (OpenRouter)") {
     OnboardingView(
-        viewModel: .makePreviewModel(phase: .detail(.openAIAPI)),
+        viewModel: .makePreviewModel(phase: .detail(.openRouter)),
         onFinish : { _ in }
     )
 }
 
-#Preview("Onboarding · Detail (Ollama)") {
+#Preview("Onboarding · Detail (CLIProxyAPI)") {
     OnboardingView(
-        viewModel: .makePreviewModel(phase: .detail(.ollama)),
+        viewModel: .makePreviewModel(phase: .detail(.cliProxy)),
         onFinish : { _ in }
     )
 }

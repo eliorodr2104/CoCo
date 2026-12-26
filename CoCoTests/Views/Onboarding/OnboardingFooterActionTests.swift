@@ -8,7 +8,7 @@ struct OnboardingFooterActionTests {
 
     private func makeModel(phase: OnboardingViewModel.Phase) -> OnboardingViewModel {
         let model = OnboardingViewModel(
-            services: AppServices(mcpStore: MCPServerStore(fileURL: nil)),
+            services: .isolated(),
             stateURL: nil
         )
         model.phase = phase
@@ -70,10 +70,18 @@ struct OnboardingFooterActionTests {
 
         model.connectWithACP(.codex)
         #expect(model.isACPInstallConfirmPresented)
+        #expect(model.acpSetup(of: .codex) == .ready)
 
         model.adapterStateByProvider[.codex] = .installing
         #expect(model.footerAction == .connectingACP)
         #expect(!model.isFooterActionEnabled)
+
+        model.adapterStateByProvider[.codex] = .switching
+        #expect(model.footerAction == .connectingACP)
+
+        // It can be tried again, and Connect asks anew.
+        model.adapterStateByProvider[.codex] = .failed(message: "npm failed")
+        #expect(model.footerAction == .connectACP)
     }
 
     @Test("Checking the CLI instead shows the check, which cannot be pressed again")

@@ -103,7 +103,20 @@ struct OnboardingProviderDetailView: View {
         .animation(stepAnimation, value: progress.completed)
         .animation(stepAnimation, value: isEditingEndpoint)
         .animation(stepAnimation, value: isACPNextStep)
-        .animation(stepAnimation, value: viewModel.adapterStateByProvider[provider])
+        .animation(stepAnimation, value: viewModel.acpSetup(of: provider))
+        .animation(stepAnimation, value: handshake)
+        .onChange(of: handshake) { _, new in announce(new) }
+        // Here rather than on the step that offers it, which is gone once the agent is on ACP.
+        .sheet(isPresented: $viewModel.isACPInstallConfirmPresented) {
+            if let adapter = ACPAdapterRecommendation.recommendation(for: provider) {
+                ACPAdapterSheet(
+                    plan     : ACPAdapterPlan(adapter: adapter),
+                    phase    : viewModel.acpSetup(of: provider),
+                    onInstall: { Task { await viewModel.installAndSwitchToACPAdapter(for: provider) } },
+                    onTest   : { viewModel.verifyConnection(for: provider) }
+                )
+            }
+        }
         .fileImporter(
             isPresented            : $isFolderPickerPresented,
             allowedContentTypes    : [.folder],
@@ -162,12 +175,8 @@ struct OnboardingProviderDetailView: View {
                 .padding(.top, 4)
                 .contentTransition(.opacity)
 
-            if !OnboardingViewModel.answersInChats(provider) {
-                Text(
-                    APIProfileKind(provider: provider) == nil
-                        ? "You can prepare it now. CoCo will chat with it once it supports direct APIs and local models."
-                        : "To chat with it, set up its API profile in Settings → Providers."
-                )
+            if let note {
+                Text(note)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -176,6 +185,16 @@ struct OnboardingProviderDetailView: View {
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    /// How chats reach a provider that has no CLI of its own.
+    private var note: String? {
+        if let profile = viewModel.apiProfile(for: provider) {
+            return "Chats run through \(profile.configuration.usedRunner.title)"
+        }
+        return OnboardingViewModel.answersInChats(provider)
+            ? nil
+            : "You can prepare it now. CoCo will chat with it once it supports direct APIs."
     }
 
     // MARK: - Steps
@@ -210,6 +229,7 @@ struct OnboardingProviderDetailView: View {
     }
 
     private var installStep: some View {
+        let command = discovery?.status == .missing ? ProviderInstallCommand.command(for: provider) : nil
         let title: String = switch discovery?.status {
         case .ready:        "Installed"
         case .inaccessible: "CLI found, but it can't be run"
@@ -222,7 +242,9 @@ struct OnboardingProviderDetailView: View {
             1,
             title : title,
             detail: abbreviated(discovery?.resolvedPath),
-            hint  : "Install the \(provider.title) CLI and check again, or choose its executable yourself."
+            hint  : command == nil
+                ? "Install the \(provider.title) CLI and check again, or choose its executable yourself."
+                : "Run this, then check again."
         ) {
             if profile != nil {
                 HStack(spacing: 4) {
@@ -231,6 +253,7 @@ struct OnboardingProviderDetailView: View {
                             symbol    : "checkmark.shield",
                             help      : "Verify CLI connection instead",
                             isDisabled: discovery?.status != .ready || handshake == .checking
+                                || viewModel.acpSetup(of: provider).isInstalling
                         ) {
                             viewModel.verifyConnection(for: provider)
                         }
@@ -256,7 +279,11 @@ struct OnboardingProviderDetailView: View {
                 }
             }
         } expanded: {
-            EmptyView()
+            if let command {
+                ProviderCommandBox(command: command, title: "Install") {
+                    Task { await viewModel.refreshDiscovery() }
+                }
+            }
         } accessory: {
             if let adapter = viewModel.offeredACPAdapter(for: provider) {
                 acpConnection(adapter)
@@ -274,17 +301,15 @@ struct OnboardingProviderDetailView: View {
             detail: agentName,
             hint  : loginCommand == nil
                 ? "Verify that CoCo can talk to this agent."
-                : "If you haven't signed in yet, run this command in Terminal. Then verify the connection."
+                : "Not signed in yet? Run this first."
         ) {
             EmptyView()
         } expanded: {
             if let loginCommand {
-                CodeBoxView(
-                    code    : loginCommand,
-                    language: "bash",
-                    title   : "Sign in",
-                    onCopy  : { copy(loginCommand) }
-                )
+                ProviderCommandBox(command: loginCommand, title: "Sign in") {
+                    // Not before `Connect`, which verifies by itself.
+                    if !isACPNextStep { viewModel.verifyConnection(for: provider) }
+                }
             }
             handshakeMessage
         } accessory: {
@@ -401,9 +426,7 @@ struct OnboardingProviderDetailView: View {
                     title      : "Endpoint",
                     placeholder: defaultEndpoint,
                     text       : binding,
-                    error      : viewModel.hasValidEndpoint(for: provider)
-                        ? nil
-                        : "Enter a full http:// or https:// address."
+                    error      : viewModel.endpointProblem(for: provider)
                 )
             }
         }
@@ -416,7 +439,9 @@ struct OnboardingProviderDetailView: View {
             3,
             title : isCompleted(3) ? "Set up" : "Confirm setup",
             detail: info,
-            hint  : "Checks that a key is saved and the endpoint is well formed. No request is sent to \(provider.title)."
+            hint  : viewModel.apiProfile(for: provider) == nil
+                ? "Checks that a key is saved and the endpoint is well formed. No request is sent to \(provider.title)."
+                : "Asks \(provider.title) only for its list of models."
         ) {
             EmptyView()
         } expanded: {
@@ -428,15 +453,39 @@ struct OnboardingProviderDetailView: View {
 
     private var localServerStep: some View {
         let info: String? = if case .ready(let text) = handshake { text } else { nil }
+        let hasKey        = viewModel.hasSavedKey(for: provider)
+        let takesKey      = provider != .ollama
+        let keyBinding    = Binding<String>(
+            get: { viewModel.apiKeyDrafts[provider] ?? "" },
+            set: { viewModel.apiKeyDrafts[provider] = $0 }
+        )
 
         return step(
             2,
             title : isCompleted(2) ? "Server reachable" : "Check the local server",
             detail: info,
-            hint  : "Start Ollama on this Mac, then verify to see which models are pulled."
+            hint  : "Start \(provider.title) on this Mac, then verify."
         ) {
-            EmptyView()
+            if hasKey {
+                OnboardingIconButton(
+                    symbol: "trash",
+                    help  : "Remove saved API key"
+                ) {
+                    viewModel.removeAPIKey(for: provider)
+                }
+            }
         } expanded: {
+            if hasKey {
+                Label("Key saved in Keychain, only for this server", systemImage: "lock.fill")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else if takesKey {
+                CoCoAPIKeyField(
+                    title      : "API key (optional)",
+                    placeholder: "Paste your \(provider.title) key",
+                    key        : keyBinding
+                )
+            }
             handshakeMessage
         } accessory: {
             EmptyView()
@@ -447,23 +496,35 @@ struct OnboardingProviderDetailView: View {
         if case .failed(let message) = handshake { message } else { nil }
     }
 
-    /// The last check's problem, next to the step that ran it.
+    /// The check under way or the last one's problem, next to the step that ran it.
     @ViewBuilder
     private var handshakeMessage: some View {
         switch handshake {
+        case .checking:
+            ProviderStatusLine(text: "Verifying connection…", badge: .checking)
         case .needsLogin(let message):
-            Label("Sign-in required: \(message)", systemImage: "exclamationmark.circle.fill")
-                .font(.caption)
-                .foregroundStyle(.orange)
-                .fixedSize(horizontal: false, vertical: true)
+            ProviderStatusLine(
+                text : setupMode == .cli && profile?.loginHint != nil ? "Sign in with the command above, then verify" : message,
+                badge: .signInRequired
+            )
         case .failed(let message):
-            Label(message, systemImage: "xmark.circle.fill")
-                .font(.caption)
-                .foregroundStyle(.red)
-                .fixedSize(horizontal: false, vertical: true)
-        case .idle, .checking, .ready:
+            ProviderStatusLine(failure: ProviderFailure(message))
+        case .idle, .ready:
             EmptyView()
         }
+    }
+
+    private func announce(_ state: OnboardingViewModel.HandshakeState) {
+        let words: String? = switch state {
+        case .idle:                 nil
+        case .checking:             "Verifying connection"
+        case .ready:                "Connection verified"
+        case .needsLogin:           setupMode == .cli ? "Sign-in required" : "API key required"
+        case .failed(let message):  "Couldn’t connect. \(ProviderFailure(message).line)"
+        }
+        guard let words else { return }
+
+        AccessibilityNotification.Announcement("\(provider.title), \(words)").post()
     }
 
     private func isCompleted(_ number: Int) -> Bool {
@@ -539,11 +600,6 @@ struct OnboardingProviderDetailView: View {
     }
 
     // MARK: - Helpers
-
-    func copy(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-    }
 
     private func abbreviated(_ path: String?) -> String? {
         path.map { ($0 as NSString).abbreviatingWithTildeInPath }

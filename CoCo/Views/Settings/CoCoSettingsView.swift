@@ -58,6 +58,7 @@ struct CoCoSettingsView: View {
             WindowLeaveReader { services.authWatcher.note(.leftSettings) }
         }
         .environment(\.cocoTheme, services.activeTheme)
+        .environment(\.terminalRegistry, services.terminals)
         .environment(
             \.editorTypography,
             EditorTypography(
