@@ -86,6 +86,8 @@ final class ComposerViewModel {
     private var agentCommands: (provider: ModelProvider, commands: [AgentCommand])?
     var offeredProviders     : [ModelProvider]
     var catalogues           : [ModelProvider: [ModelInfo]]
+    /// The agents that told their own models in this launch. Of the others there is only what CoCo knows beforehand.
+    private(set) var listedProviders: Set<ModelProvider> = []
     var liveOptionsByProvider: [ModelProvider: ProviderSessionOptions] = [:]
     var activeSessionSelection: ModelSelection?
     /// What each agent can be told to ask for: what its session said, or else what is known of it beforehand.
@@ -141,6 +143,10 @@ final class ComposerViewModel {
     /// Called whenever the draft shows other files, a restored draft's included.
     var onAttachmentsChanged: (() -> Void)?
 
+    /// Called when the picker shows an agent that has yet to be asked for its models.
+    @ObservationIgnored
+    var onModelsWanted: ((ModelProvider) -> Void)?
+
     /// Called with files that left the composer without being sent.
     var onDiscard: (([MessageAttachment]) -> Void)?
 
@@ -188,14 +194,11 @@ final class ComposerViewModel {
     }
 
     private var effectiveCatalogues: [ModelProvider: [ModelInfo]] {
+        // What was listed last is in `catalogues`, by a session or for the picker.
         var resolved = catalogues
-        for (provider, options) in liveOptionsByProvider {
-            if !options.availableModels.isEmpty {
-                resolved[provider] = options.availableModels
-            } else if options.advertisesDynamicOptions {
-                // Agent advertises dynamic options with no listed models: do not invent IDs.
-                resolved[provider] = []
-            }
+        for (provider, options) in liveOptionsByProvider where options.advertisesDynamicOptions && options.availableModels.isEmpty {
+            // Agent advertises dynamic options with no listed models: do not invent IDs.
+            resolved[provider] = []
         }
         return resolved
     }
@@ -209,12 +212,47 @@ final class ComposerViewModel {
         waitingProviders.remove(provider)
         if !options.availableModels.isEmpty {
             catalogues[provider] = options.availableModels
+            listedProviders.insert(provider)
         }
         catalogueErrorByProvider.removeValue(forKey: provider)
     }
 
+    /// Has the agent asked for its models, once in a launch unless it is to be asked `again`. An API profile has those
+    /// its server listed when it was last tested.
+    func wantModels(
+        of provider: ModelProvider,
+        again      : Bool = false
+    ) {
+        guard let onModelsWanted, offeredProviders.contains(provider), APIProfileKind(provider: provider) == nil,
+              again || !listedProviders.contains(provider),
+              waitingProviders.insert(provider).inserted else { return }
+
+        catalogueErrorByProvider.removeValue(forKey: provider)
+        onModelsWanted(provider)
+    }
+
+    /// The models `provider` listed, outside of any chat. One that has none to choose from is not asked at each look.
+    func showModels(
+        _ models   : [ModelInfo],
+        of provider: ModelProvider
+    ) {
+        waitingProviders.remove(provider)
+        listedProviders.insert(provider)
+        if !models.isEmpty { catalogues[provider] = models }
+    }
+
+    /// The next look at `provider` asks again.
+    func noteUnlisted(
+        _ provider   : ModelProvider,
+        because error: ProviderError
+    ) {
+        waitingProviders.remove(provider)
+        catalogueErrorByProvider[provider] = "Could not load the models. \(error.localizedDescription)"
+    }
+
     func invalidateLiveOptions(for provider: ModelProvider) {
         liveOptionsByProvider.removeValue(forKey: provider)
+        listedProviders.remove(provider)
         permissionModesByProvider.removeValue(forKey: provider)
         catalogueErrorByProvider.removeValue(forKey: provider)
         if activeSessionSelection?.provider == provider {
@@ -235,12 +273,15 @@ final class ComposerViewModel {
         commandMenu.offer(agentCommands?.provider == modelSelection.provider ? agentCommands?.commands ?? [] : [])
     }
 
-    /// Updates the selected provider, model, and effort and closes the model popover.
-    func selectModel(_ next: ModelSelection) {
+    /// Updates the selected provider, model, and effort and closes the model popover, unless there is more to choose in it.
+    func selectModel(
+        _ next: ModelSelection,
+        closes: Bool = true
+    ) {
         modelSelection      = next
         selectionBeforeEdit = nil
         catalogueErrorByProvider.removeValue(forKey: next.provider)
-        isBrowsingModels = false
+        if closes { isBrowsingModels = false }
     }
 
     /// Nil when there is nothing to choose. An earlier choice can always be taken back.

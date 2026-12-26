@@ -400,6 +400,44 @@ actor ProviderRegistry {
         }
     }
 
+    /// The models the agent offers, asked of one that is started for this alone and ended again: the connection of the
+    /// chats stays as it is, and nothing is asked of a model.
+    func listModels(
+        of provider : ModelProvider,
+        within limit: Duration = .seconds(20)
+    ) async throws(ProviderError) -> [ModelInfo] {
+        let profile  = try launchProfile(for: provider)
+        let client   = clientFactory(profile, nil, diagnostics)
+        let deadline = Task {
+            try await Task.sleep(for: limit)
+            await client.disconnect()
+        }
+        let listed = await Self.models(of: client, bridge: profile.bridge)
+        deadline.cancel()
+        // It may take its time to go, which the list does not wait for.
+        Task { await client.disconnect() }
+        // Nobody but the deadline cuts it off.
+        if case .failure(.cancelled) = listed { throw .timeout(method: "model list") }
+        return try listed.get()
+    }
+
+    private static func models(
+        of client: any ProviderClientProtocol,
+        bridge   : ProviderProfile.BridgeKind
+    ) async -> Result<[ModelInfo], ProviderError> {
+        do throws(ProviderError) {
+            try await client.connect()
+            // Codex tells them as it connects, the others once a session is opened.
+            let session = bridge == .codexCLI ? "" : try await client.newSession(
+                cwd       : FileManager.default.temporaryDirectory.path(percentEncoded: false),
+                mcpServers: []
+            )
+            return .success(await client.sessionOptions(sessionID: session).availableModels)
+        } catch {
+            return .failure(error)
+        }
+    }
+
     func disconnect(provider: ModelProvider) async {
         outgoing[provider] = nil
         guard let existing = clients.removeValue(forKey: provider) else { return }

@@ -441,8 +441,11 @@ struct ConversationComposer: View {
             sources      : viewModel.modelBrowserSources,
             maxWidth     : available.width,
             maxHeight    : available.height,
-            choose       : { selection in
-                viewModel.selectModel(selection)
+            choose       : { selection, isSettled in
+                viewModel.selectModel(selection, closes: isSettled)
+            },
+            list         : { provider, again in
+                viewModel.wantModels(of: provider, again: again)
             },
             openProviders: {
                 closePanel()

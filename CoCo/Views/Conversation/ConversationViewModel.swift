@@ -222,6 +222,9 @@ final class ConversationViewModel {
         composer.onAttachmentsChanged = { [weak self] in
             self?.readMissingPreviews()
         }
+        composer.onModelsWanted = { [weak self] provider in
+            self?.listModels(of: provider)
+        }
         composer.onDiscard = { [weak self] attachments in
             self?.forget(attachments)
         }
@@ -1693,6 +1696,12 @@ final class ConversationViewModel {
                 profilePath         : profile?.executable,
                 profileID           : nil
             ))
+            // It has told its models by now, and a message may be long in coming. Those of an API profile are its
+            // server's, which the tool that carries it does not know.
+            let told = await client.sessionOptions(sessionID: opened.id)
+            if conversationID == id, APIProfileKind(provider: provider) == nil {
+                composer.applyLiveSessionOptions(told, for: provider)
+            }
         } catch {
             if !Task.isCancelled { unopenedProviders.insert(provider) }
         }
@@ -1711,6 +1720,19 @@ final class ConversationViewModel {
         guard wasLast, let binding = sessionBindingCandidates[key], binding.profilePath == profilePath else { return .new }
 
         return .resume(binding.sessionID)
+    }
+
+    /// Asks the agent itself which models it offers. Without an answer those CoCo knows beforehand stay, and the picker
+    /// says why.
+    private func listModels(of provider: ModelProvider) {
+        Task { [weak composer, acpRegistry] in
+            do throws(ProviderError) {
+                let models = try await acpRegistry.listModels(of: provider)
+                composer?.showModels(models, of: provider)
+            } catch {
+                composer?.noteUnlisted(provider, because: error)
+            }
+        }
     }
 
     /// Tells the composer the permission modes of its agent, until a session says them itself.

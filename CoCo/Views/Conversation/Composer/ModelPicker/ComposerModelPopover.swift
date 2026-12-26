@@ -4,7 +4,7 @@ import SwiftUI
 /// ComposerModelPopover renders the Liquid Glass model and provider browser anchored above the composer.
 struct ComposerModelPopover: View {
 
-    static let width : CGFloat = 336
+    static let width : CGFloat = 460
     static let height: CGFloat = 360
     static let cornerRadius: CGFloat = CoCoRadii.sheet
 
@@ -18,13 +18,16 @@ struct ComposerModelPopover: View {
     /// Height over which a list's bottom edge fades while more of it lies below.
     private static let scrollFadeHeight: CGFloat = 36
 
-    /// Room left under the last provider and model once a list is scrolled to its end.
-    private static let listBottomInset: CGFloat = 24
+    /// Room left under the last row of a column once it is scrolled to its end.
+    static let listBottomInset: CGFloat = 24
 
     let sources      : ComposerModelBrowser.Sources
     let maxWidth     : CGFloat
     let maxHeight    : CGFloat
-    let choose       : (ModelSelection) -> Void
+    /// Told what is chosen, and whether that settles it, or there is an effort left to choose.
+    let choose       : (ModelSelection, _ isSettled: Bool) -> Void
+    /// Asks a provider for its models, once unless `again`.
+    let list         : (ModelProvider, _ again: Bool) -> Void
     let openProviders: () -> Void
     let addProvider  : () -> Void
     let close        : () -> Void
@@ -70,7 +73,8 @@ struct ComposerModelPopover: View {
         sources      : ComposerModelBrowser.Sources,
         maxWidth     : CGFloat = ComposerModelPopover.width,
         maxHeight    : CGFloat,
-        choose       : @escaping (ModelSelection) -> Void,
+        choose       : @escaping (ModelSelection, _ isSettled: Bool) -> Void,
+        list         : @escaping (ModelProvider, _ again: Bool) -> Void = { _, _ in },
         openProviders: @escaping () -> Void = {},
         addProvider  : @escaping () -> Void = {},
         close        : @escaping () -> Void
@@ -79,6 +83,7 @@ struct ComposerModelPopover: View {
         self.maxWidth      = maxWidth
         self.maxHeight     = maxHeight
         self.choose        = choose
+        self.list          = list
         self.openProviders = openProviders
         self.addProvider   = addProvider
         self.close         = close
@@ -156,7 +161,7 @@ struct ComposerModelPopover: View {
                 if isLoaded {
                     rail
                         .mask {
-                            scrollFade(isShown: railHasMore)
+                            Self.scrollFade(isShown: railHasMore)
                         }
 
                     modelList
@@ -165,8 +170,22 @@ struct ComposerModelPopover: View {
                             8
                         )
                         .mask {
-                            scrollFade(isShown: listHasMore)
+                            Self.scrollFade(isShown: listHasMore)
                         }
+
+                    if !browser.efforts.isEmpty {
+                        // Gone before the glass runs on into the composer, like the rows on either side.
+                        Divider()
+                            .padding(
+                                .top,
+                                4
+                            )
+                            .mask {
+                                Self.scrollFade(isShown: true)
+                            }
+
+                        effortColumn
+                    }
                 } else if showsSkeleton {
                     skeleton
                 }
@@ -215,6 +234,36 @@ struct ComposerModelPopover: View {
         .task(id: sources) {
             await load(sources)
         }
+        .onChange(of: wanted, initial: true) {
+            for provider in wanted { list(provider, false) }
+        }
+    }
+
+    /// Whose models are looked at. A search goes over those of every provider.
+    private var wanted: [ModelProvider] {
+        browser.isSearching ? browser.rail : [browser.provider]
+    }
+
+    private func choose(_ item: ComposerModelChoice.Item) {
+        choose(item.selection, item.isCurrent || !item.hasEfforts)
+    }
+
+    private func choose(_ effort: ReasoningEffort) {
+        var next = sources.selection
+        next.effort = effort
+        choose(next, next == sources.selection)
+    }
+
+    private var effortColumn: some View {
+        ComposerEffortColumn(
+            efforts    : browser.efforts,
+            selected   : sources.selection.effort,
+            highlighted: browser.region == .efforts ? browser.highlightedEffort : nil,
+            provider   : browser.current,
+            highlight  : { browser.highlight($0) },
+            choose     : { choose($0) }
+        )
+        .padding(.horizontal, 8)
     }
 
     private func load(_ sources: ComposerModelBrowser.Sources) async {
@@ -409,11 +458,13 @@ struct ComposerModelPopover: View {
                     .leftArrow,
                     .rightArrow,
                     .tab,
+                    Self.backtab,
                     .return,
+                    .space,
                     .escape,
                 ]
             ) { press in
-                handleKeyPress(press.key)
+                handleKeyPress(press.key, isShifted: press.modifiers.contains(.shift))
             }
         }
         .font(.body)
@@ -428,9 +479,15 @@ struct ComposerModelPopover: View {
         )
     }
 
-    private func handleKeyPress(_ key: KeyEquivalent) -> KeyPress.Result {
+    /// What Shift and Tab type together.
+    private static let backtab = KeyEquivalent("\u{19}")
+
+    private func handleKeyPress(
+        _ key    : KeyEquivalent,
+        isShifted: Bool
+    ) -> KeyPress.Result {
         guard isLoaded || key == .escape else {
-            return key == .leftArrow || key == .rightArrow ? .ignored : .handled
+            return key == .leftArrow || key == .rightArrow || key == .space ? .ignored : .handled
         }
 
         let mappedKey: ComposerModelBrowser.Key
@@ -444,9 +501,13 @@ struct ComposerModelPopover: View {
             case .rightArrow:
                 mappedKey = .right
             case .tab:
-                mappedKey = .tab
+                mappedKey = isShifted ? .backtab : .tab
+            case Self.backtab:
+                mappedKey = .backtab
             case .return:
                 mappedKey = .enter
+            case .space:
+                mappedKey = .space
             default:
                 close()
                 return .handled
@@ -458,7 +519,10 @@ struct ComposerModelPopover: View {
             case .ignored:
                 return .ignored
             case .choose(let item):
-                choose(item.selection)
+                choose(item)
+                return .handled
+            case .setEffort(let effort):
+                choose(effort)
                 return .handled
         }
     }
@@ -500,14 +564,14 @@ struct ComposerModelPopover: View {
     }
 
     /// Whether a scroll view's content continues below its visible bottom edge.
-    private nonisolated static func hasMoreBelow(_ geometry: ScrollGeometry) -> Bool {
+    nonisolated static func hasMoreBelow(_ geometry: ScrollGeometry) -> Bool {
         // The visible rect spans the content margins too, so at the very end it reaches the
         // bottom margin's far edge.
         geometry.visibleRect.maxY < geometry.contentSize.height + geometry.contentInsets.bottom - 1
     }
 
     /// Lets a list's bottom edge fade into the glass, hinting at the rows still below it.
-    private func scrollFade(isShown: Bool) -> some View {
+    static func scrollFade(isShown: Bool) -> some View {
         VStack(spacing: 0) {
             Color.black
             LinearGradient(
@@ -515,7 +579,7 @@ struct ComposerModelPopover: View {
                 startPoint: .top,
                 endPoint  : .bottom
             )
-            .frame(height: Self.scrollFadeHeight)
+            .frame(height: scrollFadeHeight)
         }
         .animation(
             .easeOut(duration: 0.15),
@@ -669,7 +733,7 @@ struct ComposerModelPopover: View {
                             isSelected   : item.isCurrent,
                             isHighlighted: browser.region == .list && browser.highlighted == index
                         ) {
-                            choose(item.selection)
+                            choose(item)
                         }
                         .id(item.selection)
                         .onHover { isHovering in
@@ -740,15 +804,28 @@ struct ComposerModelPopover: View {
         _ provider: ModelProvider,
         isFirst   : Bool
     ) -> some View {
-        HStack(spacing: 6) {
-            Text(provider.title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+        HStack(
+            alignment: .bottom,
+            spacing  : 6
+        ) {
+            HStack(spacing: 6) {
+                Text(provider.title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(SidebarInk.quiet)
 
-            if provider == browser.current && !browser.isConnected {
-                Text("Not Connected")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
+                if provider == browser.current && !browser.isConnected {
+                    Text("Not Connected")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+
+            // The models of an API profile are read when it is tested in Settings.
+            if !browser.isSearching, sources.offered.contains(provider), APIProfileKind(provider: provider) == nil {
+                Spacer(minLength: 0)
+                reloadButton(provider)
             }
         }
         .padding(
@@ -767,8 +844,27 @@ struct ComposerModelPopover: View {
             .bottom,
             2
         )
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
+    }
+
+    private func reloadButton(_ provider: ModelProvider) -> some View {
+        Button {
+            list(provider, true)
+        } label: {
+            Image(systemName: "arrow.clockwise")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(SidebarInk.quiet)
+                .frame(
+                    width    : 20,
+                    height   : 20,
+                    alignment: .bottomTrailing
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut("r")
+        .disabled(browser.waiting.contains(provider))
+        .help("Reload Models")
+        .accessibilityLabel("Reload Models")
     }
 
     private var emptyListMessage: String {

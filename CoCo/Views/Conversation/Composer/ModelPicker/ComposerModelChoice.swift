@@ -10,6 +10,8 @@ nonisolated enum ComposerModelChoice {
         let selection: ModelSelection
         let isCurrent: Bool
         var detail   : String? = nil
+        /// There is an effort left to choose once the model is.
+        var hasEfforts: Bool = false
     }
 
     /// Provider groups the selectable models belonging to a secondary provider.
@@ -40,6 +42,9 @@ nonisolated enum ComposerModelChoice {
         return "\(tokens) context"
     }
 
+    /// What Claude calls the model it takes when it is told none.
+    private static let defaultModelID = "default"
+
     /// Builds the complete menu content for `current`, keeping disconnected providers visible with only their active model.
     static func menu(
         for current: ModelSelection,
@@ -47,21 +52,30 @@ nonisolated enum ComposerModelChoice {
         catalogue  : (ModelProvider) -> [ModelInfo]?
     ) -> Menu {
         func models(of provider: ModelProvider) -> [ModelInfo] {
-            catalogue(provider) ?? provider.defaultModels.map { modelID in
+            let known = provider.defaultModels.map { modelID in
                 entry(
                     for: modelID,
                     of : provider
                 )
             }
+            guard let listed = catalogue(provider) else { return known }
+            // Leaving the choice to the agent stays possible once it told its models.
+            guard APIProfileKind(provider: provider) == nil, !listed.isEmpty, let own = known.first, own.id.isEmpty,
+                  !listed.contains(where: { $0.id.isEmpty || $0.id == defaultModelID }) else { return listed }
+
+            return [own] + listed
         }
 
         let isConnected = offered.contains(current.provider)
         var ownModels   = models(of: current.provider)
+        let currentID   = current.model.isEmpty && ownModels.contains { $0.id == defaultModelID } && !ownModels.contains { $0.id.isEmpty }
+            ? defaultModelID
+            : current.model
 
         if !isConnected {
-            ownModels = ownModels.filter { $0.id == current.model }
+            ownModels = ownModels.filter { $0.id == currentID }
         }
-        if !ownModels.contains(where: { $0.id == current.model }) {
+        if !ownModels.contains(where: { $0.id == currentID }) {
             ownModels.insert(
                 entry(
                     for: current.model,
@@ -85,11 +99,12 @@ nonisolated enum ComposerModelChoice {
                         of      : current.provider,
                         from    : current
                     ),
-                    isCurrent: model.id == current.model,
-                    detail   : detail(of: model)
+                    isCurrent: model.id == currentID,
+                    detail   : detail(of: model),
+                    hasEfforts: !model.efforts.isEmpty
                 )
             },
-            efforts    : ownModels.first { $0.id == current.model }?.efforts ?? [],
+            efforts    : ownModels.first { $0.id == currentID }?.efforts ?? [],
             others     : otherProviders.map { provider in
                 Provider(
                     provider: provider,
@@ -102,7 +117,8 @@ nonisolated enum ComposerModelChoice {
                                 from    : current
                             ),
                             isCurrent: false,
-                            detail   : detail(of: model)
+                            detail   : detail(of: model),
+                            hasEfforts: !model.efforts.isEmpty
                         )
                     }
                 )
