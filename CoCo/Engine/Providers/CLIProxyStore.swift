@@ -16,11 +16,15 @@ final class CLIProxyStore {
     /// The key is being saved, moved or removed.
     private(set) var isChangingKey = false
     private(set) var keyError      : String?
+    private(set) var managementKeyError: String?
     private(set) var saveError     : String?
+    private(set) var healthReport  : CLIProxyHealthReport?
+    private(set) var limitsState   = CLIProxyLimitsLoadState.idle
 
-    private let file    : CLIProxyConfigurationFile
-    private var keychain: CLIProxyKeychain
-    private let client  : CLIProxyClient
+    private let file        : CLIProxyConfigurationFile
+    private var keychain    : CLIProxyKeychain
+    private let client      : CLIProxyClient
+    private let limitsReader: CLIProxyLimitsReader
 
     /// Told, in order, of the settings once they are read and of every change that matters to a chat. A key that was
     /// replaced is one too, though the settings are the same.
@@ -33,22 +37,29 @@ final class CLIProxyStore {
     @ObservationIgnored
     private var probing: Task<Void, Never>?
 
+    @ObservationIgnored
+    private var pollingTask: Task<Void, Never>?
+
+    static let limitsPollingInterval: Duration = .seconds(5 * 60)
+
     init(
-        kind    : APIProfileKind = .cliProxy,
-        file    : CLIProxyConfigurationFile = CLIProxyConfigurationFile(),
-        keychain: CLIProxyKeychain = CLIProxyKeychain(),
-        client  : CLIProxyClient = CLIProxyClient()
+        kind        : APIProfileKind = .cliProxy,
+        file        : CLIProxyConfigurationFile = CLIProxyConfigurationFile(),
+        keychain    : CLIProxyKeychain = CLIProxyKeychain(),
+        client      : CLIProxyClient = CLIProxyClient(),
+        limitsReader: CLIProxyLimitsReader = CLIProxyLimitsReader()
     ) {
-        self.kind     = kind
-        self.file     = file
-        self.keychain = keychain
-        self.client   = client
+        self.kind         = kind
+        self.file         = file
+        self.keychain     = keychain
+        self.client       = client
+        self.limitsReader = limitsReader
         self.keychain.scope = kind.keychainScope
     }
 
     /// Another profile, which keeps its settings beside this one's.
     func sibling(_ kind: APIProfileKind) -> CLIProxyStore {
-        CLIProxyStore(kind: kind, file: file.sibling(for: kind), keychain: keychain, client: client)
+        CLIProxyStore(kind: kind, file: file.sibling(for: kind), keychain: keychain, client: client, limitsReader: limitsReader)
     }
 
     func load() async {
@@ -67,6 +78,151 @@ final class CLIProxyStore {
     func setEnabled(_ isEnabled: Bool) {
         update { $0.isEnabled = isEnabled }
         forgetTest()
+        if !isEnabled {
+            stopLimitsPolling()
+            limitsState = .idle
+        }
+    }
+
+    func setRoutingStrategy(_ strategy: CLIProxyRoutingStrategy) {
+        guard strategy != configuration.effectiveRoutingStrategy else { return }
+        update { $0.routingStrategy = strategy }
+    }
+
+    func setFixedAccountID(_ id: String?) {
+        let trimmed = id?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalized = (trimmed?.isEmpty == false) ? trimmed : nil
+        guard normalized != configuration.fixedAccountID else { return }
+        update { $0.fixedAccountID = normalized }
+    }
+
+    func setPrefersStreaming(_ prefersStreaming: Bool) {
+        guard prefersStreaming != configuration.effectivePrefersStreaming else { return }
+        update { $0.prefersStreaming = prefersStreaming }
+    }
+
+    func setRequestTimeout(_ seconds: Double) {
+        let bounded = min(max(seconds.isFinite ? seconds : 120, 5), 600)
+        guard bounded != configuration.effectiveTimeoutSeconds else { return }
+        update { $0.requestTimeoutSeconds = bounded }
+    }
+
+    func setMaxRetries(_ count: Int) {
+        let bounded = min(max(count, 0), 5)
+        guard bounded != configuration.effectiveMaxRetries else { return }
+        update { $0.maxRetryAttempts = bounded }
+    }
+
+    func setShowInModelPicker(_ show: Bool) {
+        guard show != configuration.effectiveShowInModelPicker else { return }
+        update { $0.showInModelPicker = show }
+    }
+
+    func setExportEnvKeyToCLIs(_ export: Bool) {
+        guard export != configuration.effectiveExportEnvKeyToCLIs else { return }
+        update { $0.exportEnvKeyToCLIs = export }
+    }
+
+    // MARK: - Pool Accounts
+
+    func addAccount(label: String, baseURLString: String, weight: Int = 1) throws(CLIProxyEndpoint.Problem) -> CLIProxyAccount {
+        let endpoint = try CLIProxyEndpoint(baseURLString)
+        let cleanLabel = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        let account = CLIProxyAccount(
+            id           : UUID().uuidString,
+            label        : cleanLabel.isEmpty ? (endpoint.baseURL.host() ?? "Account") : cleanLabel,
+            baseURLString: endpoint.baseURL.absoluteString,
+            keyOrigin    : nil,
+            isEnabled    : true,
+            weight       : max(weight, 1)
+        )
+        update { config in
+            var list = config.effectiveAccounts
+            list.append(account)
+            config.accounts = list
+        }
+        return account
+    }
+
+    func setAccountEnabled(_ id: String, isEnabled: Bool) {
+        update { config in
+            var list = config.effectiveAccounts
+            guard let index = list.firstIndex(where: { $0.id == id }) else { return }
+            list[index].isEnabled = isEnabled
+            config.accounts = list
+        }
+    }
+
+    func removeAccount(_ id: String) async {
+        let existing = configuration.effectiveAccounts.first { $0.id == id }
+        update { config in
+            var list = config.effectiveAccounts
+            list.removeAll { $0.id == id }
+            config.accounts = list.isEmpty ? nil : list
+            if config.fixedAccountID == id {
+                config.fixedAccountID = nil
+            }
+        }
+        if let existing, let origin = existing.keyOrigin, id != CLIProxyAccount.primaryID {
+            var scoped = keychain
+            scoped.scope = existing.keychainScope(for: kind)
+            _ = await scoped.removeKey(for: origin)
+        }
+    }
+
+    @discardableResult
+    func saveAccountKey(_ text: String, for accountID: String) async -> Bool {
+        if accountID == CLIProxyAccount.primaryID {
+            return await saveKey(text)
+        }
+        let key = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard Self.isValidHeaderKey(key) else {
+            keyError = "An API key has no spaces, line breaks or special characters."
+            return false
+        }
+        guard let account = configuration.effectiveAccounts.first(where: { $0.id == accountID }),
+              let origin = account.endpoint?.origin else { return false }
+
+        isChangingKey = true
+        defer { isChangingKey = false }
+        keyError = nil
+        var scoped = keychain
+        scoped.scope = account.keychainScope(for: kind)
+        do {
+            try await scoped.save(key, for: origin)
+        } catch {
+            keyError = "The API key could not be saved in the macOS Keychain. \(error.localizedDescription)"
+            return false
+        }
+        update { config in
+            var list = config.effectiveAccounts
+            if let index = list.firstIndex(where: { $0.id == accountID }) {
+                list[index].keyOrigin = origin
+                config.accounts = list
+            }
+        }
+        await finishWrites()
+        return true
+    }
+
+    func removeAccountKey(for accountID: String) async {
+        if accountID == CLIProxyAccount.primaryID {
+            await removeKey()
+            return
+        }
+        guard let account = configuration.effectiveAccounts.first(where: { $0.id == accountID }),
+              let origin = account.keyOrigin else { return }
+        var scoped = keychain
+        scoped.scope = account.keychainScope(for: kind)
+        _ = await scoped.removeKey(for: origin)
+        update { config in
+            var list = config.effectiveAccounts
+            if let index = list.firstIndex(where: { $0.id == accountID }) {
+                list[index].keyOrigin = nil
+                config.accounts = list
+            }
+        }
+        await finishWrites()
     }
 
     /// Takes a new address, or none when `text` is empty. A key saved for another server stays with that one.
@@ -79,19 +235,37 @@ final class CLIProxyStore {
             $0.baseURLString = address
             $0.lastTestedAt  = nil
             $0.modelIDs      = nil
+            if var list = $0.accounts,
+               let index = list.firstIndex(where: { $0.id == CLIProxyAccount.primaryID }) {
+                list[index].baseURLString = address
+                $0.accounts = address.isEmpty ? nil : list
+            }
         }
         keyError = nil
+        managementKeyError = nil
+        healthReport = nil
+        limitsState = .idle
         forgetTest()
     }
 
     // MARK: - API key
+
+    private var managementKeychain: CLIProxyKeychain {
+        var copy = keychain
+        copy.scope = "\(kind.keychainScope)-mgmt"
+        return copy
+    }
+
+    private static func isValidHeaderKey(_ key: String) -> Bool {
+        !key.isEmpty && key.utf8.allSatisfy { (0x21...0x7E).contains($0) }
+    }
 
     /// Saves `text` as the key of the current server. False when it could not, and `keyError` tells why.
     @discardableResult
     func saveKey(_ text: String) async -> Bool {
         let key = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // It becomes a header: a line break in it would start another one.
-        guard !key.isEmpty, key.utf8.allSatisfy({ (0x21...0x7E).contains($0) }) else {
+        guard Self.isValidHeaderKey(key) else {
             keyError = "An API key has no spaces, line breaks or special characters."
             return false
         }
@@ -115,8 +289,83 @@ final class CLIProxyStore {
             keyError = "The API key could not be removed from the macOS Keychain."
             return
         }
-        update { $0.keyOrigin = nil }
+        update {
+            $0.keyOrigin = nil
+            if var list = $0.accounts,
+               let index = list.firstIndex(where: { $0.id == CLIProxyAccount.primaryID }) {
+                list[index].keyOrigin = nil
+                $0.accounts = list
+            }
+        }
         forgetTest()
+        await finishWrites()
+    }
+
+    // MARK: - Management Key (Limits & Usage)
+
+    @discardableResult
+    func saveManagementKey(_ text: String) async -> Bool {
+        let key = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard Self.isValidHeaderKey(key) else {
+            managementKeyError = "A management key has no spaces, line breaks or special characters."
+            return false
+        }
+        guard !isChangingKey, let origin = configuration.endpoint?.origin else { return false }
+
+        isChangingKey = true
+        defer { isChangingKey = false }
+        managementKeyError = nil
+        let earlier = configuration.managementKeyOrigin
+        do {
+            try await managementKeychain.save(key, for: origin)
+        } catch {
+            managementKeyError = "The management key could not be saved in the macOS Keychain. \(error.localizedDescription)"
+            return false
+        }
+        update(isForChats: false) { $0.managementKeyOrigin = origin }
+        await finishWrites()
+        if let earlier, earlier != origin, saveError == nil {
+            _ = await managementKeychain.removeKey(for: earlier)
+        }
+        await refreshLimits(force: true)
+        return true
+    }
+
+    func moveManagementKeyToCurrentServer() async {
+        guard let earlier = configuration.strandedManagementKeyOrigin,
+              let origin = configuration.endpoint?.origin,
+              !isChangingKey else { return }
+        isChangingKey = true
+        defer { isChangingKey = false }
+        managementKeyError = nil
+        do {
+            let key = try await managementKeychain.key(for: earlier)
+            try await managementKeychain.save(key, for: origin)
+        } catch {
+            managementKeyError = "The management key could not be moved in the macOS Keychain. \(error.localizedDescription)"
+            return
+        }
+        update(isForChats: false) { $0.managementKeyOrigin = origin }
+        await finishWrites()
+        if earlier != origin, saveError == nil {
+            _ = await managementKeychain.removeKey(for: earlier)
+        }
+        await refreshLimits(force: true)
+    }
+
+    func removeManagementKey() async {
+        guard !isChangingKey, let origin = configuration.managementKeyOrigin else { return }
+        isChangingKey = true
+        defer { isChangingKey = false }
+        managementKeyError = nil
+        guard await managementKeychain.removeKey(for: origin) else {
+            managementKeyError = "The management key could not be removed from the macOS Keychain."
+            return
+        }
+        stopLimitsPolling()
+        await limitsReader.clearCache(for: origin)
+        update(isForChats: false) { $0.managementKeyOrigin = nil }
+        limitsState = .idle
         await finishWrites()
     }
 
@@ -136,7 +385,14 @@ final class CLIProxyStore {
             keyError = "The API key could not be saved in the macOS Keychain. \(error.localizedDescription)"
             return false
         }
-        update { $0.keyOrigin = origin }
+        update {
+            $0.keyOrigin = origin
+            if var list = $0.accounts,
+               let index = list.firstIndex(where: { $0.id == CLIProxyAccount.primaryID }) {
+                list[index].keyOrigin = origin
+                $0.accounts = list
+            }
+        }
         forgetTest()
         await finishWrites()
         // Until the file is written it still names the earlier one.
@@ -146,7 +402,7 @@ final class CLIProxyStore {
         return true
     }
 
-    // MARK: - Connection
+    // MARK: - Connection, Health & Limits
 
     /// Asks the server for its models. A change of settings meanwhile makes the answer void.
     @discardableResult
@@ -178,6 +434,113 @@ final class CLIProxyStore {
         probing = task
         await task.value
         return state
+    }
+
+    /// Runs `/healthz` + `/v1/models` check without leaking credentials.
+    @discardableResult
+    func runHealthCheck() async -> CLIProxyHealthReport? {
+        guard configuration.isEnabled, let endpoint = configuration.endpoint else { return nil }
+        let key: String? = if configuration.hasUsableKey {
+            try? await keychain.key(for: endpoint.origin)
+        } else {
+            nil
+        }
+        let report = await client.healthCheck(at: endpoint, key: key)
+        if report.isHealthy,
+           let discovered = try? await client.models(at: endpoint, key: key),
+           !discovered.isEmpty {
+            state = .connected(models: discovered)
+            update(isForChats: false) {
+                $0.lastTestedAt = .now
+                $0.modelIDs = discovered.map(\.id)
+            }
+        }
+        let snapshot = limitsState.snapshot
+        healthReport = CLIProxyHealthReport(
+            isHealthy            : report.isHealthy,
+            healthzReachable     : report.healthzReachable,
+            modelsCount          : report.modelsCount,
+            latencyMs            : report.latencyMs,
+            managementAPIVersion : snapshot?.managementVersion,
+            serverRoutingStrategy: snapshot?.serverRoutingStrategy,
+            checkedAt            : report.checkedAt,
+            errorMessage         : report.errorMessage
+        )
+        return healthReport
+    }
+
+    /// Refreshes account limits directly from CLIProxyAPI when a management key is saved for the current endpoint.
+    func refreshLimits(force: Bool = false) async {
+        guard kind == .cliProxy,
+              configuration.isInUse,
+              let endpoint = configuration.endpoint,
+              configuration.hasUsableManagementKey else {
+            return
+        }
+
+        let previous = limitsState.snapshot
+        limitsState = .loading(previous: previous)
+
+        let managementKey: String
+        do {
+            managementKey = try await managementKeychain.key(for: endpoint.origin)
+        } catch {
+            limitsState = .failed(
+                message    : "The management key could not be read from Keychain. \(error.localizedDescription)",
+                isAuthError: true,
+                previous   : previous
+            )
+            return
+        }
+
+        let snapshot = await limitsReader.fetch(
+            at           : endpoint,
+            managementKey: managementKey,
+            force        : force
+        )
+        if snapshot.error != nil, snapshot.accounts.isEmpty {
+            limitsState = .failed(
+                message    : snapshot.error ?? "Unable to load limits from CLIProxyAPI.",
+                isAuthError: snapshot.isAuthError,
+                previous   : previous
+            )
+        } else {
+            limitsState = .loaded(snapshot)
+            if (configuration.modelIDs ?? []).isEmpty {
+                let derived = Array(Set(snapshot.accounts.compactMap(\.routedModels).joined()))
+                    .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+                if !derived.isEmpty {
+                    update(isForChats: false) { $0.modelIDs = derived }
+                }
+            }
+        }
+    }
+
+    /// Starts bounded 5-minute background polling for CLIProxyAPI limits when configured with a management key.
+    func startLimitsPolling() {
+        guard kind == .cliProxy,
+              configuration.isInUse,
+              configuration.hasUsableManagementKey else {
+            stopLimitsPolling()
+            return
+        }
+        guard pollingTask == nil else { return }
+
+        pollingTask = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.refreshLimits(force: false)
+                do {
+                    try await Task.sleep(for: Self.limitsPollingInterval)
+                } catch {
+                    break
+                }
+            }
+        }
+    }
+
+    func stopLimitsPolling() {
+        pollingTask?.cancel()
+        pollingTask = nil
     }
 
     private func forgetTest() {

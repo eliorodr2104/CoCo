@@ -42,6 +42,8 @@ final class APIProfileRoutingTests {
             id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
             [ -n "$id" ] && printf '{"id":%s,"result":{"thread":{"id":"t"}}}\n' "$id"
             """#
+        case .direct:
+            ""
         }
         let script = """
         #!/bin/sh
@@ -170,6 +172,47 @@ final class APIProfileRoutingTests {
         #expect(params?["config"]?["mcp_servers"] != nil)
         #expect(params?["modelProvider"] == nil && params?["config"]?["model_providers"] == nil)
         await own.disconnect()
+    }
+
+    // MARK: - Direct API
+
+    @Test("Direct API connects without spawning a local tool and routes via CLIProxyDirectClient")
+    func direct() async throws {
+        let server = StubServer { request in
+            if request.url?.path == "/v1/chat/completions" {
+                let body = """
+                {"id":"chatcmpl-1","model":"gpt-4.1","choices":[{"index":0,"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":2}}
+                """
+                return .answer(headers: ["Content-Type": "application/json"], body: Data(body.utf8))
+            }
+            return .answer(body: StubServer.list(["gpt-4.1"]))
+        }
+        let origin = server.address + ":443"
+        let registry = ProviderRegistry(
+            secret          : { _ in Self.key },
+            directHTTPClient: StubServer.client()
+        )
+        var config = settings(.direct, address: server.address + "/v1", keyOrigin: origin)
+        config.prefersStreaming = false
+        await registry.setAPIProfile(config, for: .cliProxy)
+
+        let client = try await registry.connect(provider: .cliProxy, for: UUID())
+        #expect(client is CLIProxyDirectClient && client.provider == .cliProxy)
+        #expect(await registry.profile(for: .cliProxy)?.bridge == .openAICompatible)
+        #expect(await registry.profile(for: .cliProxy)?.directConfig == nil)
+        #expect(await registry.profile(for: .cliProxy)?.environment.isEmpty == true)
+
+        let sessionID = try await client.newSession(cwd: folder.path, mcpServers: [])
+        try await client.configureSession(
+            sessionID: sessionID,
+            selection: ModelSelection(provider: .cliProxy, model: "gpt-4.1")
+        )
+        let stopReason = try await client.prompt(sessionID: sessionID, blocks: [.text("hello")])
+        #expect(stopReason == "end_turn")
+        let chatRequest = try #require(server.requests.first { $0.url?.path == "/v1/chat/completions" })
+        #expect(chatRequest.httpMethod == "POST")
+        #expect(chatRequest.value(forHTTPHeaderField: "Authorization") == "Bearer \(Self.key)")
+        await registry.disconnectAll()
     }
 
     // MARK: - What is refused
@@ -338,6 +381,111 @@ final class APIProfileRoutingTests {
         #expect(model.conversation.composer.offeredProviders.filter { APIProfileKind(provider: $0) != nil } == [.ollama])
         // Not tested yet, so no name is made up.
         #expect(model.conversation.composer.catalogues[.ollama]?.map(\.id) == [""])
+    }
+
+    @Test("Changing CLIProxyAPI disconnects idle built-in clients but keeps an active turn")
+    func cliProxyChangeKeepsActiveTurn() async throws {
+        let codex = Client(provider: .codex)
+        let claude = Client(provider: .claudeCode)
+        let registry = ProviderRegistry(
+            profiles: [
+                .codex: ProviderProfile(provider: .codex, bridge: .codexCLI, executable: "codex"),
+                .claudeCode: ProviderProfile(provider: .claudeCode, bridge: .claudeCLI, executable: "claude"),
+            ],
+            clientFactory: { profile, _, _ in profile.provider == .codex ? codex : claude }
+        )
+        let activeTurn = UUID()
+        _ = try await registry.connect(provider: .codex, for: activeTurn)
+        _ = try await registry.connect(provider: .claudeCode)
+        await registry.setAPIProfile(settings(.direct, address: "http://localhost:11434", keyOrigin: nil), for: .cliProxy)
+        #expect(await codex.connectionState().isReady)
+        #expect(await claude.connectionState() == .disconnected)
+        await registry.endTurn(activeTurn)
+        #expect(await codex.connectionState() == .disconnected)
+    }
+
+    @Test("Connect-time discovery is supported by Codex CLI and OpenAI-compatible bridges only")
+    func connectTimeDiscoveryBridges() async {
+        let registry = ProviderRegistry(profiles: [
+            .codex: ProviderProfile(provider: .codex, bridge: .codexCLI, executable: "codex"),
+            .customAPI: ProviderProfile(provider: .customAPI, bridge: .openAICompatible, executable: "direct"),
+            .claudeCode: ProviderProfile(provider: .claudeCode, bridge: .claudeCLI, executable: "claude"),
+            .antigravity: ProviderProfile(provider: .antigravity, bridge: .acp, executable: "acp"),
+        ])
+        let codex = await registry.supportsConnectTimeModelDiscovery(for: .codex)
+        let custom = await registry.supportsConnectTimeModelDiscovery(for: .customAPI)
+        let claude = await registry.supportsConnectTimeModelDiscovery(for: .claudeCode)
+        let antigravity = await registry.supportsConnectTimeModelDiscovery(for: .antigravity)
+        #expect(codex)
+        #expect(custom)
+        #expect(!claude)
+        #expect(!antigravity)
+    }
+
+    @Test("CLIProxyAPI injects CLIPROXY_API_KEY transiently into built-in Codex only when exportEnvKeyToCLIs is enabled")
+    func codexEnvExport() async throws {
+        let tool = try tool(.codex)
+        let registry = registry(.codex, tool: tool) { _ in Self.key }
+        var proxy = settings(.direct, address: "https://first.test", keyOrigin: Self.origin)
+        proxy.exportEnvKeyToCLIs = true
+        await registry.setAPIProfile(proxy, for: .cliProxy)
+
+        let client = try await registry.connect(provider: .codex, for: UUID())
+        #expect(await registry.profile(for: .codex)?.environment["CLIPROXY_API_KEY"] == nil)
+        _ = try await client.newSession(cwd: folder.path, mcpServers: [])
+        await registry.disconnectAll()
+        #expect(try written("env", by: tool).contains("CLIPROXY_API_KEY=\(Self.key)"))
+
+        // Turning exportEnvKeyToCLIs off stops injecting the key.
+        let toolOff = folder.appending(path: "codex-off")
+        try FileManager.default.copyItem(at: tool, to: toolOff)
+        let registryOff = self.registry(.codex, tool: toolOff) { _ in Self.key }
+        proxy.exportEnvKeyToCLIs = false
+        await registryOff.setAPIProfile(proxy, for: .cliProxy)
+        let clientOff = try await registryOff.connect(provider: .codex, for: UUID())
+        _ = try await clientOff.newSession(cwd: folder.path, mcpServers: [])
+        await registryOff.disconnectAll()
+        #expect(try !written("env", by: toolOff).contains("CLIPROXY_API_KEY=\(Self.key)"))
+    }
+
+    @Test("showInModelPicker hides CLIProxyAPI while isInUse stays true, and offerAPIProfiles upgrades empty model selection")
+    func pickerVisibilityAndUpgrade() async throws {
+        let server = StubServer(models: ["gpt-5-mini", "gpt-5"])
+        let keychain = FakeKeychain()
+        let services = AppServices(
+            permissionPolicy : ProviderPermissionPolicy(storageURL: nil),
+            profileStore     : ProviderProfileStore(fileURL: nil),
+            mcpStore         : MCPServerStore(fileURL: nil),
+            preferencesStore : PreferencesStore(fileURL: nil),
+            shortcutStore    : ShortcutBindingsStore(fileURL: nil),
+            conversationStore: DurableConversationStore(storageURL: nil),
+            usageLedger      : UsageLedger(fileURL: nil),
+            importedUsage    : UsageLedger(fileURL: nil),
+            attachmentStore  : AttachmentStore(folder: folder.appending(path: "Attachments-upgrade")),
+            cliProxy         : CLIProxyStore(
+                file    : CLIProxyConfigurationFile(fileURL: folder.appending(path: "upgrade.json")),
+                keychain: keychain.keychain,
+                client  : StubServer.client()
+            ),
+            stateURL         : nil
+        )
+        let model = ShellModel(services: services)
+        await model.services.restoration?.value
+        let store = try #require(model.services.apiProfiles.first { $0.kind == .cliProxy })
+        try store.setBaseURL(server.address)
+        store.setEnabled(true)
+        store.setShowInModelPicker(false)
+        #expect(store.configuration.isInUse)
+        #expect(!store.configuration.isOfferedInPicker)
+        model.offerAPIProfiles()
+        #expect(!model.conversation.composer.offeredProviders.contains(.cliProxy))
+
+        store.setShowInModelPicker(true)
+        model.conversation.composer.selectModel(ModelSelection(provider: .cliProxy, model: ""))
+        await store.probe()
+        model.offerAPIProfiles()
+        #expect(model.conversation.composer.offeredProviders.contains(.cliProxy))
+        #expect(model.conversation.composer.modelSelection.model == "gpt-5")
     }
 }
 #endif

@@ -24,26 +24,33 @@ actor ProviderRegistry {
     private let clientFactory    : @Sendable (ProviderProfile, (any ProviderPermissionHandling)?, ProviderDiagnosticsStore) -> any ProviderClientProtocol
     private let permissionHandler: (any ProviderPermissionHandling)?
     /// Reads the secret a Keychain reference stands for.
-    private let secret           : @Sendable (String) throws -> String
+    private let secret                   : @Sendable (String) throws -> String
+    private let directHTTPClient         : CLIProxyClient?
+    private let onCLIProxyStateTransition: (@Sendable () async -> Void)?
 
     init(
-        profiles         : [ModelProvider: ProviderProfile] = ProviderProfile.defaultProfiles,
-        mcpServers       : [MCPServerConfig] = [],
-        permissionHandler: (any ProviderPermissionHandling)? = nil,
-        diagnostics      : ProviderDiagnosticsStore = ProviderDiagnosticsStore(),
-        profileStore     : ProviderProfileStore? = nil,
-        mcpStore         : MCPServerStore? = nil,
-        clientFactory    : (@Sendable (ProviderProfile, (any ProviderPermissionHandling)?, ProviderDiagnosticsStore) -> any ProviderClientProtocol)? = nil,
-        secret           : (@Sendable (String) throws -> String)? = nil
+        profiles                 : [ModelProvider: ProviderProfile] = ProviderProfile.defaultProfiles,
+        mcpServers               : [MCPServerConfig] = [],
+        permissionHandler        : (any ProviderPermissionHandling)? = nil,
+        diagnostics              : ProviderDiagnosticsStore = ProviderDiagnosticsStore(),
+        profileStore             : ProviderProfileStore? = nil,
+        mcpStore                 : MCPServerStore? = nil,
+        clientFactory            : (@Sendable (ProviderProfile, (any ProviderPermissionHandling)?, ProviderDiagnosticsStore) -> any ProviderClientProtocol)? = nil,
+        secret                   : (@Sendable (String) throws -> String)? = nil,
+        directHTTPClient         : CLIProxyClient? = nil,
+        onCLIProxyStateTransition: (@Sendable () async -> Void)? = nil
     ) {
-        self.profiles          = profiles
-        self.mcpServers        = mcpServers
-        self.permissionHandler = permissionHandler
-        self.diagnostics       = diagnostics
-        self.profileStore      = profileStore
-        self.mcpStore          = mcpStore
+        self.profiles                  = profiles
+        self.mcpServers                = mcpServers
+        self.permissionHandler         = permissionHandler
+        self.diagnostics               = diagnostics
+        self.profileStore              = profileStore
+        self.mcpStore                  = mcpStore
+        self.directHTTPClient          = directHTTPClient
+        self.onCLIProxyStateTransition = onCLIProxyStateTransition
         #if os(macOS)
-        self.secret        = secret ?? { try KeychainSecretStore.secret(forRef: $0) }
+        let resolvedSecret = secret ?? { try KeychainSecretStore.secret(forRef: $0) }
+        self.secret        = resolvedSecret
         self.clientFactory = clientFactory ?? { profile, handler, diagnostics in
             switch profile.bridge {
             case .acp:
@@ -74,6 +81,22 @@ actor ProviderRegistry {
                     ),
                     permissionHandler: handler,
                     modelProvider    : profile.modelProvider
+                )
+            case .openAICompatible:
+                CLIProxyDirectClient(
+                    provider                : profile.provider,
+                    config                  : profile.directConfig ?? CLIProxyDirectLaunchConfig(
+                        accounts             : [],
+                        routingStrategy      : .sessionAffinity,
+                        fixedAccountID       : nil,
+                        prefersStreaming     : true,
+                        requestTimeoutSeconds: 120,
+                        maxRetryAttempts     : 2
+                    ),
+                    client                  : directHTTPClient,
+                    diagnostics             : diagnostics,
+                    secret                  : resolvedSecret,
+                    onAccountStateTransition: profile.provider == .cliProxy ? onCLIProxyStateTransition : nil
                 )
             }
         }
@@ -115,8 +138,8 @@ actor ProviderRegistry {
 
     func profile(for provider: ModelProvider) -> ProviderProfile? {
         #if os(macOS)
-        if let kind = APIProfileKind(provider: provider), let settings = apiProfiles[kind], let tool = tool(of: settings) {
-            return settings.agentProfile(of: kind, through: tool)
+        if let kind = APIProfileKind(provider: provider), let settings = apiProfiles[kind] {
+            return settings.agentProfile(of: kind, through: tool(of: settings))
         }
         #endif
         return profiles[provider]
@@ -133,11 +156,17 @@ actor ProviderRegistry {
         if !isKept {
             await disconnect(provider: kind.provider)
         }
+        if kind == .cliProxy {
+            for target in [ModelProvider.codex, .claudeCode] where !keepForTurns(target) {
+                await disconnect(provider: target)
+            }
+        }
     }
 
-    /// The person's own Claude or Codex, wherever they said it is. One reached through an ACP adapter cannot do it.
+    /// The person's own Claude or Codex, wherever they said it is. `.direct` needs no local tool.
     private func tool(of settings: CLIProxyConfiguration) -> ProviderProfile? {
         let runner = settings.usedRunner
+        guard runner.requiresLocalTool else { return nil }
         let own    = profiles[runner.provider]
         return own?.bridge == runner.bridge ? own : ProviderProfile.defaultProfiles[runner.provider]
     }
@@ -146,11 +175,26 @@ actor ProviderRegistry {
     /// What the agent is started with, the key of an API profile included: it goes to the client and is not kept.
     private func launchProfile(for provider: ModelProvider) throws(ProviderError) -> ProviderProfile {
         #if os(macOS)
-        if let kind = APIProfileKind(provider: provider), let settings = apiProfiles[kind], let tool = tool(of: settings) {
-            return try settings.launchProfile(of: kind, through: tool, secret: secret)
+        if let kind = APIProfileKind(provider: provider), let settings = apiProfiles[kind] {
+            return try settings.launchProfile(of: kind, through: tool(of: settings), secret: secret)
         }
         #endif
-        guard let profile = profiles[provider] else { throw .unsupportedProvider(provider) }
+        guard var profile = profiles[provider] else { throw .unsupportedProvider(provider) }
+        #if os(macOS)
+        if (provider == .codex || provider == .claudeCode),
+           let proxy = apiProfiles[.cliProxy],
+           proxy.isInUse,
+           proxy.effectiveExportEnvKeyToCLIs,
+           proxy.hasUsableKey,
+           let origin = proxy.endpoint?.origin,
+           profile.environment["CLIPROXY_API_KEY"] == nil,
+           ProcessInfo.processInfo.environment["CLIPROXY_API_KEY"] == nil {
+            let ref = CLIProxyKeychain.ref(for: origin, scope: APIProfileKind.cliProxy.keychainScope)
+            if let key = try? secret(ref), !key.isEmpty {
+                profile.environment["CLIPROXY_API_KEY"] = key
+            }
+        }
+        #endif
         return profile
     }
 
@@ -208,7 +252,21 @@ actor ProviderRegistry {
         guard let kind = APIProfileKind(provider: provider) else { return profiles[provider] != nil }
         guard let settings = apiProfiles[kind] else { return false }
 
+        if settings.usedRunner == .direct {
+            let accounts = settings.effectiveAccounts
+            return settings.isInUse
+                && accounts.contains(where: { $0.isEnabled && $0.endpoint != nil })
+                && accounts.filter(\.isEnabled).allSatisfy { $0.strandedKeyOrigin == nil }
+                && (settings.hasUsableKey || !kind.needsKey || accounts.contains(where: { $0.isEnabled && $0.hasUsableKey }))
+        }
         return settings.isInUse && settings.strandedKeyOrigin == nil && (settings.hasUsableKey || !kind.needsKey)
+    }
+
+    func supportsConnectTimeModelDiscovery(for provider: ModelProvider) -> Bool {
+        switch profile(for: provider)?.bridge {
+        case .codexCLI, .openAICompatible: true
+        default: false
+        }
     }
 
     func resetProfile(for provider: ModelProvider) async {

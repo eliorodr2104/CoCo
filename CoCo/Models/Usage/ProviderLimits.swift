@@ -14,7 +14,7 @@ nonisolated struct ProviderLimits: Sendable, Hashable {
     let windows: [Window]
     let readAt : Date
 
-    private init?(windows: [Window], readAt: Date) {
+    init?(windows: [Window], readAt: Date) {
         guard !windows.isEmpty else { return nil }
 
         self.windows = windows.sorted { $0.minutes < $1.minutes }

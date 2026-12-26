@@ -7,10 +7,15 @@ nonisolated struct CLIProxyClient: Sendable {
     /// Far more than any list of models, far less than what would hurt.
     static let maximumAnswerSize = 2 * 1024 * 1024
 
-    private let session: URLSession
+    let session         : URLSession
+    let streamingSession: URLSession
 
-    init(session: URLSession = CLIProxyClient.makeSession()) {
-        self.session = session
+    init(
+        session         : URLSession = CLIProxyClient.makeSession(),
+        streamingSession: URLSession? = nil
+    ) {
+        self.session          = session
+        self.streamingSession = streamingSession ?? session
     }
 
     /// Nothing is kept on disk, and a server that answers drop by drop is cut off too.
@@ -21,6 +26,26 @@ nonisolated struct CLIProxyClient: Sendable {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest  = timeout
         configuration.timeoutIntervalForResource = timeout
+        configuration.urlCache               = nil
+        configuration.urlCredentialStorage   = nil
+        configuration.httpCookieStorage      = nil
+        configuration.httpShouldSetCookies   = false
+        if let protocolClasses {
+            configuration.protocolClasses = protocolClasses
+        }
+        return URLSession(configuration: configuration)
+    }
+
+    /// Ephemeral session suited for long-lived SSE streams: idle chunks time out after `requestTimeout`,
+    /// while the whole-response cap allows extended generations.
+    static func makeStreamingSession(
+        requestTimeout : TimeInterval = 120,
+        protocolClasses: [AnyClass]? = nil
+    ) -> URLSession {
+        let bounded = min(max(requestTimeout, 1), 600)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest  = bounded
+        configuration.timeoutIntervalForResource = max(bounded * 4, 600)
         configuration.urlCache               = nil
         configuration.urlCredentialStorage   = nil
         configuration.httpCookieStorage      = nil

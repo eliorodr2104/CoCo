@@ -7,6 +7,7 @@ nonisolated struct ProviderProfile: Sendable, Hashable, Codable, Identifiable {
         case acp
         case claudeCLI
         case codexCLI
+        case openAICompatible
     }
 
     let provider   : ModelProvider
@@ -18,6 +19,8 @@ nonisolated struct ProviderProfile: Sendable, Hashable, Codable, Identifiable {
     var loginHint  : String?
     /// For Codex through a server of the person's; nil is OpenAI's own.
     var modelProvider: CodexModelProvider?
+    /// Non-secret direct OpenAI-compatible launch settings; keys remain in Keychain referenced by `keyRef`.
+    var directConfig : CLIProxyDirectLaunchConfig?
 
     var id: ModelProvider { provider }
 

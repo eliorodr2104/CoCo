@@ -39,4 +39,5 @@ Packages/
 # Secrets and local environment
 .env
 .env.*
+!.env.example
 *.connection.json

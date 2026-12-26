@@ -90,9 +90,9 @@ nonisolated extension PermissionModes {
     /// What is known before a session tells: an ACP agent names its modes only then.
     static func known(to bridge: ProviderProfile.BridgeKind) -> PermissionModes? {
         switch bridge {
-            case .acp:       nil
-            case .claudeCLI: .claude
-            case .codexCLI:  .codex
+            case .acp, .openAICompatible: nil
+            case .claudeCLI:              .claude
+            case .codexCLI:               .codex
         }
     }
 }
