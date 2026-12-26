@@ -14,13 +14,18 @@ struct UsagePopover: View {
     let limits    : ProviderLimits?
     let loadWeek  : () async -> UsageWeek?
     let onSettings: () -> Void
+    var cliProxyLimitsState: CLIProxyLimitsLoadState? = nil
+    var cliProxyRouting    : CLIProxyRoutingStrategy? = nil
+    var cliProxyHasMgmtKey : Bool = false
+    var cliProxyModelID    : String = ""
+    var onRefreshCLIProxy  : (() -> Void)? = nil
 
     @State
     private var week: UsageWeek?
 
     /// Agents that tell how much of a plan is left, each in its own time.
     private var tellsPlan: Bool {
-        provider == .codex || provider == .claudeCode
+        provider == .codex || provider == .claudeCode || provider == .cliProxy
     }
 
     var body: some View {
@@ -31,7 +36,25 @@ struct UsagePopover: View {
                 fullness
             }
 
-            if let limits {
+            let hasMatchingProxyPool: Bool = {
+                guard provider != .cliProxy,
+                      let accounts = cliProxyLimitsState?.snapshot?.accounts else { return false }
+                return CLIProxyPooledLimits.build(from: accounts).contains { $0.modelProvider == provider }
+            }()
+            if (provider == .cliProxy || hasMatchingProxyPool), let cliProxyLimitsState {
+                VStack(alignment: .leading, spacing: 0) {
+                    Divider()
+                    CLIProxyUsagePopoverSection(
+                        state           : cliProxyLimitsState,
+                        routingStrategy : provider == .cliProxy ? cliProxyRouting : nil,
+                        hasManagementKey: cliProxyHasMgmtKey,
+                        modelID         : cliProxyModelID,
+                        filterProvider  : provider == .cliProxy ? nil : provider,
+                        onRefresh       : onRefreshCLIProxy
+                    )
+                    .padding(.vertical, 16)
+                }
+            } else if let limits {
                 section("Plan", detail: "updated \(Self.age(of: limits.readAt))") {
                     ForEach(limits.windows, id: \.self) { window in
                         PlanLimitRow(window: window)

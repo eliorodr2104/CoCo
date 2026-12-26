@@ -43,12 +43,24 @@ struct UsageHomeView: View {
         digest.agents.contains { $0.provider == .codex } || digest.models.contains { $0.provider == .codex }
     }
 
+    private var cliProxyPooled: [CLIProxyPooledLimits.ProviderGroup] {
+        guard sampleLimits == nil,
+              let store = services.cliProxyStore,
+              store.configuration.isInUse,
+              store.configuration.hasUsableManagementKey,
+              let snapshot = store.limitsState.snapshot else {
+            return []
+        }
+        return CLIProxyPooledLimits.build(from: snapshot.accounts)
+    }
+
     var body: some View {
+        let pooled = cliProxyPooled
         ViewThatFits {
-            wide(heading: true, details: hasDetails, limits: usesCodex)
-            wide(heading: false, details: hasDetails, limits: usesCodex)
-            wide(heading: true, details: false, limits: false)
-            wide(heading: false, details: false, limits: false)
+            wide(heading: true, details: hasDetails, limits: usesCodex, pooled: pooled)
+            wide(heading: false, details: hasDetails, limits: usesCodex, pooled: pooled)
+            wide(heading: true, details: false, limits: false, pooled: [])
+            wide(heading: false, details: false, limits: false, pooled: [])
             narrow(details: !digest.agents.isEmpty)
             narrow(details: false)
             UsageSummary(digest: digest, axis: .horizontal)
@@ -69,11 +81,17 @@ struct UsageHomeView: View {
         .task {
             if sampleLimits == nil {
                 await services.refreshCodexLimits()
+                await services.cliProxyStore?.refreshLimits(force: false)
             }
         }
     }
 
-    private func wide(heading: Bool, details: Bool, limits: Bool) -> some View {
+    private func wide(
+        heading: Bool,
+        details: Bool,
+        limits : Bool,
+        pooled : [CLIProxyPooledLimits.ProviderGroup]
+    ) -> some View {
         VStack(alignment: .leading, spacing: Self.rowGap) {
             if heading {
                 title
@@ -95,7 +113,9 @@ struct UsageHomeView: View {
                     }
                 }
             }
-            if limits {
+            if !pooled.isEmpty {
+                CLIProxyHomeLimitsStrip(groups: pooled)
+            } else if limits {
                 UsageLimits(limits: sampleLimits ?? services.planLimits[.codex])
             }
         }

@@ -30,9 +30,12 @@ extension AppServices {
     private func hasReadyProvider() async -> Bool {
         let found  = await ProviderDiscoveryService.discover(profiles: acpRegistry.allProfiles())
         let states = await acpRegistry.states()
-        return found.contains {
+        if found.contains(where: {
             ProviderAvailability(result: $0, connection: states[$0.provider]) == .ready
+        }) {
+            return true
         }
+        return apiProfiles.contains { $0.configuration.isInUse && $0.configuration.usedRunner == .direct }
     }
 
     /// Counts the turns of other apps' sessions again from scratch, and tells how many there are.

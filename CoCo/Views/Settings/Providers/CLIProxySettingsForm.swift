@@ -13,6 +13,8 @@ struct CLIProxySettingsForm: View {
     @Binding
     var kind: APIProfileKind
 
+    var services: AppServices? = nil
+
     @State
     private var addressDraft = ""
 
@@ -21,6 +23,9 @@ struct CLIProxySettingsForm: View {
 
     @State
     private var isReplacingKey = false
+
+    @State
+    private var showsAdvanced = false
 
     private var configuration: CLIProxyConfiguration { store.configuration }
 
@@ -43,6 +48,16 @@ struct CLIProxySettingsForm: View {
             serverSection
             keySection
             connectionSection
+            if store.kind == .cliProxy {
+                CLIProxyManagementKeySection(store: store, isAddressChanged: isAddressChanged)
+                CLIProxyRoutingSettingsSection(store: store)
+                CLIProxyLimitsSection(
+                    state           : store.limitsState,
+                    hasManagementKey: configuration.hasUsableManagementKey,
+                    isEnabled       : configuration.isEnabled,
+                    onRefresh       : { Task { await store.refreshLimits(force: true) } }
+                )
+            }
         }
         .disabled(!store.isLoaded)
         .onChange(of: configuration.baseURLString, initial: true, showAddress)
@@ -56,7 +71,7 @@ struct CLIProxySettingsForm: View {
     private var serverSection: some View {
         SettingsSection(
             title : "API Profiles",
-            footer: "Chats run in Claude Code or Codex on this Mac, and ask this server for the answers.",
+            footer: "Direct API calls /v1/chat/completions straight over HTTP with routing, retries, and failover. Claude Code and Codex run locally and ask this server for answers.",
             item  : .agent(store.kind.provider)
         ) {
             SettingsSegmented(title: "API profile", values: APIProfileKind.allCases, label: \.title, selection: $kind)
@@ -66,12 +81,49 @@ struct CLIProxySettingsForm: View {
                     SettingsItem.proxyServer.title,
                     isOn: Binding(
                         get: { configuration.isEnabled },
-                        set: { store.setEnabled($0) }
+                        set: { enabled in
+                            store.setEnabled(enabled)
+                            if enabled, configuration.endpoint != nil,
+                               configuration.strandedKeyOrigin == nil,
+                               (configuration.modelIDs ?? []).isEmpty {
+                                Task { await store.probe() }
+                            }
+                        }
                     )
                 )
             }
 
-            SettingsRow("Runs through", detail: "Claude needs the Messages API on the server, Codex the Responses API.") {
+            if store.kind == .cliProxy {
+                SettingsRow(
+                    "Show as separate provider in model picker",
+                    detail: "Off keeps CLIProxyAPI feeding local Codex/Claude CLIs and shared quota without listing a separate provider."
+                ) {
+                    Toggle(
+                        "Show as separate provider in model picker",
+                        isOn: Binding(
+                            get: { configuration.effectiveShowInModelPicker },
+                            set: { store.setShowInModelPicker($0) }
+                        )
+                    )
+                    .labelsHidden()
+                }
+
+                SettingsRow(
+                    "Provide CLIPROXY_API_KEY to local Codex & Claude CLIs",
+                    detail: "Injects the Keychain API key transiently when launching Codex or Claude Code if no env var is already set."
+                ) {
+                    Toggle(
+                        "Provide CLIPROXY_API_KEY to local Codex & Claude CLIs",
+                        isOn: Binding(
+                            get: { configuration.effectiveExportEnvKeyToCLIs },
+                            set: { store.setExportEnvKeyToCLIs($0) }
+                        )
+                    )
+                    .labelsHidden()
+                }
+            }
+
+            SettingsRow("Runs through", detail: "Direct API uses OpenAI-compatible HTTP. Claude uses Messages API, Codex uses Responses API.") {
                 SettingsSegmented(
                     title    : "Runs through",
                     values   : APIRunner.allCases,
@@ -99,6 +151,51 @@ struct CLIProxySettingsForm: View {
                     .padding(.top, 22)
             }
             .settingsBlock()
+
+            if configuration.usedRunner == .direct {
+                DisclosureGroup("Advanced", isExpanded: $showsAdvanced) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Toggle(
+                            "Stream responses (SSE)",
+                            isOn: Binding(
+                                get: { configuration.effectivePrefersStreaming },
+                                set: { store.setPrefersStreaming($0) }
+                            )
+                        )
+                        HStack {
+                            Text("Request timeout")
+                            Spacer()
+                            Stepper(
+                                "\(Int(configuration.effectiveTimeoutSeconds))s",
+                                value: Binding(
+                                    get: { Int(configuration.effectiveTimeoutSeconds) },
+                                    set: { store.setRequestTimeout(Double($0)) }
+                                ),
+                                in: 15...600,
+                                step: 15
+                            )
+                            .monospacedDigit()
+                        }
+                        HStack {
+                            Text("Max retries before failover")
+                            Spacer()
+                            Stepper(
+                                "\(configuration.effectiveMaxRetries)",
+                                value: Binding(
+                                    get: { configuration.effectiveMaxRetries },
+                                    set: { store.setMaxRetries($0) }
+                                ),
+                                in: 0...5
+                            )
+                            .monospacedDigit()
+                        }
+                    }
+                    .font(.system(size: 12.5))
+                    .padding(.top, 8)
+                }
+                .font(.system(size: 12.5, weight: .medium))
+                .settingsBlock()
+            }
 
             if let saveError = store.saveError {
                 SettingsNotice(error: saveError)
@@ -159,7 +256,12 @@ struct CLIProxySettingsForm: View {
         ) {
             if configuration.endpoint != nil {
                 Button("Use for This Server") {
-                    Task { await store.moveKeyToCurrentServer() }
+                    Task {
+                        await store.moveKeyToCurrentServer()
+                        if configuration.isEnabled, configuration.strandedKeyOrigin == nil {
+                            await store.probe()
+                        }
+                    }
                 }
                 .disabled(isAddressChanged)
             }
@@ -176,7 +278,15 @@ struct CLIProxySettingsForm: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                 Button("Test Connection") {
-                    Task { await store.probe() }
+                    Task {
+                        await store.probe()
+                        if store.kind == .cliProxy {
+                            await store.runHealthCheck()
+                            if configuration.hasUsableManagementKey {
+                                await store.refreshLimits(force: true)
+                            }
+                        }
+                    }
                 }
                 .disabled(
                     !configuration.isEnabled || configuration.endpoint == nil || isAddressChanged
@@ -184,6 +294,22 @@ struct CLIProxySettingsForm: View {
                 )
             }
             .settingsBlock()
+
+            if let health = store.healthReport {
+                SettingsRow(
+                    "Health check",
+                    detail: [
+                        health.healthzReachable ? "/healthz ok" : "/healthz unavailable",
+                        health.latencyMs.map { "\($0) ms" },
+                        health.managementAPIVersion.map { "Mgmt \($0.rawValue)" },
+                    ].compactMap { $0 }.joined(separator: " · ")
+                ) {
+                    StatusPill(
+                        title: health.isHealthy ? "Healthy" : "Degraded",
+                        color: health.isHealthy ? .green : .orange
+                    )
+                }
+            }
 
             if case .connected(let models) = store.state, !models.isEmpty {
                 Text(Self.preview(of: models))
@@ -197,6 +323,18 @@ struct CLIProxySettingsForm: View {
                     Text(lastTestedAt, format: .dateTime.day().month().hour().minute())
                         .font(.system(size: 12.5).monospacedDigit())
                         .foregroundStyle(SettingsInk.quiet)
+                }
+            }
+            if let services {
+                let models = services.knownModels(for: store.kind.provider)
+                let canProbe = configuration.isEnabled && configuration.endpoint != nil && !isAddressChanged && !store.isChangingKey
+                if !models.isEmpty || configuration.isInUse {
+                    ProviderModelsSection(
+                        provider : store.kind.provider,
+                        services : services,
+                        onRefresh: canProbe ? { _ = await store.probe() } : nil
+                    )
+                    .settingsBlock()
                 }
             }
         }
@@ -245,12 +383,20 @@ struct CLIProxySettingsForm: View {
         try? store.setBaseURL(addressDraft)
         if addressProblem == nil {
             addressDraft = configuration.baseURLString
+            if configuration.isEnabled, configuration.endpoint != nil, configuration.strandedKeyOrigin == nil {
+                Task { await store.probe() }
+            }
         }
     }
 
     private func saveKey() {
         Task {
-            if await store.saveKey(keyDraft) { endKeyEntry() }
+            if await store.saveKey(keyDraft) {
+                endKeyEntry()
+                if configuration.isEnabled, configuration.endpoint != nil {
+                    await store.probe()
+                }
+            }
         }
     }
 
