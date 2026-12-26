@@ -19,18 +19,38 @@
 set -euo pipefail
 
 die() { echo "error: $*" >&2; exit 1; }
+log() { printf 'dmg [%s]: %s\n' "$(date -u +%H:%M:%S)" "$*" >&2; }
 warn() {
   if [[ -n ${GITHUB_ACTIONS:-} ]]; then echo "::warning::$*"; else echo "warning: $*" >&2; fi
 }
 
+# Captures noisy stdout/stderr on success and prints it on stderr if the command fails.
+run_logged() {
+  local out_file status=0
+  out_file=$(mktemp "$work/cmd.XXXXXX")
+  if "$@" >"$out_file" 2>&1; then
+    rm -f "$out_file"
+    return 0
+  else
+    status=$?
+  fi
+  cat "$out_file" >&2
+  rm -f "$out_file"
+  return "$status"
+}
+
 # hdiutil fails now and then with "Resource busy", above all on CI runners.
 retry() {
-  local attempt
+  local attempt status=0 label="$*"
+  [[ $1 == run_logged ]] && label="${*:2}"
   for attempt in 1 2 3 4; do
-    "$@" && return 0
+    if "$@"; then return 0; else status=$?; fi
+    warn "attempt $attempt/5 failed (exit $status): $label"
     sleep $((attempt * 2))
   done
-  "$@"
+  if "$@"; then return 0; else status=$?; fi
+  echo "error: attempt 5/5 failed (exit $status): $label" >&2
+  return "$status"
 }
 
 [[ $# -ge 1 && $# -le 3 && $1 != -h && $1 != --help ]] ||
@@ -59,7 +79,11 @@ mount_point=
 
 detach() {
   [[ -n $mount_point ]] || return 0
-  retry hdiutil detach "$mount_point" -quiet || hdiutil detach "$mount_point" -force -quiet
+  log "detaching $mount_point"
+  if ! retry run_logged hdiutil detach "$mount_point"; then
+    warn "normal detach failed; forcing detach of $mount_point"
+    run_logged hdiutil detach "$mount_point" -force
+  fi
   mount_point=
 }
 cleanup() {
@@ -68,6 +92,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
+log "staging $app_name"
 stage=$work/stage
 mkdir "$stage"
 ditto "$app" "$stage/$app_name"
@@ -80,7 +105,8 @@ if [[ -f $script && ${DMG_SKIP_LAYOUT:-0} != 1 ]]; then
 fi
 
 if [[ $layout == false ]]; then
-  retry hdiutil create -quiet -ov -volname "$volume" -fs HFS+ -format UDZO \
+  log "creating compressed DMG (default layout)"
+  retry run_logged hdiutil create -ov -volname "$volume" -fs HFS+ -format UDZO \
     -srcfolder "$stage" "$out"
 else
   background=
@@ -104,13 +130,16 @@ else
 
   # 20 MB of headroom for Finder's .DS_Store and the filesystem itself.
   size_kb=$(($(du -sk "$stage" | cut -f1) + 20480))
-  retry hdiutil create -quiet -ov -volname "$volume" -fs HFS+ -format UDRW \
+  log "creating read-write DMG (${size_kb}k)"
+  retry run_logged hdiutil create -ov -volname "$volume" -fs HFS+ -format UDRW \
     -size "${size_kb}k" -srcfolder "$stage" "$work/rw.dmg"
   # The mount point can differ from the volume name ("CoCo 1") if one is mounted already.
+  log "attaching read-write DMG"
   attached=$(retry hdiutil attach -readwrite -noverify -noautoopen "$work/rw.dmg")
   mount_point=$(printf '%s\n' "$attached" | awk -F'\t' '/\/Volumes\//{print $NF}')
   [[ -d $mount_point ]] || die "could not find the mount point"
 
+  log "applying Finder layout on $mount_point"
   applied=false
   for attempt in 1 2 3; do
     # The subshell keeps layout.env away from this script's variables. perl's alarm
@@ -133,11 +162,16 @@ else
   done
   [[ $applied == true ]] || warn "Finder layout not applied: the DMG keeps the default one"
 
+  log "syncing and waiting before detach"
   sync
+  sleep 2
   detach
-  retry hdiutil convert "$work/rw.dmg" -quiet -ov -format UDZO -o "$out"
+  log "converting to compressed DMG"
+  retry run_logged hdiutil convert "$work/rw.dmg" -ov -format UDZO -o "$out"
 fi
 
-hdiutil verify -quiet "$out"
+log "verifying DMG"
+run_logged hdiutil verify "$out"
+log "writing SHA-256 checksum"
 (cd "$(dirname "$out")" && shasum -a 256 "$(basename "$out")" >"$(basename "$out").sha256")
 echo "$out"
