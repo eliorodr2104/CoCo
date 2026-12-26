@@ -21,6 +21,7 @@ struct ShellView: View {
     private var gitInspector: GitChangesViewModel { model.changes }
     private var diffCard    : DiffCardModel { model.diffCard }
     private var toolbar     : ChatToolbarModel { model.toolbar }
+    private var terminals   : TerminalWorkspaceModel { model.terminals }
 
     /// Whether `Details` are there. Bound to what shows them, and never read here: the whole window would follow it.
     @State
@@ -254,6 +255,13 @@ struct ShellView: View {
                         ToolbarSpacer(.fixed, placement: .primaryAction)
                     }
 
+                    if !hiddenTerminals.isEmpty {
+                        ToolbarItem(placement: .primaryAction) {
+                            ActiveTerminalsBadge(sessions: hiddenTerminals, onOpen: terminals.reopenBackgroundSession)
+                        }
+                        ToolbarSpacer(.fixed, placement: .primaryAction)
+                    }
+
                     ToolbarItemGroup(placement: .primaryAction) {
                         contextButton
 
@@ -261,20 +269,13 @@ struct ShellView: View {
                     }
                 }
                 .inspector(isPresented: $isInspectorPresented) {
-                    ChatInspector(
-                        changes : shownChanges,
-                        card    : diffCard,
-                        onOpen  : { workspace.open($0) },
-                        onReveal: { workspace.reveal($0) },
-                        onOpenWorktree: openWorktree,
-                        isInUse : isInUse,
-                        onChooseFolder: activeProject.map { project in { chooseFolder(for: project.id) } }
-                    )
-                    .inspectorColumnWidth(
-                        min  : ChatInspector.minimumWidth,
-                        ideal: ChatInspector.width,
-                        max  : 520
-                    )
+                    inspector
+                        .inspectorColumnWidth(
+                            min  : ChatInspector.minimumWidth,
+                            ideal: ChatInspector.width,
+                            // Wide enough for a terminal's 80 columns.
+                            max  : 680
+                        )
                 }
                 .modifier(
                     ProjectChangesReader(
@@ -400,6 +401,19 @@ struct ShellView: View {
         )
     }
 
+    /// `Details`, apart from the toolbar and the rest: together they are too much for the compiler.
+    private var inspector: some View {
+        ChatInspector(
+            changes       : shownChanges,
+            card          : diffCard,
+            onOpen        : { workspace.open($0) },
+            onReveal      : { workspace.reveal($0) },
+            onOpenWorktree: openWorktree,
+            isInUse       : isInUse,
+            onChooseFolder: activeProject.map { project in { chooseFolder(for: project.id) } }
+        )
+    }
+
     private var contextButton: some View {
         let provider = shownConversation.composer.modelSelection.provider
         var limits   = services.planLimits[provider]?.current()
@@ -481,6 +495,16 @@ struct ShellView: View {
                 || sidebar.selectedThreadID == conversation.transcript.shownConversationID)
     }
 
+    /// The open chat's terminals that go on out of sight.
+    private var hiddenTerminals: [any TerminalSessionProtocol] {
+        showsSample ? [] : terminals.backgroundSessions(in: model.terminalScope)
+    }
+
+    /// The room the badges take from the chat's title.
+    private var takenToolbarRoom: CGFloat {
+        (services.updates.showsBadge ? UpdateBadge.width : 0) + (hiddenTerminals.isEmpty ? 0 : ActiveTerminalsBadge.width)
+    }
+
     private var activeProjectFolderURL: URL? {
         activeProject?.folderURL
     }
@@ -502,7 +526,9 @@ struct ShellView: View {
             lineSpacing: services.activeEditorLineSpacingPts
         )
 
-        let conversation = shownConversation
+        let conversation  = shownConversation
+        let terminalScope = model.terminalScope
+        let hasTerminal   = !showsSample && terminals.card(in: terminalScope) != nil
 
         return ZStack(alignment: .bottom) {
             Color(services.activeTheme.groundColorName)
@@ -557,6 +583,19 @@ struct ShellView: View {
             // A chat that starts lets go of it at once.
             .animation(.easeOut(duration: 0.16), value: isChatEmpty)
 
+            // Under the composer, whose panels open over it.
+            if !showsSample {
+                TerminalCardOverlay(
+                    terminals     : terminals,
+                    scope         : terminalScope,
+                    composer      : conversation.composer,
+                    quoteCard     : conversation.quoteCard,
+                    diffCard      : diffCard,
+                    onDocked      : { isInspectorPresented = true },
+                    onChooseFolder: activeProject.map { project in { chooseFolder(for: project.id) } }
+                )
+            }
+
             ConversationComposer(
                 viewModel             : conversation.composer,
                 sendsWithCommandReturn: effectivePreferences.sendsWithCommandReturn,
@@ -589,7 +628,8 @@ struct ShellView: View {
                 onChooseFolder        : chooseFolderForDraft,
                 flight                : conversation.flight,
                 pieces                : conversation.pieces,
-                scrollPill            : conversation.transcript.scrollPill,
+                // The terminal is where it would be.
+                scrollPill            : hasTerminal ? nil : conversation.transcript.scrollPill,
                 onScrollToBottom      : {
                     conversation.transcript.scrollToBottom(animated: true)
                 }
@@ -599,10 +639,10 @@ struct ShellView: View {
             proxy.frame(in: .global)
         } action: { frame in
             pane = frame
-            toolbar.place(in: frame, taken: services.updates.showsBadge ? UpdateBadge.width : 0)
+            toolbar.place(in: frame, taken: takenToolbarRoom)
         }
-        .onChange(of: services.updates.showsBadge) { _, showsBadge in
-            toolbar.place(in: pane, taken: showsBadge ? UpdateBadge.width : 0)
+        .onChange(of: takenToolbarRoom) { _, taken in
+            toolbar.place(in: pane, taken: taken)
         }
         .task(id: [conversation.conversationID.uuidString, conversation.composer.modelSelection.provider.rawValue]) {
             await conversation.offerPermissionModes()

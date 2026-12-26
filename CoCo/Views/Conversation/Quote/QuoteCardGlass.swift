@@ -1,13 +1,13 @@
 #if os(macOS)
 import SwiftUI
 
-/// The glass under a quote's card, of the composer's own kind.
+/// The glass under a card over the conversation, of the composer's own kind.
 ///
 /// Over the composer the two are one piece, and what is under the card stays sharp. Glass that fades is a
 /// piece by itself again and blurs the row it is on, so to go into the composer the card only loses its edge.
-struct QuoteCardGlass: ViewModifier {
+struct QuoteCardGlass<Outline: Shape>: ViewModifier {
 
-    let shape    : QuoteCardShape
+    let shape    : Outline
     /// Its own outline, and its own surface under Reduce Transparency.
     let hasEdge  : Bool
     /// Fades all of it. An opacity around glass is not drawn, so each part has its own.

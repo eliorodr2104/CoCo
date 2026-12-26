@@ -24,6 +24,8 @@ final class AppServices {
     let attachmentStore  : AttachmentStore
     /// The servers chats can go to, one for each `APIProfileKind`.
     let apiProfiles      : [CLIProxyStore]
+    /// Every terminal of every chat.
+    let terminals        : TerminalRegistry
     /// The app's own next version.
     let updates          : UpdateModel
     let appearanceTransition = AppearanceTransition()
@@ -109,6 +111,7 @@ final class AppServices {
         sessionReader    : LocalSessionReader = LocalSessionReader(),
         attachmentStore  : AttachmentStore = AttachmentStore(folder: CoCoAppSupport.fileURL(named: "Attachments")),
         cliProxy         : CLIProxyStore? = nil,
+        terminals        : TerminalRegistry = TerminalRegistry(engine: SwiftTermEngine()),
         updates          : UpdateModel? = nil,
         stateURL         : URL? = CoCoAppSupport.fileURL(named: "onboarding-state.json")
     ) {
@@ -130,6 +133,7 @@ final class AppServices {
         self.importedUsage     = importedUsage
         self.sessionReader     = sessionReader
         self.attachmentStore   = attachmentStore
+        self.terminals         = terminals
         self.updates           = updates ?? UpdateModel()
         let proxy        = cliProxy ?? CLIProxyStore()
         let apiProfiles  = APIProfileKind.allCases.map { $0 == proxy.kind ? proxy : proxy.sibling($0) }

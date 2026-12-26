@@ -18,6 +18,7 @@ final class ShellModel {
     /// The changes over the composer.
     let diffCard    = DiffCardModel()
     let toolbar     : ChatToolbarModel
+    let terminals   : TerminalWorkspaceModel
 
     /// The history is read: what is on screen may be saved from now on.
     private(set) var isRestored = false
@@ -68,6 +69,7 @@ final class ShellModel {
         self.onboarding   = OnboardingViewModel(services: services)
         self.changes      = GitChangesViewModel(service: git)
         self.toolbar      = ChatToolbarModel(service: git)
+        self.terminals    = TerminalWorkspaceModel(registry: services.terminals)
 
         conversation.takePermissionRequests()
         conversation.transcript.usesExternalScrollPill = true
@@ -75,6 +77,9 @@ final class ShellModel {
         conversation.transcript.onShowChanges          = { [weak changes, weak diffCard] words in
             changes?.selectComparison(.uncommitted)
             diffCard?.toggle(from: words)
+        }
+        conversation.onRunTerminalCommand = { [weak self] suggestion in
+            self?.runTerminalCommand(suggestion)
         }
         wireSidebar()
     }
@@ -175,6 +180,7 @@ final class ShellModel {
             startNewThread()
         }
         conversation.discardConversation(id)
+        cleanupTerminals(for: id)
         sidebar.removeThread(id)
         Task {
             await source.removeConversation(id)

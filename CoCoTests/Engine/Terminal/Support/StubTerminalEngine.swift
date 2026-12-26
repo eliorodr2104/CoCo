@@ -9,6 +9,6 @@ nonisolated struct StubTerminalEngine: TerminalEngine {
         options: TerminalLaunchOptions,
         title  : String?
     ) -> any TerminalSessionProtocol {
-        StubTerminalSession(scope: scope)
+        StubTerminalSession(scope: scope, cwd: options.cwd, title: title)
     }
 }

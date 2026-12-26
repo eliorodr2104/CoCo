@@ -17,12 +17,22 @@ final class StubTerminalSession: TerminalSessionProtocol {
     var isAttached    = false
     var isInteractive = false
     private(set) var terminations = 0
+    /// What was sent, with a `⏎` after what was to run.
+    private(set) var commands: [String] = []
 
-    init(scope: TerminalScope) {
+    init(
+        scope: TerminalScope,
+        cwd  : URL = URL(filePath: "/"),
+        title: String? = nil
+    ) {
         self.scope = scope
+        self.cwd   = cwd
+        self.title = title ?? "Stub"
     }
 
-    func startIfNeeded() { state = .running(pid: nil) }
+    func startIfNeeded() {
+        if state == .idle { state = .running(pid: nil) }
+    }
 
     func exit(at date: Date) {
         state    = .exited(code: 0)
@@ -35,7 +45,11 @@ final class StubTerminalSession: TerminalSessionProtocol {
         if !hasExited { exit(at: .now) }
     }
 
-    func sendCommand(_ command: String, execute: Bool) {}
+    func sendCommand(_ command: String, execute: Bool) {
+        startIfNeeded()
+        commands.append(execute ? command + "⏎" : command)
+    }
+
     func sendInterrupt() {}
     func applyTheme(_ theme: CoCoTheme, appearance: ColorScheme) {}
     func attachHostView() -> NSView { NSView() }

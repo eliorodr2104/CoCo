@@ -15,7 +15,10 @@ import SwiftUI
         shell.conversation.preopenDelay = .milliseconds(300)
         _shell = State(initialValue: shell)
         delegate.beforeQuit = {
+            // Beside each other: both have to fit in the time quitting has.
+            async let terminals: Void = shell.terminals.shutdownAll()
             await shell.prepareToQuit()
+            await terminals
         }
         updates.noteLaunch(isNewInstall: !shell.onboarding.isCompleted)
         updates.hasRunningTurn   = { shell.hasRunningTurn }
