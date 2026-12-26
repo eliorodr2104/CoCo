@@ -45,6 +45,7 @@ struct SwiftTermSessionTests {
             title: nil, resolver: LoginShellResolver(), grace: .zero
         )
         session.startIfNeeded()
+        try await TerminalBench.wait { session.hasExited }
         guard case .failed = session.state else {
             Issue.record("\(session.state)")
             return
@@ -63,8 +64,7 @@ struct SwiftTermSessionTests {
         let session = bench.session(shell: shell, command: isFish
             ? "status is-login; and echo login=(math 40 + 2); echo \"at $PWD\"; echo \"path $PATH\"; echo \"$TERM $COLORTERM\""
             : "case $0 in -*) echo login=$((40 + 2));; esac; echo \"at $PWD\"; echo \"path $PATH\"; echo \"$TERM $COLORTERM\"")
-        session.startIfNeeded()
-        #expect(session.isInteractive)
+        try await TerminalBench.start(session)
         try await TerminalBench.wait { try TerminalBench.text(of: session).contains("xterm-256color truecolor") }
 
         let text = try TerminalBench.text(of: session).replacing("\n", with: "")
@@ -76,6 +76,8 @@ struct SwiftTermSessionTests {
 
         // Longer than the 1024 bytes a line can have where the shell does not edit it itself, as `dash` does not.
         if !shell.hasSuffix("dash") {
+            // Its next line, and not the one it runs.
+            try await Task.sleep(for: .milliseconds(300))
             session.sendCommand("echo \(String(repeating: "x", count: 1500)) | wc -c | tr -d ' ' | sed s/^/count=/", execute: true)
             try await TerminalBench.wait { try TerminalBench.numbers(after: "count=", in: session) == [1501] }
         }
@@ -147,7 +149,7 @@ struct SwiftTermSessionTests {
 
         #expect(!TerminalBench.isThere(shell))
         #expect(!TerminalBench.isThere(child))
-        #expect(ShellProcess.groups(in: shell).isEmpty)
+        #expect(ShellProcess.groups(in: shell)?.isEmpty == true)
         #expect(session.hasExited && !session.isInteractive)
         await session.terminate()
     }
@@ -171,7 +173,7 @@ struct SwiftTermSessionTests {
         weak var view : NSView?
         do {
             let session = bench.session()
-            session.startIfNeeded()
+            try await TerminalBench.start(session)
             (ended, view) = (session, session.attachHostView())
             await session.terminate()
         }
@@ -182,7 +184,7 @@ struct SwiftTermSessionTests {
         var shell: Int32 = 0
         do {
             let session = bench.session()
-            session.startIfNeeded()
+            try await TerminalBench.start(session)
             if case .running(let pid?) = session.state { shell = pid }
             dropped = session
         }
@@ -203,7 +205,7 @@ struct SwiftTermSessionTests {
         window.contentView?.addSubview(details)
 
         card.host(session)
-        session.startIfNeeded()
+        try await TerminalBench.start(session)
         let state = session.state
         let view  = try #require(card.subviews.first)
         #expect(view.window === window && view.frame == card.bounds)
@@ -245,12 +247,24 @@ struct SwiftTermSessionTests {
         await session.terminate()
     }
 
-    @Test("A program cannot read the pasteboard")
+    @Test("A program can neither read the pasteboard nor write to it")
     func pasteboard() async throws {
-        let session = bench.session()
+        let session = bench.session(command: "printf '\\033]52;c;%s\\007' Q29Db1Rlcm1pbmFsV3JpdGU=; echo wrote=$((1 + 1))")
         let view    = try #require(session.attachHostView() as? LocalProcessTerminalView)
         #expect(view.terminalDelegate is SwiftTermBridge)
         #expect(view.terminalDelegate?.clipboardRead(source: view) == nil)
+
+        try await TerminalBench.start(session)
+        try await TerminalBench.wait { try TerminalBench.numbers(after: "wrote=", in: session) == [2] }
+        #expect(NSPasteboard.general.string(forType: .string) != "CoCoTerminalWrite")
+        await session.terminate()
+    }
+
+    @Test("The view draws with the font that has the icons")
+    func font() async throws {
+        let session = bench.session()
+        let view    = try #require(session.attachHostView() as? LocalProcessTerminalView)
+        #expect(view.font == TerminalFontResolver.installed)
         await session.terminate()
     }
 

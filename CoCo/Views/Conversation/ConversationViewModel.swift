@@ -230,7 +230,10 @@ final class ConversationViewModel {
             self?.handleInteractionAction(action)
         }
         transcript.onRunTerminalCommand = { [weak self] suggestion in
-            if let handler = self?.onRunTerminalCommand {
+            // The chat left stays on screen until the next one is read, and its command is not for the next one's folder.
+            guard let self, self.transcript.shownConversationID == self.conversationID else { return }
+
+            if let handler = self.onRunTerminalCommand {
                 handler(suggestion)
             } else {
                 NSPasteboard.general.clearContents()
@@ -2213,23 +2216,24 @@ final class ConversationViewModel {
             }
             return (message, [])
         case ProviderError.executableNotFound(let name):
+            let locate = ShellWords.quoted(Self.expanded(name)).map {
+                TerminalCommandSuggestion(
+                    label  : "Locate",
+                    command: "which \($0)",
+                    note   : "Check whether \(name) is installed and reachable in your shell."
+                )
+            }
             return (
                 "Could not find `\(name)` on PATH. Check your installation or configure an explicit path in Settings → Providers.",
-                [
-                    TerminalCommandSuggestion(
-                        label  : "Locate",
-                        command: "which \(name)",
-                        note   : "Check whether \(name) is installed and reachable in your shell."
-                    ),
-                ]
+                [locate].compactMap(\.self)
             )
         case ProviderError.timeout(let method):
             var chips: [TerminalCommandSuggestion] = []
-            if let executable = profile?.executable {
+            if let executable = profile?.executable, let word = ShellWords.quoted(Self.expanded(executable)) {
                 chips.append(
                     TerminalCommandSuggestion(
                         label  : "Check CLI",
-                        command: "\(executable) --version",
+                        command: "\(word) --version",
                         note   : "Verify the CLI responds without hanging."
                     )
                 )
@@ -2253,6 +2257,11 @@ final class ConversationViewModel {
         default:
             return (error.localizedDescription, [])
         }
+    }
+
+    /// The path `StdioACPTransport` looks for: in quotes, the shell leaves a `~` as it is.
+    nonisolated private static func expanded(_ executable: String) -> String {
+        executable.contains("/") ? (executable as NSString).expandingTildeInPath : executable
     }
 
     nonisolated private static func makeAttachment(from source: AttachmentSource) -> MessageAttachment {

@@ -6,6 +6,20 @@ import SwiftUI
 /// matching the visual chrome of AppKit-rendered fenced code blocks in the transcript.
 struct CodeBoxView: View {
 
+    /// Lets the first click of a double click through, and none of the others: each run is a terminal of its own.
+    struct RunGate {
+
+        private var lastClick: ContinuousClock.Instant?
+
+        mutating func admits(
+            at instant     : ContinuousClock.Instant = .now,
+            within interval: Duration = .seconds(NSEvent.doubleClickInterval)
+        ) -> Bool {
+            defer { lastClick = instant }
+            return lastClick.map { $0.duration(to: instant) > interval } ?? true
+        }
+    }
+
     let code          : String
     let language      : String?
     var title         : String?
@@ -16,6 +30,9 @@ struct CodeBoxView: View {
 
     @State
     private var isCopied = false
+
+    @State
+    private var runGate = RunGate()
 
     @Environment(\.editorTypography)
     private var typography
@@ -154,7 +171,7 @@ struct CodeBoxView: View {
 
     private var runButton: some View {
         Button {
-            onRun?()
+            if runGate.admits() { onRun?() }
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "play.fill")

@@ -22,4 +22,11 @@ struct TerminalKeystrokesTests {
         let command = "echo \u{1B}[201~\u{3}\u{9B}é\u{7F}"
         #expect(TerminalKeystrokes.typing(command, execute: false, isBracketed: true) == "\u{1B}[200~echo [201~é\u{1B}[201~")
     }
+
+    @Test("What turns the direction of the text does not get to the shell, and letters of any script do")
+    func bidi() {
+        let marks = "\u{061C}\u{200E}\u{200F}\u{202A}\u{202B}\u{202C}\u{202D}\u{202E}\u{2066}\u{2067}\u{2068}\u{2069}"
+        #expect(TerminalKeystrokes.typing("rm \(marks)a", execute: true, isBracketed: false) == "rm a\r")
+        #expect(TerminalKeystrokes.typing("echo שלום 👩‍💻", execute: false, isBracketed: false) == "echo שלום 👩‍💻")
+    }
 }

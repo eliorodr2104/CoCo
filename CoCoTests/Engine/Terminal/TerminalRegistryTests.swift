@@ -1,4 +1,6 @@
+import Darwin
 import Foundation
+import Synchronization
 import Testing
 @testable import CoCo
 
@@ -45,9 +47,76 @@ struct TerminalRegistryTests {
 
         let new = try await add(to: registry, two)
         #expect(await registry.allSessions().map(\.id) == [idle, running, exited[0], exited[2], new].map(\.id))
-        #expect(exited[1].terminations == 1)
+        try await TerminalBench.wait { exited[1].terminations == 1 }
         #expect(idle.terminations == 0)
         #expect(running.terminations == 0)
+    }
+
+    @Test("Room is made as soon as one too many ends, with none made after it and none that runs let go")
+    func prunesAtOnce() async throws {
+        let registry = TerminalRegistry(engine: StubTerminalEngine())
+        let running  = try await add(to: registry, two)
+        running.startIfNeeded()
+        var sessions: [StubTerminalSession] = []
+        for _ in 0 ..< 10 {
+            sessions.append(try await add(to: registry, one))
+        }
+        // The one that ended first is being read.
+        sessions[0].isAttached = true
+        for (index, session) in sessions.enumerated() {
+            session.exit(at: Date(timeIntervalSince1970: Double(index)))
+        }
+        try await TerminalBench.wait { sessions[1].terminations == 1 && sessions[2].terminations == 1 }
+        #expect(await registry.allSessions().map(\.id) == ([running, sessions[0]] + sessions[3...]).map(\.id))
+        #expect(sessions.map(\.terminations).reduce(0, +) == 2)
+        #expect(running.terminations == 0)
+    }
+
+    @Test("What is asked for while all of them end is not let in, and never starts")
+    func admission() async throws {
+        let registry = TerminalRegistry(engine: StubTerminalEngine())
+        let session  = try await add(to: registry, one)
+        var late: StubTerminalSession?
+        session.onTerminate = { [options, two] in
+            #expect(await registry.isShuttingDown)
+            late = await registry.createSession(scope: two, options: options) as? StubTerminalSession
+        }
+        await registry.shutdownAll()
+        let refused = try #require(late)
+        refused.startIfNeeded()
+        #expect(refused.hasExited && refused.terminations == 1)
+        #expect(await registry.allSessions().isEmpty)
+        #expect(await !registry.isShuttingDown)
+    }
+
+    @Test("Nor is one that was being made when all of them began to end, though it is made after")
+    func inFlight() async throws {
+        let shared   = Mutex<TerminalRegistry?>(nil)
+        let registry = TerminalRegistry(engine: StubTerminalEngine {
+            // A whole shutdown in the middle: with no terminal to end, it needs nothing of the main thread held here.
+            let isOver = Mutex(false)
+            Task.detached {
+                await shared.withLock { $0 }?.shutdownAll()
+                isOver.withLock { $0 = true }
+            }
+            while !isOver.withLock({ $0 }) { usleep(1000) }
+        })
+        shared.withLock { $0 = registry }
+        let session = try await add(to: registry, one)
+        #expect(session.hasExited && session.terminations == 1)
+        #expect(await registry.allSessions().isEmpty)
+    }
+
+    @Test("One that would not end is told from those that did")
+    func stuck() async throws {
+        let registry = TerminalRegistry(engine: StubTerminalEngine())
+        let stuck    = try await add(to: registry, one)
+        _ = try await add(to: registry, one)
+        stuck.isStuck = true
+        await registry.shutdownAll()
+        #expect(await registry.stuckSessions == [stuck.id])
+        await registry.shutdownAll()
+        #expect(await registry.stuckSessions.isEmpty)
     }
 
     @Test("Ending all of them waits for those already ending, and can be repeated")

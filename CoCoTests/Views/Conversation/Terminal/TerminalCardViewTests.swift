@@ -70,7 +70,7 @@ struct TerminalCardViewTests {
         let last    = { try TerminalBench.numbers(after: "tick=", in: session).last ?? 0 }
         try await wait { try last() > 5 && session.isAttached }
         let view = try #require(session.attachHostView() as? LocalProcessTerminalView)
-        let pid  = view.process.shellPid
+        guard case .running(let running) = session.state, let pid = running else { Issue.record("\(session.state)"); return }
         try await wait { view.window === window && window.firstResponder === view }
         // As wide as the composer from the first moment, less the margin beside the text.
         #expect(view.frame.width == ConversationLayout.columnWidth - 12)

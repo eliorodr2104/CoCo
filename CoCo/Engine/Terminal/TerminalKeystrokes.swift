@@ -9,7 +9,8 @@ nonisolated enum TerminalKeystrokes {
     /// bracket. Return, not a line feed, is what runs it.
     ///
     /// The command may come from an agent. Without its control characters it cannot end the paste early, and a command
-    /// that is not to be run cannot run itself with a line break.
+    /// that is not to be run cannot run itself with a line break. Without the marks that turn the direction of the text,
+    /// what the person sees is what runs.
     static func typing(
         _ command  : String,
         execute    : Bool,
@@ -20,7 +21,10 @@ nonisolated enum TerminalKeystrokes {
                 .replacing("\r\n", with: "\n")
                 .replacing("\r", with: "\n")
                 .unicodeScalars
-                .filter { $0 == "\n" || $0 == "\t" || $0.properties.generalCategory != .control }
+                .filter {
+                    $0 == "\n" || $0 == "\t"
+                        || $0.properties.generalCategory != .control && !$0.properties.isBidiControl
+                }
         )).trimmingCharacters(in: .newlines)
         let enter = execute ? "\r" : ""
         if isBracketed {

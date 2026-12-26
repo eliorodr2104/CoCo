@@ -16,6 +16,9 @@ final class StubTerminalSession: TerminalSessionProtocol {
     var exitedAt      : Date?
     var isAttached    = false
     var isInteractive = false
+    var isStuck       = false
+    /// Called while it ends.
+    var onTerminate   : (() async -> Void)?
     private(set) var terminations = 0
     /// What was sent, with a `⏎` after what was to run.
     private(set) var commands: [String] = []
@@ -41,6 +44,7 @@ final class StubTerminalSession: TerminalSessionProtocol {
 
     func terminate() async {
         terminations += 1
+        await onTerminate?()
         try? await Task.sleep(for: .milliseconds(20))
         if !hasExited { exit(at: .now) }
     }

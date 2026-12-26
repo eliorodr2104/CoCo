@@ -1,47 +1,38 @@
 #if os(macOS)
 import AppKit
+import os
 import SwiftTerm
 
 /// Stands between SwiftTerm's view and its session.
 ///
-/// `LocalProcessTerminalView` is its own delegate, and answers any program that asks for the pasteboard (OSC 52), over
-/// `ssh` too. That method cannot be overridden, so this takes the delegate's place, hands the view what is its own, and
-/// leaves that request to the protocol's default, which refuses it.
-final class SwiftTermBridge: TerminalViewDelegate, LocalProcessTerminalViewDelegate {
+/// `LocalProcessTerminalView` is its own delegate: it writes to a process of its own, which is not the one here, and lets
+/// any program read and write the pasteboard (OSC 52), over `ssh` too. Those methods cannot be overridden, so this takes
+/// the delegate's place. The protocol's default refuses the reading.
+final class SwiftTermBridge: TerminalViewDelegate {
+
+    nonisolated private static let log = Logger(subsystem: "app.coco", category: "Terminal")
 
     nonisolated private static let webSchemes: Set = ["http", "https", "mailto"]
 
     private weak var session: SwiftTermSession?
-    private weak var view   : LocalProcessTerminalView?
 
     init(
         session: SwiftTermSession,
         view   : LocalProcessTerminalView
     ) {
         self.session = session
-        self.view    = view
         view.terminalDelegate = self
-        view.processDelegate  = self
     }
 
-    // MARK: The view's own
+    // MARK: The session's
 
     func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
-        view?.sizeChanged(source: source, newCols: newCols, newRows: newRows)
+        session?.viewResized()
     }
 
     func send(source: TerminalView, data: ArraySlice<UInt8>) {
-        view?.send(source: source, data: data)
+        session?.write(data)
     }
-
-    func clipboardCopy(source: TerminalView, content: Data) {
-        view?.clipboardCopy(source: source, content: content)
-    }
-
-    func scrolled(source: TerminalView, position: Double) {}
-    func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
-
-    // MARK: The session's
 
     func setTerminalTitle(source: TerminalView, title: String) {
         session?.shellNamedItself(title)
@@ -60,12 +51,15 @@ final class SwiftTermBridge: TerminalViewDelegate, LocalProcessTerminalViewDeleg
         }
     }
 
-    func processTerminated(source: TerminalView, exitCode: Int32?) {
-        session?.shellEnded(reported: exitCode)
+    // MARK: Nobody's
+
+    /// What a program writes there would be pasted somewhere else later, unseen. The person's own ⌘C does not come here.
+    func clipboardCopy(source: TerminalView, content: Data) {
+        Self.log.notice("A terminal's program was kept from writing \(content.count) bytes to the pasteboard")
     }
 
-    func sizeChanged(source: LocalProcessTerminalView, newCols: Int, newRows: Int) {}
-    func setTerminalTitle(source: LocalProcessTerminalView, title: String) {}
+    func scrolled(source: TerminalView, position: Double) {}
+    func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
 
     // MARK: Reading
 

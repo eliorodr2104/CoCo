@@ -3,12 +3,12 @@ import Foundation
 /// Where a terminal's shell is in its life. A shell runs once: after it ended, its session only shows what it wrote.
 nonisolated enum TerminalSessionState: Sendable, Equatable {
 
-    /// Nothing was made yet: no shell, no pseudo-terminal, no view.
+    /// No shell yet: nothing was made for it, or it is on its way.
     case idle
     case running(pid: Int32?)
     /// 128 and the signal's number when a signal ended it, as shells report it.
     case exited(code: Int32)
-    /// The shell could not be started, and why.
+    /// The shell could not be started, or would not end, and why.
     case failed(String)
 
     var hasExited: Bool {

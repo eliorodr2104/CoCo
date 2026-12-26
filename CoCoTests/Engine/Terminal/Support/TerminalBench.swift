@@ -25,12 +25,14 @@ final class TerminalBench {
         shell     : String = "/bin/sh",
         command   : String? = nil,
         grace     : Duration = .milliseconds(300),
-        scrollback: Int = TerminalLaunchOptions.defaultScrollbackLines
+        scrollback: Int = TerminalLaunchOptions.defaultScrollbackLines,
+        folder    : URL? = nil,
+        process   : ShellProcess = ShellProcess()
     ) -> SwiftTermSession {
         SwiftTermSession(
             scope   : TerminalScope(threadID: UUID(), workspaceURL: home),
             options : TerminalLaunchOptions(
-                cwd                 : home,
+                cwd                 : folder ?? home,
                 initialCommand      : command,
                 environmentOverrides: ["HOME": home.path(percentEncoded: false)],
                 scrollbackLines     : scrollback,
@@ -38,8 +40,21 @@ final class TerminalBench {
             ),
             title   : nil,
             resolver: LoginShellResolver(),
-            grace   : grace
+            grace   : grace,
+            process : process
         )
+    }
+
+    /// Starts it, and waits for its shell.
+    @discardableResult
+    static func start(_ session: SwiftTermSession) async throws -> Int32 {
+        session.startIfNeeded()
+        try await wait { session.isInteractive || session.hasExited }
+        guard case .running(let pid?) = session.state else {
+            Issue.record("\(session.state)")
+            throw CancellationError()
+        }
+        return pid
     }
 
     /// Everything in the terminal, scrollback included.

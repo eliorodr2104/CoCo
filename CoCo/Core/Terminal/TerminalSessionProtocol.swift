@@ -20,8 +20,11 @@ protocol TerminalSessionProtocol: AnyObject, Observable, Sendable {
     var isAttached   : Bool { get }
     /// Whether what is typed reaches a shell.
     var isInteractive: Bool { get }
+    /// Whether `terminate()` gave up on something that did not end in the time it had.
+    var isStuck      : Bool { get }
 
-    /// Starts the shell the first time, and does nothing after that or once `terminate()` was called.
+    /// Starts the shell the first time, and does nothing after that or once `terminate()` was called. The shell is up, or
+    /// the session has failed, a moment later.
     func startIfNeeded()
 
     /// Puts `command` on the shell's line, starting the shell if needed, and runs it when `execute` says so. Before the
@@ -31,7 +34,7 @@ protocol TerminalSessionProtocol: AnyObject, Observable, Sendable {
         execute  : Bool
     )
 
-    /// Types Control-C.
+    /// Types Control-C, and forgets the commands that wait for the shell, which would run right after it.
     func sendInterrupt()
 
     func applyTheme(
@@ -46,7 +49,8 @@ protocol TerminalSessionProtocol: AnyObject, Observable, Sendable {
     /// Takes the view out of its window. The shell goes on and its output is kept.
     func detachHostView()
 
-    /// Ends the shell and everything started in it, and returns when they are gone. Can be called again at any time.
+    /// Ends the shell and everything started in it, and returns when they are gone, or when `isStuck`. Can be called again
+    /// at any time.
     func terminate() async
 }
 
@@ -54,5 +58,6 @@ extension TerminalSessionProtocol {
 
     var hasExited: Bool { state.hasExited }
     var exitCode : Int32? { state.exitCode }
+    var isStuck  : Bool { false }
 }
 #endif

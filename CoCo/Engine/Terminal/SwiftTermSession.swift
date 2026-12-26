@@ -4,19 +4,19 @@ import Observation
 import SwiftTerm
 import SwiftUI
 
-/// A terminal whose shell and view are SwiftTerm's.
+/// A terminal drawn by SwiftTerm, with a shell of this app's own.
 ///
-/// The shell belongs to the view, and the view to this session. Hosts only borrow it, so moving it between windows, or
-/// having it in none, changes nothing for the shell. Out of a window it draws nothing and still takes in the output.
+/// SwiftTerm can start a shell too, and is not asked to: it starts it in another folder when it cannot go to the one it
+/// was given, hands it the app's open files, and collects it at once, when its number is still needed to end the rest.
+///
+/// The shell and the view belong to this session. Hosts only borrow the view, so moving it between windows, or having it
+/// in none, changes nothing for the shell. Out of a window it draws nothing and still takes in the output.
 @Observable
 final class SwiftTermSession: TerminalSessionProtocol {
 
     private static let titleLimit = 200
-    private static let tick       : Duration = .milliseconds(20)
-    /// How many ticks a shell that reads its line has to say it takes pastes.
-    private static let pasteTicks = 10
-    /// How many ticks a shell has to take its line over, before it is typed ahead for as a person would.
-    private static let readyTicks = 150
+    /// How much output is taken in at once, before the main thread may do something else.
+    private static let mouthful   = 64 * 1024
 
     nonisolated let id = UUID()
     nonisolated let scope: TerminalScope
@@ -26,6 +26,7 @@ final class SwiftTermSession: TerminalSessionProtocol {
     private(set) var state     = TerminalSessionState.idle
     private(set) var exitedAt  : Date?
     private(set) var isAttached = false
+    private(set) var isStuck    = false
     /// Set by `terminate()`, for good.
     private var isClosed       = false
 
@@ -37,7 +38,11 @@ final class SwiftTermSession: TerminalSessionProtocol {
     @ObservationIgnored private let resolver     : any LoginShellResolving
     @ObservationIgnored private let grace        : Duration
     @ObservationIgnored private let hasFixedTitle: Bool
-    @ObservationIgnored private let process      = ShellProcess()
+    @ObservationIgnored private let process      : ShellProcess
+
+    @ObservationIgnored private var launching    : Task<Void, Never>?
+    @ObservationIgnored private var terminal     : PseudoTerminal?
+    @ObservationIgnored private var shellName    = ""
 
     @ObservationIgnored private var view         : LocalProcessTerminalView?
     @ObservationIgnored private var bridge       : SwiftTermBridge?
@@ -47,19 +52,21 @@ final class SwiftTermSession: TerminalSessionProtocol {
     @ObservationIgnored private var typing       : Task<Void, Never>?
     @ObservationIgnored private var isReady      = false
     /// The one run of the kill sequence, which every caller waits for.
-    @ObservationIgnored private var ending       : Task<Void, Never>?
+    @ObservationIgnored private var ending       : Task<Bool, Never>?
 
     init(
         scope   : TerminalScope,
         options : TerminalLaunchOptions,
         title   : String?,
         resolver: any LoginShellResolving,
-        grace   : Duration
+        grace   : Duration,
+        process : ShellProcess = ShellProcess()
     ) {
         self.scope         = scope
         self.options       = options
         self.resolver      = resolver
         self.grace         = grace
+        self.process       = process
         self.title         = title ?? "Terminal"
         self.hasFixedTitle = title != nil
         self.cwd           = options.cwd
@@ -67,44 +74,60 @@ final class SwiftTermSession: TerminalSessionProtocol {
 
     isolated deinit {
         typing?.cancel()
+        terminal?.close()
         process.abandon()
     }
 
     // MARK: Shell
 
     func startIfNeeded() {
-        guard state == .idle, !isClosed else { return }
+        guard state == .idle, !isClosed, launching == nil else { return }
 
-        // `forkpty` would start it in the app's own folder instead, and run the command there.
-        let folder = options.cwd.path(percentEncoded: false)
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: folder, isDirectory: &isDirectory), isDirectory.boolValue else {
-            fail("The folder \(folder) isn't there.")
-            return
-        }
-
-        let shell = resolver.resolve(override: options.shellOverride)
-        let view  = makeViewIfNeeded()
-        ShellProcess.keepDescriptorsFromChildren()
-        view.startProcess(
-            executable      : shell.path,
-            environment     : TerminalEnvironment.variables(for: shell, overrides: options.environmentOverrides)
-                .map { "\($0.key)=\($0.value)" },
-            execName        : shell.execName,
-            currentDirectory: folder
-        )
-        let pid = view.process.shellPid
-        guard pid > 0 else {
-            fail("Couldn't open a terminal for \(shell.name).")
-            return
-        }
-        process.adopt(pid)
-        state = .running(pid: pid)
-        if !hasFixedTitle {
-            title = shell.name
-        }
         if let command = options.initialCommand {
-            sendCommand(command, execute: true)
+            waiting.append((command, true))
+        }
+        let size   = makeViewIfNeeded().getWindowSize()
+        let onExit = { @Sendable [weak self] in
+            _ = Task { @MainActor [weak self] in self?.shellEnded() }
+        }
+        launching = Task { [weak self, options, resolver, process] in
+            do throws(ShellLaunchFailure) {
+                let shell = try await ShellLauncher.launch(options, resolver: resolver, size: size, process: process, onExit: onExit)
+                if let shell { self?.launched(shell) }
+            } catch {
+                self?.fail(error.reason)
+            }
+        }
+    }
+
+    private func launched(_ shell: ShellLauncher.Shell) {
+        // Already being ended, and its terminal goes with it.
+        guard !isClosed, let view else { return }
+
+        terminal  = shell.terminal
+        shellName = shell.login.name
+        state     = .running(pid: shell.pid)
+        if !hasFixedTitle {
+            title = shellName
+        }
+        // It may have changed since.
+        viewResized()
+        take(from: shell.terminal, to: view)
+        typeWhenReady()
+    }
+
+    private func take(
+        from terminal: PseudoTerminal,
+        to view      : LocalProcessTerminalView
+    ) {
+        Task { [weak view] in
+            while let bytes = await terminal.output() {
+                for start in stride(from: 0, to: bytes.count, by: Self.mouthful) {
+                    view?.feed(byteArray: bytes[start ..< min(start + Self.mouthful, bytes.count)])
+                    await Task.yield()
+                }
+            }
+            terminal.close()
         }
     }
 
@@ -113,49 +136,50 @@ final class SwiftTermSession: TerminalSessionProtocol {
         execute  : Bool
     ) {
         startIfNeeded()
-        guard isInteractive else { return }
+        guard !isClosed, !hasExited else { return }
 
         waiting.append((command, execute))
         if isReady {
             typeWaiting()
-        } else if typing == nil {
-            typing = Task { [weak self] in
-                var ticks = (all: 0, reading: 0)
-                while !Task.isCancelled, self?.typeIfReady(&ticks) == false {
-                    try? await Task.sleep(for: Self.tick)
-                }
-            }
+        } else {
+            typeWhenReady()
         }
     }
 
     func sendInterrupt() {
+        forgetWaiting()
         guard isInteractive else { return }
 
         view?.send(TerminalKeystrokes.interrupt)
     }
 
-    /// Types what waits if the shell can read it, and says whether there is nothing more to wait for.
-    ///
-    /// Typed any earlier, it shows twice, a line over 1024 bytes is cut, and a question asked while the shell starts, a
-    /// password perhaps, is answered with it. A shell that edits its line takes over from the terminal's own editing
-    /// first, which shows on this side. One that never does is typed ahead for, unless what is typed is kept hidden.
-    private func typeIfReady(_ ticks: inout (all: Int, reading: Int)) -> Bool {
-        guard isInteractive, let view else { return true }
+    /// Types what waits once the shell reads its line, unless it waits already or is not up yet.
+    private func typeWhenReady() {
+        guard typing == nil, !waiting.isEmpty, isInteractive else { return }
 
-        var modes = termios()
-        guard tcgetattr(view.process.childfd, &modes) == 0 else { return false }
-
-        ticks.all += 1
-        if modes.c_lflag & tcflag_t(ICANON) == 0 {
-            ticks.reading += 1
-            guard view.terminal.bracketedPasteMode || ticks.reading > Self.pasteTicks else { return false }
-        } else {
-            ticks.reading = 0
-            guard ticks.all > Self.readyTicks, modes.c_lflag & tcflag_t(ECHO) != 0 else { return false }
+        typing = Task { [weak self, shellName] in
+            var readiness = ShellReadiness(shell: shellName)
+            while !Task.isCancelled, self?.typeIfReady(&readiness) == false {
+                try? await Task.sleep(for: ShellReadiness.tick)
+            }
         }
-        isReady = true
-        typing  = nil
-        typeWaiting()
+    }
+
+    /// Says whether there is nothing more to wait for.
+    private func typeIfReady(_ readiness: inout ShellReadiness) -> Bool {
+        guard isInteractive, let view, let modes = terminal?.modes() else { return true }
+
+        switch readiness.check(modes, takesPastes: view.terminal.bracketedPasteMode) {
+        case .wait:
+            return false
+        case .ready:
+            isReady = true
+            typing  = nil
+            typeWaiting()
+        case .hopeless:
+            forgetWaiting()
+            view.feed(text: "\r\n[CoCo: \(shellName) is waiting for something else, so the command was not run.]\r\n")
+        }
         return true
     }
 
@@ -170,28 +194,32 @@ final class SwiftTermSession: TerminalSessionProtocol {
         waiting = []
     }
 
+    private func forgetWaiting() {
+        waiting = []
+        typing?.cancel()
+        typing  = nil
+    }
+
     // MARK: End
 
     func terminate() async {
         isClosed = true
-        waiting  = []
-        typing?.cancel()
+        forgetWaiting()
         detachHostView()
 
-        await endProcesses().value
-        finish(process.status ?? SIGKILL)
+        _ = await endProcesses().value
 
-        // The view has the scrollback and the terminal's own end of the pseudo-terminal, and both go with it.
-        // `LocalProcess.terminate()` is of no use: it signals the shell by a number that is free again by now.
+        // The view has the scrollback, which goes with it. A shell whose last output nobody read can only leave once this
+        // end is closed.
+        terminal?.close()
         view?.terminalDelegate = nil
-        view?.processDelegate  = nil
-        view   = nil
-        bridge = nil
-        // A shell whose last output nobody read can only leave once that end is closed.
-        await process.end(grace: .zero)
+        view     = nil
+        bridge   = nil
+        isStuck  = await !process.end(grace: .zero)
+        finish()
     }
 
-    private func endProcesses() -> Task<Void, Never> {
+    private func endProcesses() -> Task<Bool, Never> {
         if let ending { return ending }
 
         let task = Task { [process, grace] in await process.end(grace: grace) }
@@ -199,37 +227,50 @@ final class SwiftTermSession: TerminalSessionProtocol {
         return task
     }
 
-    private func finish(_ status: Int32) {
+    /// Only with what the system said of the shell: a shell that would not end did not exit.
+    private func finish() {
         guard case .running = state else { return }
 
-        state    = TerminalSessionState(waitStatus: status)
-        exitedAt = .now
+        forgetWaiting()
+        if let status = process.status {
+            state    = TerminalSessionState(waitStatus: status)
+            exitedAt = .now
+        } else {
+            fail("\(shellName) did not end when it was told to.")
+        }
     }
 
     private func fail(_ reason: String) {
+        guard !hasExited else { return }
+
+        waiting  = []
         state    = .failed(reason)
         exitedAt = .now
     }
 
-    // MARK: What the bridge hears
-
     /// The shell is gone, by itself or not. What it left running in the background goes too: with its terminal closed
     /// there is no way back to it.
-    func shellEnded(reported: Int32?) {
-        if let status = process.collect(reported: reported) {
-            finish(status)
-        } else {
-            // Told a moment before the exit can be collected.
-            Task { [weak self, process] in
-                while process.collect() == nil, self != nil {
-                    try? await Task.sleep(for: .milliseconds(5))
-                }
-                if let status = process.status {
-                    self?.finish(status)
-                }
-            }
-        }
+    private func shellEnded() {
         _ = endProcesses()
+        Task { [weak self, process] in
+            _ = await process.finalStatus()
+            self?.finish()
+        }
+    }
+
+    // MARK: What the bridge hears
+
+    /// What the person types, and what the terminal answers a program that asks it something.
+    func write(_ bytes: ArraySlice<UInt8>) {
+        if isInteractive {
+            terminal?.write(bytes)
+        }
+    }
+
+    func viewResized() {
+        if let view {
+            terminal?.resize(to: view.getWindowSize())
+        }
     }
 
     func shellNamedItself(_ name: String) {
@@ -277,6 +318,7 @@ final class SwiftTermSession: TerminalSessionProtocol {
         // Without a frame the size is that of the options, until a host gives it one.
         let view = LocalProcessTerminalView(
             frame  : .zero,
+            font   : TerminalFontResolver.installed,
             options: TerminalOptions(cols: 80, rows: 24, scrollback: max(0, options.scrollbackLines))
         )
         bridge    = SwiftTermBridge(session: self, view: view)

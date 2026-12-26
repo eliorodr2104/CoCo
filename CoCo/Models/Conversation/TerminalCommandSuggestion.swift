@@ -1,7 +1,7 @@
 import Foundation
 
-/// A suggested shell command displayed beneath an error row so users can copy it now or run it
-/// directly inside an embedded terminal once connected.
+/// A command shown beneath an error, to be copied or run in a terminal of the chat it is in. It is run as it is written:
+/// whatever it has that CoCo did not write itself goes through `ShellWords` first.
 nonisolated struct TerminalCommandSuggestion: Sendable, Hashable, Identifiable {
 
     let id     : String
