@@ -190,7 +190,9 @@ struct ShellModelProvidersTests {
         } else {
             await ProviderListModel(registry: registry, diagnostics: model.services.diagnostics, settling: .zero).test(.codex)
         }
-        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: nil)
+        // A real window keeps AppKit/ViewBridge observers from asserting on a nil sender.
+        let window = NSWindow()
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
         #expect(await waitUntil { model.conversation.composer.offeredProviders.contains(.codex) })
         await registry.disconnectAll()
     }
