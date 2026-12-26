@@ -62,6 +62,9 @@ final class AppServices {
     /// The newest plan limits each provider gave, for this launch only.
     private(set) var planLimits: [ModelProvider: ProviderLimits] = [:]
 
+    /// Models learned from a provider during this launch.
+    private(set) var discoveredModels: [ModelProvider: [ModelInfo]] = [:]
+
     /// What an empty chat shows of the usage history, `nil` when it is turned off or there is too little.
     var usageDigest: UsageDigest?
 
@@ -117,11 +120,19 @@ final class AppServices {
         stateURL         : URL? = CoCoAppSupport.fileURL(named: "onboarding-state.json")
     ) {
         let bridge = permissionBridge ?? ProviderPermissionBridge()
-        let registry = acpRegistry ?? ProviderRegistry(
-            permissionHandler: bridge,
-            diagnostics      : diagnostics,
-            profileStore     : profileStore,
-            mcpStore         : mcpStore
+        let proxy       = cliProxy ?? CLIProxyStore()
+        let apiProfiles = APIProfileKind.allCases.map { $0 == proxy.kind ? proxy : proxy.sibling($0) }
+        let cliProxyRef = apiProfiles.first { $0.kind == .cliProxy }
+        let registry    = acpRegistry ?? ProviderRegistry(
+            permissionHandler        : bridge,
+            diagnostics              : diagnostics,
+            profileStore             : profileStore,
+            mcpStore                 : mcpStore,
+            onCLIProxyStateTransition: { [weak cliProxyRef] in
+                Task { @MainActor in
+                    await cliProxyRef?.refreshLimits(force: true)
+                }
+            }
         )
         self.diagnostics      = diagnostics
         self.permissionPolicy = permissionPolicy
@@ -135,9 +146,7 @@ final class AppServices {
         self.sessionReader     = sessionReader
         self.attachmentStore   = attachmentStore
         self.updates           = updates ?? UpdateModel()
-        let proxy        = cliProxy ?? CLIProxyStore()
-        let apiProfiles  = APIProfileKind.allCases.map { $0 == proxy.kind ? proxy : proxy.sibling($0) }
-        self.apiProfiles = apiProfiles
+        self.apiProfiles       = apiProfiles
         for profile in apiProfiles {
             profile.onChange = { [kind = profile.kind] in await registry.setAPIProfile($0, for: kind) }
         }
@@ -162,6 +171,17 @@ final class AppServices {
         restoration = Task {
             await registry.loadPersistedState()
             for profile in apiProfiles { await profile.load() }
+            if let cliProxyStore = apiProfiles.first(where: { $0.kind == .cliProxy }),
+               cliProxyStore.configuration.hasUsableManagementKey {
+                cliProxyStore.startLimitsPolling()
+            }
+            if stateURL != nil,
+               let cliProxyStore = apiProfiles.first(where: { $0.kind == .cliProxy }),
+               cliProxyStore.configuration.isInUse,
+               cliProxyStore.configuration.strandedKeyOrigin == nil,
+               (cliProxyStore.configuration.modelIDs ?? []).isEmpty {
+                Task { await cliProxyStore.probe() }
+            }
             await permissionPolicy.load()
             await permissionPolicy.setAllowsSafeReads(initialAllowSafeReads)
             let loaded = await preferencesStore.load()
@@ -256,6 +276,82 @@ final class AppServices {
         }
     }
 
+    func isProviderEnabled(_ provider: ModelProvider) -> Bool {
+        appPreferences.modelVisibility.isProviderEnabled(provider)
+    }
+
+    func setProvider(_ provider: ModelProvider, enabled: Bool) {
+        var preferences = appPreferences
+        preferences.modelVisibility.setProvider(provider, enabled: enabled)
+        saveAppPreferences(preferences)
+    }
+
+    func isModelEnabled(_ modelID: String, for provider: ModelProvider) -> Bool {
+        appPreferences.modelVisibility.isModelEnabled(modelID, for: provider)
+    }
+
+    func setModel(_ modelID: String, for provider: ModelProvider, enabled: Bool) {
+        var preferences = appPreferences
+        preferences.modelVisibility.setModel(modelID, for: provider, enabled: enabled)
+        saveAppPreferences(preferences)
+    }
+
+    func enableAllModels(for provider: ModelProvider) {
+        var preferences = appPreferences
+        preferences.modelVisibility.enableAllModels(for: provider)
+        saveAppPreferences(preferences)
+    }
+
+    func noteDiscoveredModels(_ models: [ModelInfo], for provider: ModelProvider) {
+        guard !models.isEmpty, discoveredModels[provider] != models else { return }
+        discoveredModels[provider] = models
+    }
+
+    func knownModels(for provider: ModelProvider) -> [ModelInfo] {
+        var result: [ModelInfo] = []
+        var seen: Set<String> = []
+        func append(_ models: [ModelInfo]) {
+            for model in models where !model.id.isEmpty && seen.insert(model.id).inserted {
+                result.append(model)
+            }
+        }
+
+        append(discoveredModels[provider] ?? [])
+        if let kind = APIProfileKind(provider: provider),
+           let profile = apiProfiles.first(where: { $0.kind == kind }) {
+            append(profile.configuration.offeredModels)
+        }
+        if provider == .codex || provider == .claudeCode,
+           let cliProxy = cliProxyStore,
+           cliProxy.configuration.isInUse,
+           cliProxy.configuration.effectiveExportEnvKeyToCLIs {
+            let routed = (cliProxy.configuration.modelIDs ?? [])
+                + (cliProxy.limitsState.snapshot?.accounts.flatMap { $0.routedModels ?? [] } ?? [])
+            append(routed.filter { ModelInfo.maker(of: $0) == provider }.map {
+                ModelInfo(id: $0, efforts: ModelSelection.supportedEfforts(provider: provider, model: $0))
+            })
+        }
+        append(ComposerViewModel.defaultCatalogues[provider] ?? [])
+        append(provider.defaultModels.filter { !$0.isEmpty }.map {
+            ModelInfo(id: $0, efforts: ModelSelection.supportedEfforts(provider: provider, model: $0))
+        })
+        return result
+    }
+
+    func discoverModels(for provider: ModelProvider) async -> [ModelInfo] {
+        guard await acpRegistry.canPreopen(provider),
+              await acpRegistry.supportsConnectTimeModelDiscovery(for: provider),
+              let client = try? await acpRegistry.connect(provider: provider) else { return [] }
+        let told = await client.sessionOptions(sessionID: "")
+        let options: ProviderSessionOptions =
+            (APIProfileKind(provider: provider) == nil || client is CLIProxyDirectClient)
+                ? told
+                : ProviderSessionOptions(permissionModes: told.permissionModes)
+        guard !options.availableModels.isEmpty else { return [] }
+        noteDiscoveredModels(options.availableModels, for: provider)
+        return options.availableModels
+    }
+
     func shortcut(for action: ShortcutAction) -> ShortcutBinding {
         shortcuts[action] ?? action.defaultBinding
     }
@@ -276,6 +372,11 @@ final class AppServices {
         writes.add { [preferencesStore] in
             try? await preferencesStore.resetOverride(for: projectID)
         }
+    }
+
+    /// The CLIProxyAPI store when present in `apiProfiles`.
+    var cliProxyStore: CLIProxyStore? {
+        apiProfiles.first { $0.kind == .cliProxy }
     }
 
     /// Waits for the saves of settings, servers and usage under way.
@@ -304,6 +405,13 @@ final class AppServices {
         Task { [writes] in
             await writes.finish()
             await refreshUsageDigest()
+        }
+        if turn.provider == .cliProxy
+            || ((turn.provider == .codex || turn.provider == .claudeCode)
+                && cliProxyStore?.configuration.hasUsableManagementKey == true) {
+            Task { [weak proxy = cliProxyStore] in
+                await proxy?.refreshLimits(force: true)
+            }
         }
     }
 

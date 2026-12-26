@@ -57,6 +57,14 @@ struct ProviderSettingsDetail: View {
                 ProviderErrorText(message: errorMessage)
             }
 
+            ProviderModelsSection(
+                provider: result.provider,
+                services: services,
+                onRefresh: result.bridge == .codexCLI && result.status == .ready
+                    ? { _ = await services.discoverModels(for: result.provider) }
+                    : nil
+            )
+
             if profile != nil || recommendation != nil {
                 Button {
                     showsAdvanced.toggle()

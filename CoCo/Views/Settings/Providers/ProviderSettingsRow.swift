@@ -11,46 +11,60 @@ struct ProviderSettingsRow: View {
     let state       : String
     let availability: ProviderAvailability
     let isOpen      : Bool
+    let isEnabled   : Bool
+    let onToggleEnabled: (Bool) -> Void
     let action      : () -> Void
 
     @State
     private var isHovered = false
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                ProviderIcon(provider: result.provider, size: 18, showsBadge: false)
-                    .frame(width: 20)
-                    .accessibilityHidden(true)
+        HStack(spacing: 8) {
+            Button(action: action) {
+                HStack(spacing: 12) {
+                    ProviderIcon(provider: result.provider, size: 18, showsBadge: false)
+                        .frame(width: 20)
+                        .accessibilityHidden(true)
+                        .opacity(isEnabled ? 1 : 0.45)
 
-                HStack(spacing: 8) {
-                    Text(result.provider.title)
-                        .font(.system(size: 13, weight: isOpen ? .semibold : .regular))
-                    StatusPill(title: ProviderAvailability.bridgeBadge(for: result.provider, bridge: result.bridge))
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                // Once open, it is said under it.
-                if !isOpen {
-                    HStack(spacing: 7) {
-                        Text(state)
-                            .font(.system(size: 12))
-                            .foregroundStyle(SettingsInk.quiet)
-                        ProviderStateDot(availability: availability)
+                    HStack(spacing: 8) {
+                        Text(result.provider.title)
+                            .font(.system(size: 13, weight: isOpen ? .semibold : .regular))
+                            .opacity(isEnabled ? 1 : 0.45)
+                        StatusPill(title: ProviderAvailability.bridgeBadge(for: result.provider, bridge: result.bridge))
                     }
-                    .transition(.opacity)
-                }
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
-                SettingsChevron(isOpen: isOpen)
+                    // Once open, it is said under it.
+                    if !isOpen {
+                        HStack(spacing: 7) {
+                            Text(isEnabled ? state : "Hidden")
+                                .font(.system(size: 12))
+                                .foregroundStyle(SettingsInk.quiet)
+                            ProviderStateDot(availability: availability)
+                        }
+                        .transition(.opacity)
+                    }
+
+                    SettingsChevron(isOpen: isOpen)
+                }
             }
-            .padding(.horizontal, SettingsRowMetrics.inset)
-            .frame(height: SettingsRowMetrics.minHeight)
-            .background(Color.primary.opacity(isHovered ? SettingsInk.selected / 2 : 0))
+            .buttonStyle(SteadyButtonStyle())
             .contentShape(Rectangle())
+
+            Toggle("", isOn: Binding(get: { isEnabled }, set: onToggleEnabled))
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .accessibilityLabel("Show \(result.provider.title) in model picker")
+                .help(isEnabled ? "Hide in model picker" : "Show in model picker")
         }
-        .buttonStyle(SteadyButtonStyle())
+        .padding(.horizontal, SettingsRowMetrics.inset)
+        .frame(height: SettingsRowMetrics.minHeight)
+        .background(Color.primary.opacity(isHovered ? SettingsInk.selected / 2 : 0))
+        .contentShape(Rectangle())
         .onHover { isHovered = $0 }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
         .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
     }
 }

@@ -66,7 +66,9 @@ struct ProviderSettingsView: View {
                             result      : result,
                             state       : guide.state,
                             availability: availability,
-                            isOpen      : openProvider == result.provider
+                            isOpen      : openProvider == result.provider,
+                            isEnabled   : services.isProviderEnabled(result.provider),
+                            onToggleEnabled: { services.setProvider(result.provider, enabled: $0) }
                         ) {
                             openProvider = openProvider == result.provider ? nil : result.provider
                         }
@@ -91,7 +93,7 @@ struct ProviderSettingsView: View {
             .animation(reducesMotion ? nil : .smooth(duration: 0.3), value: openProvider)
 
             if let store = services.apiProfiles.first(where: { $0.kind == shownProfile }) {
-                CLIProxySettingsForm(store: store, kind: $shownProfile)
+                CLIProxySettingsForm(store: store, kind: $shownProfile, services: services)
             }
         }
         .task {

@@ -38,6 +38,7 @@ nonisolated struct ComposerModelBrowser: Equatable, Sendable {
         var waiting        : [ModelProvider] = []
         var activeSelection: ModelSelection? = nil
         var errors         : [ModelProvider: String] = [:]
+        var hasDisabledModels: [ModelProvider: Bool] = [:]
     }
 
     let menu   : ComposerModelChoice.Menu
@@ -45,6 +46,7 @@ nonisolated struct ComposerModelBrowser: Equatable, Sendable {
     let current: ModelProvider
 
     var waiting: [ModelProvider] = []
+    var hasDisabledModels: [ModelProvider: Bool] = [:]
 
     private(set) var provider   : ModelProvider
     private(set) var query      : String = ""
@@ -81,6 +83,7 @@ nonisolated struct ComposerModelBrowser: Equatable, Sendable {
             }
         )
         .waiting(on: sources.waiting)
+        .withDisabledModels(sources.hasDisabledModels)
     }
 
     var isSearching: Bool {
@@ -123,6 +126,12 @@ nonisolated struct ComposerModelBrowser: Equatable, Sendable {
         return copy
     }
 
+    private func withDisabledModels(_ values: [ModelProvider: Bool]) -> ComposerModelBrowser {
+        var copy = self
+        copy.hasDisabledModels = values
+        return copy
+    }
+
     /// Returns the displayed models for `provider`, or empty while its catalogue is loading.
     func models(of provider: ModelProvider) -> [ComposerModelChoice.Item] {
         guard !waiting.contains(provider) else { return [] }
@@ -162,6 +171,7 @@ nonisolated struct ComposerModelBrowser: Equatable, Sendable {
         if fresh.rail.contains(provider) {
             copy.provider = provider
         }
+        copy.hasDisabledModels = fresh.hasDisabledModels
         copy.query  = query
         copy.region = region
         let count   = copy.rows.count

@@ -113,4 +113,29 @@ struct ComposerViewModelOptionsTests {
         #expect(vm.catalogueErrorByProvider[.antigravity] == nil)
         #expect(vm.activeSessionSelection == nil)
     }
+
+    @Test("Disabled models filter live and fallback catalogues while retaining the empty choice")
+    func disabledModelsFilterCatalogues() {
+        let vm = ComposerViewModel(recipient: "CoCo", catalogues: [
+            .codex: [ModelInfo(id: "", title: "Any", efforts: []), ModelInfo(id: "live", title: "Live", efforts: [.medium])]
+        ])
+        vm.disabledModelsByProvider = [
+            .codex: ["live"],
+            .claudeCode: ["claude-opus-4-6"]
+        ]
+        vm.applyLiveSessionOptions(
+            ProviderSessionOptions(availableModels: [
+                ModelInfo(id: "", title: "Any", efforts: []), ModelInfo(id: "live", title: "Live", efforts: [.medium])
+            ], advertisesDynamicOptions: true),
+            for: .codex
+        )
+
+        #expect(vm.effectiveCatalogues[.codex]?.map(\.id) == [""])
+        #expect(vm.modelBrowserSources.catalogues[.codex]?.map(\.id) == [""])
+        #expect(vm.modelBrowserSources.hasDisabledModels[.codex] == true)
+        #expect(vm.effectiveCatalogues[.claudeCode]?.contains { $0.id == "" } == true)
+        #expect(vm.effectiveCatalogues[.claudeCode]?.contains { $0.id == "claude-opus-4-6" } == false)
+        #expect(vm.effectiveCatalogues[.claudeCode]?.isEmpty == false)
+        #expect(vm.modelBrowserSources.hasDisabledModels[.claudeCode] == true)
+    }
 }

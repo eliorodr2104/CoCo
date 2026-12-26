@@ -83,7 +83,7 @@ The table shows unique frames per second **while recording** the built-in displa
 ## Key Features
 
 - **Agent connections.** `ACPClient` uses JSON-RPC over stdio. `ClaudeSessionClient` exchanges stream-JSON with Claude Code, and `CodexAppServerClient` talks to `codex app-server`. `ProviderPermissionBridge` routes requests to the chat and sends your decisions back to the agent.
-- **API profiles.** Point Claude Code or Codex at CLIProxyAPI, Ollama, OpenRouter, or your own server. CoCo discovers models at `/v1/models` and binds each Keychain entry to its server.
+- **API profiles.** Point Claude Code, Codex, or CoCo’s direct OpenAI-compatible HTTP client at CLIProxyAPI, Ollama, OpenRouter, or your own server. CoCo discovers models at `/v1/models`, binds each Keychain entry to its server, supports multi-account routing/failover, and displays live CLIProxyAPI account limits.
 - **Questions and plans.** Answer Claude Code’s `AskUserQuestion` prompts and ACP `elicitation/create` forms in the chat. If the agent withdraws a question, the card closes. Expand a step in `Live Plan` to see what the agent is working on.
 - **Edits and commands.** Review each edit as an inline diff and read command output as it streams in. Collapsed diffs still show how many lines changed. Notices replace secrets with `[hidden]`.
 - **AppKit transcript.** `TranscriptHost` limits how much of the timeline it lays out and prepares text ahead of display. File links and actions have their own hit targets. Code blocks use syntax highlighting, and inline Git graphs show where branches merge. Failed commands offer an `Ask to fix` prompt. Metal and Core Animation progress indicators respect Reduce Motion.
@@ -129,9 +129,9 @@ All bridges implement `ProviderClientProtocol` (`CoCo/Core/ACP/ProviderClientPro
 | Codex (`codex`) | `.codexCLI` (`CodexAppServerClient`) | `codex app-server` | `codex login` | `thread/start` (`config.mcp_servers`), alongside servers in the Codex configuration |
 | Gemini (`gemini`) | `.acp` (`ACPClient`) | `gemini --acp` | Provider CLI login | `session/new` (`mcpServers`) |
 | OpenCode / Mistral / Kimi | `.acp` (`ACPClient`) | Profile-configured | Provider CLI login | `session/new` (`mcpServers`) |
-| API profiles (CLIProxyAPI, Ollama, OpenRouter, custom) | `.claudeCLI` or `.codexCLI`. `CLIProxyClient` queries `/v1/models` | `claude` or `codex app-server` with a loopback `http://` or remote `https://` server | Optional Keychain API key bound to `scheme://host:port`, passed to the CLI only through its environment | Same as the selected bridge |
+| API profiles (CLIProxyAPI, Ollama, OpenRouter, custom) | `.openAICompatible` (`CLIProxyDirectClient`), `.claudeCLI`, or `.codexCLI`. `CLIProxyClient` queries `/healthz` and `/v1/models`; `CLIProxyLimitsReader` queries `/v8/management` (with `v0` fallback) | Direct HTTPS/loopback HTTP or `claude` / `codex app-server` | Optional origin-bound Keychain API key (`cli-proxy`) and separate management key (`cli-proxy-mgmt`) | Direct API disables CLI MCP; CLI runners keep their bridge MCP |
 
-For API profiles, CoCo sets `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST=1` for Claude Code or selects `modelProvider: "coco_proxy"` for Codex. Settings lists OpenAI API and Anthropic API as placeholders. Direct API support is planned for M5. See [docs/onboarding/ACP_SETUP.md](docs/onboarding/ACP_SETUP.md) for executable search paths, capability flags, permissions, and verification notes.
+For CLIProxyAPI direct mode, routing strategies (`sessionAffinity`, `roundRobin`, `firstAvailable`, `fixed`), retry/failover rules, limits endpoints, and security notes, see [docs/providers/CLIPROXYAPI.md](docs/providers/CLIPROXYAPI.md). For CLI runners, CoCo sets `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST=1` for Claude Code or selects `modelProvider: "coco_proxy"` for Codex. See [docs/onboarding/ACP_SETUP.md](docs/onboarding/ACP_SETUP.md) for executable search paths, capability flags, permissions, and verification notes.
 
 </details>
 

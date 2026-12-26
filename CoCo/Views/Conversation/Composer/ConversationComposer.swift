@@ -24,6 +24,9 @@ struct ConversationComposer: View {
     var onRelease    : (() -> Void)?
     var onSteer      : (() -> Void)?
     var onAddProvider: () -> Void = {}
+    var onInspectProvider: (ModelProvider) -> Void = { _ in }
+    var onDisableProvider: ((ModelProvider) -> Void)? = nil
+    var onDisableModel: ((ModelProvider, String) -> Void)? = nil
 
     /// Optional project/folder chooser state shown in the composer's panel when a chat is empty.
     var projects         : [SidebarProject] = []
@@ -333,7 +336,7 @@ struct ConversationComposer: View {
                     ComposerModelMenu(
                         selection       : viewModel.modelSelection,
                         offeredProviders: viewModel.offeredProviders,
-                        catalogues      : viewModel.catalogues,
+                        catalogues      : viewModel.effectiveCatalogues,
                         isEnabled       : !viewModel.isAnswering,
                         onChoose        : { selection in
                             viewModel.selectModel(selection)
@@ -446,6 +449,9 @@ struct ConversationComposer: View {
                 closePanel()
                 onAddProvider()
             },
+            onInspectProvider: onInspectProvider,
+            onDisableProvider: onDisableProvider,
+            onDisableModel: onDisableModel,
             close        : closePanel
         )
     }

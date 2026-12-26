@@ -26,7 +26,10 @@ struct ShellModelTests {
     }
 
     /// A launch of the app on this test's own files.
-    private func launch(client: Client = Client(provider: .codex)) async -> ShellModel {
+    private func launch(
+        client  : Client = Client(provider: .codex),
+        cliProxy: CLIProxyStore? = nil
+    ) async -> ShellModel {
         let bridge = ProviderPermissionBridge()
         let model  = ShellModel(
             services: AppServices(
@@ -43,7 +46,7 @@ struct ShellModelTests {
                 usageLedger      : UsageLedger(fileURL: nil),
                 importedUsage    : UsageLedger(fileURL: nil),
                 attachmentStore  : AttachmentStore(folder: folder.appendingPathComponent("Attachments")),
-                cliProxy         : CLIProxyStore(file: CLIProxyConfigurationFile(fileURL: nil)),
+                cliProxy         : cliProxy ?? CLIProxyStore(file: CLIProxyConfigurationFile(fileURL: nil)),
                 stateURL         : nil
             )
         )
@@ -69,6 +72,55 @@ struct ShellModelTests {
 
     private func saved() async -> PersistedConversationSnapshot {
         await DurableConversationStore(storageURL: file).load().snapshot
+    }
+
+    @Test("API profiles hide disabled providers, sync disabled models, and seed CLIProxyAPI Codex models")
+    func offersVisibleProfilesAndModels() async throws {
+        defer { tidy() }
+        let server = StubServer(models: ["gpt-5-a", "gpt-5-b"])
+        let store = CLIProxyStore(
+            file: CLIProxyConfigurationFile(fileURL: nil),
+            client: StubServer.client()
+        )
+        let model = await launch(cliProxy: store)
+        await model.services.restoration?.value
+        let proxy = try #require(model.services.apiProfiles.first { $0.kind == .cliProxy })
+        try proxy.setBaseURL(server.address)
+        proxy.setEnabled(true)
+        model.services.appPreferences.modelVisibility.setProvider(.claudeCode, enabled: false)
+        model.services.appPreferences.modelVisibility.setModel("gpt-5-b", for: .codex, enabled: false)
+        await proxy.probe()
+        model.offerAPIProfiles()
+
+        #expect(!model.conversation.composer.offeredProviders.contains(.claudeCode))
+        #expect(model.conversation.composer.disabledModelsByProvider[.codex] == ["gpt-5-b"])
+        #expect(model.conversation.composer.catalogues[.codex]?.map(\.id) == ["gpt-5-a", "gpt-5-b"])
+        #expect(model.conversation.composer.effectiveCatalogues[.codex]?.map(\.id) == ["gpt-5-a"])
+        #expect(proxy.configuration.effectiveExportEnvKeyToCLIs)
+    }
+
+    @Test("An empty chat changes away from disabled selections, while a chat with messages keeps its selection")
+    func switchesOnlyUnsentChats() async throws {
+        defer { tidy() }
+        let model = await launch()
+        await model.services.restoration?.value
+        model.conversation.composer.selectModel(ModelSelection(provider: .codex, model: "gpt-5.4"))
+        model.services.appPreferences.modelVisibility.setProvider(.codex, enabled: false)
+        model.offerAPIProfiles()
+        #expect(model.conversation.composer.modelSelection.provider != .codex)
+
+        model.services.appPreferences.modelVisibility.setProvider(.codex, enabled: true)
+        model.services.appPreferences.modelVisibility.setModel("gpt-5.4", for: .codex, enabled: false)
+        model.conversation.composer.selectModel(ModelSelection(provider: .codex, model: "gpt-5.4"))
+        model.offerAPIProfiles()
+        #expect(model.conversation.composer.modelSelection.model != "gpt-5.4")
+
+        model.conversation.composer.selectModel(ModelSelection(provider: .codex, model: "gpt-5.4"))
+        model.services.appPreferences.modelVisibility.setModel("gpt-5.4", for: .codex, enabled: true)
+        model.conversation.transcript.isEmpty = false
+        model.offerAPIProfiles()
+        #expect(model.conversation.composer.modelSelection.provider == .codex)
+        #expect(model.conversation.composer.modelSelection.model == "gpt-5.4")
     }
 
     @Test("With no history, or one that was unreadable, the first message shows at once and makes one thread", arguments: [false, true])

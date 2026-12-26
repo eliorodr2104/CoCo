@@ -12,6 +12,7 @@ CoCo routes every provider through a single `ProviderClientProtocol` interface (
 | Claude Code (`claudeCode`) | `.claudeCLI` (`ClaudeSessionClient`) | `claude --print --verbose --input-format=stream-json --output-format=stream-json` | `claude` | `mcp_set_servers` over standard input |
 | Codex (`codex`) | `.codexCLI` (`CodexAppServerClient` + `StdioACPTransport`) | `codex app-server` | `codex login` | `thread/start` → `config.mcp_servers`, beside those of Codex's own `config.toml` |
 | Gemini (`gemini`) | `.acp` (`ACPClient` + `StdioACPTransport`) | `gemini --acp` | Provider CLI login | `session/new` → `mcpServers` |
+| CLIProxyAPI / API profiles | `.openAICompatible` (`CLIProxyDirectClient`), `.claudeCLI`, or `.codexCLI` | Direct HTTP/SSE or selected CLI | Optional origin-bound Keychain API & management keys | CLI runners keep bridge MCP; see [CLIPROXYAPI.md](../providers/CLIPROXYAPI.md) |
 
 `ACPClient`, `CodexAppServerClient` and the plan-limits probe (`CodexLimitsReader`) share one JSON-RPC layer, `JSONRPCPeer`: requests with their limits, answers, notifications and refusals.
 

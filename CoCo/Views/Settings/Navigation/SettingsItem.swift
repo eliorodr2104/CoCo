@@ -33,6 +33,9 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
     case agent(ModelProvider)
     case proxyServer
     case proxyKey
+    case proxyManagementKey
+    case proxyRouting
+    case proxyLimits
     case proxyConnection
 
     case mcpServers
@@ -59,7 +62,7 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
         .knownProjects, .projectOverrides, .findProjects,
         .detailsComparison, .worktreeBase, .worktreeFolder, .diffLayout, .worktrees,
     ] + ModelProvider.allCases.map(SettingsItem.agent) + [
-        .proxyServer, .proxyKey, .proxyConnection,
+        .proxyServer, .proxyKey, .proxyManagementKey, .proxyRouting, .proxyLimits, .proxyConnection,
         .mcpServers, .addMCPServer,
         .openLinks, .isolatedPreview, .agentBrowser,
         .safeReads, .savedRules, .diagnostics,
@@ -76,7 +79,7 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
         case .timestamps, .toolSteps, .bodyTextSize, .voiceInput:                                     .voice
         case .knownProjects, .projectOverrides, .findProjects:                                        .projects
         case .detailsComparison, .worktreeBase, .worktreeFolder, .diffLayout, .worktrees:             .git
-        case .agent, .proxyServer, .proxyKey, .proxyConnection:                                       .providers
+        case .agent, .proxyServer, .proxyKey, .proxyManagementKey, .proxyRouting, .proxyLimits, .proxyConnection: .providers
         case .mcpServers, .addMCPServer:                                                              .mcpTools
         case .openLinks, .isolatedPreview, .agentBrowser:                                             .browser
         case .safeReads, .savedRules, .diagnostics:                                                   .permissions
@@ -112,6 +115,9 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
         case .agent(let provider):   provider.title
         case .proxyServer:           "Use in chats"
         case .proxyKey:              "Profile API Key"
+        case .proxyManagementKey:    "Management Key"
+        case .proxyRouting:          "Routing & Accounts"
+        case .proxyLimits:           "Account Limits"
         case .proxyConnection:       "Profile Connection"
         case .mcpServers:            "Configured Servers"
         case .addMCPServer:          "Add MCP Server"
@@ -154,10 +160,13 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
         case .worktreeFolder:        "git folder location path"
         case .diffLayout:            "unified side by side changes"
         case .worktrees:             "checkout isolated branch"
-        case .agent:                 "agent executable path arguments launch profile login ACP CLI adapter API server"
+        case .agent:                 "agent executable path arguments launch profile login ACP CLI adapter API server disable hide enable models visibility"
         case .proxyServer:           "API profile proxy CLIProxyAPI Ollama OpenRouter custom local base URL address server Claude Codex enable"
         case .proxyKey:              "proxy keychain secret"
-        case .proxyConnection:       "proxy server test models status"
+        case .proxyManagementKey:    "cliproxy management key quota limits usage keychain"
+        case .proxyRouting:          "cliproxy routing round robin first available session affinity fixed account pool failover"
+        case .proxyLimits:           "cliproxy quota limits usage remaining reset window capacity rate limit"
+        case .proxyConnection:       "proxy server test models status health"
         case .mcpServers:            "tools stdio HTTP SSE enable delete"
         case .addMCPServer:          "tools stdio HTTP SSE command environment variable header secret keychain"
         case .openLinks:             "default browser safari"

@@ -87,6 +87,7 @@ final class ComposerViewModel {
     var offeredProviders     : [ModelProvider]
     var catalogues           : [ModelProvider: [ModelInfo]]
     var liveOptionsByProvider: [ModelProvider: ProviderSessionOptions] = [:]
+    var disabledModelsByProvider: [ModelProvider: Set<String>] = [:]
     var activeSessionSelection: ModelSelection?
     /// What each agent can be told to ask for: what its session said, or else what is known of it beforehand.
     var permissionModesByProvider: [ModelProvider: PermissionModes] = [:]
@@ -166,7 +167,8 @@ final class ComposerViewModel {
             catalogues     : effectiveCatalogues,
             waiting        : Array(waitingProviders),
             activeSelection: activeSessionSelection,
-            errors         : catalogueErrorByProvider
+            errors         : catalogueErrorByProvider,
+            hasDisabledModels: disabledModelsByProvider.mapValues { !$0.isEmpty }
         )
     }
 
@@ -176,7 +178,7 @@ final class ComposerViewModel {
             ?? ModelInfo.displayName(for: selection.model)
     }
 
-    private var effectiveCatalogues: [ModelProvider: [ModelInfo]] {
+    var effectiveCatalogues: [ModelProvider: [ModelInfo]] {
         var resolved = catalogues
         for (provider, options) in liveOptionsByProvider {
             if !options.availableModels.isEmpty {
@@ -185,6 +187,12 @@ final class ComposerViewModel {
                 // Agent advertises dynamic options with no listed models: do not invent IDs.
                 resolved[provider] = []
             }
+        }
+        for (provider, disabled) in disabledModelsByProvider where !disabled.isEmpty {
+            let models = resolved[provider] ?? provider.defaultModels.map {
+                ModelInfo(id: $0, efforts: ModelSelection.supportedEfforts(provider: provider, model: $0))
+            }
+            resolved[provider] = models.filter { $0.id.isEmpty || !disabled.contains($0.id) }
         }
         return resolved
     }
@@ -206,6 +214,7 @@ final class ComposerViewModel {
         liveOptionsByProvider.removeValue(forKey: provider)
         permissionModesByProvider.removeValue(forKey: provider)
         catalogueErrorByProvider.removeValue(forKey: provider)
+        waitingProviders.remove(provider)
         if activeSessionSelection?.provider == provider {
             activeSessionSelection = nil
         }

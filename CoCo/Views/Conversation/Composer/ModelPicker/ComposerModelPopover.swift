@@ -24,6 +24,9 @@ struct ComposerModelPopover: View {
     let choose       : (ModelSelection) -> Void
     let openProviders: () -> Void
     let addProvider  : () -> Void
+    let onInspectProvider: (ModelProvider) -> Void
+    let onDisableProvider: ((ModelProvider) -> Void)?
+    let onDisableModel: ((ModelProvider, String) -> Void)?
     let close        : () -> Void
 
     @State
@@ -67,6 +70,9 @@ struct ComposerModelPopover: View {
         choose       : @escaping (ModelSelection) -> Void,
         openProviders: @escaping () -> Void = {},
         addProvider  : @escaping () -> Void = {},
+        onInspectProvider: @escaping (ModelProvider) -> Void = { _ in },
+        onDisableProvider: ((ModelProvider) -> Void)? = nil,
+        onDisableModel: ((ModelProvider, String) -> Void)? = nil,
         close        : @escaping () -> Void
     ) {
         self.sources       = sources
@@ -75,6 +81,9 @@ struct ComposerModelPopover: View {
         self.choose        = choose
         self.openProviders = openProviders
         self.addProvider   = addProvider
+        self.onInspectProvider = onInspectProvider
+        self.onDisableProvider = onDisableProvider
+        self.onDisableModel = onDisableModel
         self.close         = close
         _browser           = State(
             initialValue: ComposerModelBrowser(
@@ -209,6 +218,9 @@ struct ComposerModelPopover: View {
         .task(id: sources) {
             await load(sources)
         }
+        .onChange(of: browser.provider) { _, next in
+            if isLoaded { onInspectProvider(next) }
+        }
     }
 
     private func load(_ sources: ComposerModelBrowser.Sources) async {
@@ -254,6 +266,7 @@ struct ComposerModelPopover: View {
             }
             browser  = initial
             isLoaded = true
+            onInspectProvider(browser.provider)
         }
         showsSkeleton = false
     }
@@ -585,6 +598,15 @@ struct ComposerModelPopover: View {
                 : (hoveredProvider == provider ? nil : hoveredProvider)
         }
         .help(railLabel(provider))
+        .contextMenu {
+            if let onDisableProvider,
+               sources.offered.contains(provider), sources.offered.count > 1 {
+                Button("Hide \(provider.title)") { onDisableProvider(provider) }
+            }
+            if onDisableProvider != nil {
+                Button("Manage Providers…") { openProviders() }
+            }
+        }
     }
 
     private var addProviderButton: some View {
@@ -664,6 +686,13 @@ struct ComposerModelPopover: View {
                             choose(item.selection)
                         }
                         .id(item.selection)
+                        .contextMenu {
+                            if onDisableModel != nil && !item.selection.model.isEmpty {
+                                Button("Hide \(item.title)") {
+                                    onDisableModel?(provider, item.selection.model)
+                                }
+                            }
+                        }
                         .onHover { isHovering in
                             if isHovering {
                                 hoveredRow = index
@@ -764,7 +793,10 @@ struct ComposerModelPopover: View {
     }
 
     private var emptyListMessage: String {
-        browser.isSearching
+        if !browser.isSearching && browser.hasDisabledModels[browser.provider] == true {
+            return "All models hidden in Settings"
+        }
+        return browser.isSearching
             ? "No Models Match “\(browser.query)”"
             : "Provider default (no models advertised)"
     }

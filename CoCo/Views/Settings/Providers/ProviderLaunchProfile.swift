@@ -17,6 +17,9 @@ struct ProviderLaunchProfile: View {
     private var argumentsDraft = ""
 
     @State
+    private var environmentDraft = ""
+
+    @State
     private var errorMessage: String?
 
     @State
@@ -51,6 +54,25 @@ struct ProviderLaunchProfile: View {
                     .accessibilityLabel("Arguments, one per line")
             }
 
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Environment variables (KEY=VALUE, one per line)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                TextEditor(text: $environmentDraft)
+                    .font(.system(size: 12, design: .monospaced))
+                    .scrollContentBackground(.hidden)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 8)
+                    .frame(height: 64)
+                    .background(Color.primary.opacity(SettingsInk.field), in: CoCoRadii.shape(CoCoRadii.control))
+                    .overlay {
+                        CoCoRadii.shape(CoCoRadii.control)
+                            .strokeBorder(Color.primary.opacity(0.16))
+                            .allowsHitTesting(false)
+                    }
+                    .accessibilityLabel("Environment variables, KEY=VALUE one per line")
+            }
+
             if let errorMessage {
                 ProviderErrorText(message: errorMessage)
             }
@@ -70,8 +92,12 @@ struct ProviderLaunchProfile: View {
             }
         }
         .onChange(of: profile, initial: true) {
-            executableDraft = profile.executable
-            argumentsDraft  = profile.arguments.joined(separator: "\n")
+            executableDraft  = profile.executable
+            argumentsDraft   = profile.arguments.joined(separator: "\n")
+            environmentDraft = profile.environment
+                .sorted { $0.key < $1.key }
+                .map { "\($0.key)=\($0.value)" }
+                .joined(separator: "\n")
         }
         .fileImporter(
             isPresented            : $isExecutablePickerPresented,
@@ -91,6 +117,15 @@ struct ProviderLaunchProfile: View {
             .split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
+        var env: [String: String] = [:]
+        for line in environmentDraft.split(whereSeparator: \.isNewline) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty, let eq = trimmed.firstIndex(of: "=") else { continue }
+            let key = trimmed[..<eq].trimmingCharacters(in: .whitespaces)
+            guard !key.isEmpty else { continue }
+            env[key] = String(trimmed[trimmed.index(after: eq)...])
+        }
+        updated.environment = env
         do {
             try await services.acpRegistry.setProfile(updated)
             errorMessage = nil

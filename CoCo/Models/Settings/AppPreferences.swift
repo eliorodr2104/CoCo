@@ -53,6 +53,7 @@ nonisolated struct AppPreferences: Sendable, Hashable, Codable {
     var diffLayout            = DiffLayout.unified
     var worktreeStrategy      = WorktreeStrategy.sharedCheckout
     var prefersIsolatedPreview = false
+    var modelVisibility       = ModelCatalogVisibility()
 
     init() {}
 
@@ -64,5 +65,6 @@ nonisolated struct AppPreferences: Sendable, Hashable, Codable {
         diffLayout = try values.decodeIfPresent(DiffLayout.self, forKey: .diffLayout) ?? .unified
         worktreeStrategy = try values.decodeIfPresent(WorktreeStrategy.self, forKey: .worktreeStrategy) ?? .sharedCheckout
         prefersIsolatedPreview = try values.decodeIfPresent(Bool.self, forKey: .prefersIsolatedPreview) ?? false
+        modelVisibility = try values.decodeIfPresent(ModelCatalogVisibility.self, forKey: .modelVisibility) ?? ModelCatalogVisibility()
     }
 }

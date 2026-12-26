@@ -32,6 +32,9 @@ final class ShellModel {
     private var restoration: Task<Void, Never>?
 
     @ObservationIgnored
+    private var lastCLIProxyCLISignature: String?
+
+    @ObservationIgnored
     private lazy var saver = SaveScheduler { [weak self] in
         await self?.save()
     }
@@ -132,6 +135,9 @@ final class ShellModel {
         conversation.onLimitsUpdated = { [weak services] provider, limits in
             services?.noteLimits(limits, of: provider)
         }
+        conversation.onModelsDiscovered = { [weak services] provider, models in
+            services?.noteDiscoveredModels(models, for: provider)
+        }
         conversation.onAwaitingChange = { [weak sidebar, weak conversation] id, isAwaiting in
             if isAwaiting {
                 sidebar?.updateStatus(
@@ -184,11 +190,99 @@ final class ShellModel {
     /// Offers the API profiles that are in use, with the models their servers listed.
     func offerAPIProfiles() {
         let composer = conversation.composer
+
+        if let cliProxy = services.cliProxyStore {
+            let cfg = cliProxy.configuration
+            let nextSig = "\(cfg.isEnabled)|\(cfg.baseURLString)|\(cfg.keyOrigin ?? "")|\(cfg.effectiveExportEnvKeyToCLIs)"
+            if lastCLIProxyCLISignature != nil, lastCLIProxyCLISignature != nextSig {
+                conversation.invalidateModelDiscovery(for: [.codex, .claudeCode])
+            }
+            lastCLIProxyCLISignature = nextSig
+        } else {
+            lastCLIProxyCLISignature = nil
+        }
+
         for profile in services.apiProfiles {
             composer.catalogues[profile.kind.provider] = profile.configuration.offeredModels
         }
-        let unused = services.apiProfiles.filter { !$0.configuration.isInUse }.map(\.kind.provider)
-        composer.offeredProviders = ModelProvider.allCases.filter { !unused.contains($0) }
+
+        if let cliProxy = services.cliProxyStore,
+           cliProxy.configuration.isInUse,
+           cliProxy.configuration.effectiveExportEnvKeyToCLIs {
+            let ids = (cliProxy.configuration.modelIDs ?? [])
+                + (cliProxy.limitsState.snapshot?.accounts.flatMap { $0.routedModels ?? [] } ?? [])
+            var seen = Set<String>()
+            let uniqueIDs = ids.filter { seen.insert($0).inserted }
+            for target in [ModelProvider.codex, .claudeCode] {
+                let matching = uniqueIDs.filter {
+                    !$0.isEmpty && ModelInfo.maker(of: $0) == target
+                }
+                if !matching.isEmpty,
+                   composer.liveOptionsByProvider[target]?.availableModels.isEmpty ?? true {
+                    composer.catalogues[target] = matching.map {
+                        ModelInfo(
+                            id: $0,
+                            efforts: ModelSelection.supportedEfforts(provider: target, model: $0)
+                        )
+                    }
+                }
+            }
+        }
+
+        var disabledModels: [ModelProvider: Set<String>] = [:]
+        for provider in ModelProvider.allCases {
+            let disabled = services.appPreferences.modelVisibility.disabledModelIDs(for: provider)
+            if !disabled.isEmpty {
+                disabledModels[provider] = disabled
+            }
+        }
+        composer.disabledModelsByProvider = disabledModels
+
+        composer.offeredProviders = ModelProvider.allCases.filter { provider in
+            guard services.isProviderEnabled(provider) else { return false }
+            if let kind = APIProfileKind(provider: provider),
+               let store = services.apiProfiles.first(where: { $0.kind == kind }) {
+                return store.configuration.isOfferedInPicker
+            }
+            return true
+        }
+
+        for profile in services.apiProfiles {
+            guard composer.modelSelection.provider == profile.kind.provider,
+                  composer.modelSelection.model.isEmpty,
+                  let firstModel = composer.effectiveCatalogues[profile.kind.provider]?.first(where: { !$0.id.isEmpty }) else {
+                continue
+            }
+            var upgraded = composer.modelSelection
+            upgraded.model = firstModel.id
+            composer.selectModel(upgraded)
+        }
+
+        if conversation.transcript.isEmpty && !composer.isAnswering {
+            if !composer.offeredProviders.contains(composer.modelSelection.provider),
+               let fallbackProvider = composer.offeredProviders.first {
+                let firstModel = composer.effectiveCatalogues[fallbackProvider]?.first(where: { !$0.id.isEmpty })
+                    ?? composer.effectiveCatalogues[fallbackProvider]?.first
+                composer.selectModel(
+                    ModelSelection(
+                        provider: fallbackProvider,
+                        model: firstModel?.id ?? fallbackProvider.defaultModels.first ?? "",
+                        effort: firstModel?.startingEffort ?? .medium
+                    )
+                )
+            } else if !composer.modelSelection.model.isEmpty,
+                      !services.isModelEnabled(composer.modelSelection.model, for: composer.modelSelection.provider) {
+                let replacement = composer.effectiveCatalogues[composer.modelSelection.provider]?.first(where: { !$0.id.isEmpty })
+                composer.selectModel(
+                    ModelSelection(
+                        provider: composer.modelSelection.provider,
+                        model: replacement?.id ?? "",
+                        effort: replacement?.startingEffort ?? composer.modelSelection.effort,
+                        permissionMode: composer.modelSelection.permissionMode
+                    )
+                )
+            }
+        }
     }
 
     /// Selects a project's preferred provider for the next session; a running chat is left alone.
@@ -199,7 +293,8 @@ final class ShellModel {
               let provider = services.projectOverrides[projectID]?.preferredProvider,
               composer.modelSelection.provider != provider else { return }
 
-        let info = composer.catalogues[provider]?.first
+        guard composer.offeredProviders.contains(provider) else { return }
+        let info = composer.effectiveCatalogues[provider]?.first
         guard let model = info?.id ?? provider.defaultModels.first else { return }
 
         composer.selectModel(
@@ -331,6 +426,7 @@ final class ShellModel {
 
     /// Saves everything as it is, half an answer included, then ends the agents, which outlive the app otherwise.
     func prepareToQuit() async {
+        services.cliProxyStore?.stopLimitsPolling()
         await saver.saveNow()
         await services.finishWrites()
         await services.acpRegistry.disconnectAll()

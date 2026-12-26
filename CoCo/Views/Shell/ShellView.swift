@@ -343,6 +343,12 @@ struct ShellView: View {
         .onChange(of: services.apiProfiles.map(\.configuration), initial: true) {
             model.offerAPIProfiles()
         }
+        .onChange(of: services.appPreferences.modelVisibility) {
+            model.offerAPIProfiles()
+        }
+        .onChange(of: services.cliProxyStore?.limitsState) {
+            model.offerAPIProfiles()
+        }
         #endif
     }
 
@@ -405,25 +411,50 @@ struct ShellView: View {
         var limits   = services.planLimits[provider]?.current()
         var loadWeek = { await services.usageWeek() }
         var ask      = {
-            if provider == .codex { await services.refreshCodexLimits() }
+            if provider == .codex {
+                await services.refreshCodexLimits()
+                if services.cliProxyStore?.configuration.hasUsableManagementKey == true {
+                    await services.cliProxyStore?.refreshLimits(force: false)
+                }
+            } else if provider == .claudeCode {
+                if services.cliProxyStore?.configuration.hasUsableManagementKey == true {
+                    await services.cliProxyStore?.refreshLimits(force: false)
+                }
+            } else if provider == .cliProxy {
+                await services.cliProxyStore?.refreshLimits(force: false)
+            }
+        }
+        var cliProxyLimitsState = services.cliProxyStore?.limitsState
+        var cliProxyRouting     = services.cliProxyStore?.configuration.effectiveRoutingStrategy
+        var cliProxyHasMgmtKey  = services.cliProxyStore?.configuration.hasUsableManagementKey ?? false
+        var onRefreshCLIProxy: (() -> Void)? = {
+            Task { await services.cliProxyStore?.refreshLimits(force: true) }
         }
         #if DEBUG
         if let sample = services.debugPreview.workspace {
-            limits   = sample.limits
-            loadWeek = { sample.week }
-            ask      = {}
+            limits              = sample.limits
+            loadWeek            = { sample.week }
+            ask                 = {}
+            cliProxyLimitsState = nil
+            cliProxyRouting     = nil
+            cliProxyHasMgmtKey  = false
+            onRefreshCLIProxy   = nil
         }
         #endif
         return ContextButton(
-            conversation: shownConversation,
-            limits      : limits,
-            loadWeek    : loadWeek,
-            askForLimits: ask,
-            onSettings  : {
+            conversation       : shownConversation,
+            limits             : limits,
+            loadWeek           : loadWeek,
+            askForLimits       : ask,
+            onSettings         : {
                 services.requestedSettingsTab = .providers
                 openSettings()
             },
-            isPresented : $showsUsage
+            cliProxyLimitsState: cliProxyLimitsState,
+            cliProxyRouting    : cliProxyRouting,
+            cliProxyHasMgmtKey : cliProxyHasMgmtKey,
+            onRefreshCLIProxy  : onRefreshCLIProxy,
+            isPresented        : $showsUsage
         )
     }
 
@@ -581,6 +612,15 @@ struct ShellView: View {
                 onSteer               : {
                     conversation.steer()
                 },
+                onInspectProvider     : { provider in
+                    Task { await conversation.refreshModels(for: provider) }
+                },
+                onDisableProvider     : { provider in
+                    services.setProvider(provider, enabled: false)
+                },
+                onDisableModel        : { provider, modelID in
+                    services.setModel(modelID, for: provider, enabled: false)
+                },
                 projects              : sidebar.projects,
                 selectedProjectID     : sidebar.draftProjectID,
                 onSelectProject       : { projectID in
@@ -606,6 +646,7 @@ struct ShellView: View {
         }
         .task(id: [conversation.conversationID.uuidString, conversation.composer.modelSelection.provider.rawValue]) {
             await conversation.offerPermissionModes()
+            await conversation.refreshModels(for: conversation.composer.modelSelection.provider)
         }
         .id(ObjectIdentifier(conversation))
         .onChange(of: sidebar.projects) { _, updated in

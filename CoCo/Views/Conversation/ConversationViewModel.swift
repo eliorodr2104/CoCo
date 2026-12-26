@@ -44,6 +44,9 @@ final class ConversationViewModel {
     /// Called once for every turn that reached its agent, however it ended.
     var onTurnMeasured: ((ConversationTurn, TurnMeasure) -> Void)?
 
+    /// Called when a provider advertises its available models after connecting.
+    var onModelsDiscovered: ((ModelProvider, [ModelInfo]) -> Void)?
+
     /// Called when an agent says, at any time, how much of its plan is used.
     var onLimitsUpdated: ((_ provider: ModelProvider, _ limits: ProviderLimits) -> Void)?
 
@@ -183,6 +186,8 @@ final class ConversationViewModel {
     private var preopenings              : [UUID: Preopening] = [:]
     /// Agents that could not be opened ahead. The next message tells why, and until one gets through they are left alone.
     private var unopenedProviders        : Set<ModelProvider> = []
+    private var modelDiscoveryTasks      : [ModelProvider: Task<Void, Never>] = [:]
+    private var attemptedModelDiscovery  : Set<ModelProvider> = []
 
     init(
         conversationID  : UUID,
@@ -1405,12 +1410,15 @@ final class ConversationViewModel {
                 // silently swapping models on rejection (`COCO-009`).
                 // The tool that carries an API profile only knows its own maker's models, not the server's.
                 let told       = await client.sessionOptions(sessionID: sessionID)
-                let advertised = APIProfileKind(provider: provider) == nil
+                let advertised = (APIProfileKind(provider: provider) == nil || client is CLIProxyDirectClient)
                     ? told
                     : ProviderSessionOptions(permissionModes: told.permissionModes)
                 guard self.owns(turn) else { return }
                 if self.conversationID == activeConversationID {
                     self.composer.applyLiveSessionOptions(advertised, for: provider)
+                    if !advertised.availableModels.isEmpty {
+                        self.onModelsDiscovered?(provider, advertised.availableModels)
+                    }
                 }
 
                 do {
@@ -1627,6 +1635,83 @@ final class ConversationViewModel {
     func stopPreopening() {
         for preopening in preopenings.values { preopening.task.cancel() }
         preopenings.removeAll()
+        for task in modelDiscoveryTasks.values { task.cancel() }
+        modelDiscoveryTasks.removeAll()
+    }
+
+    func refreshModels(for provider: ModelProvider, force: Bool = false) async {
+        guard composer.offeredProviders.contains(provider) else { return }
+        if let existing = modelDiscoveryTasks[provider] {
+            if !force {
+                await existing.value
+                return
+            }
+            existing.cancel()
+            modelDiscoveryTasks.removeValue(forKey: provider)
+        }
+        if !force {
+            guard composer.liveOptionsByProvider[provider]?.availableModels.isEmpty != false,
+                  !attemptedModelDiscovery.contains(provider) else { return }
+        }
+        guard await acpRegistry.canPreopen(provider),
+              await acpRegistry.supportsConnectTimeModelDiscovery(for: provider),
+              composer.offeredProviders.contains(provider) else { return }
+        if let existing = modelDiscoveryTasks[provider] {
+            if !force {
+                await existing.value
+                return
+            }
+            existing.cancel()
+            modelDiscoveryTasks.removeValue(forKey: provider)
+        }
+        if !force,
+           (composer.liveOptionsByProvider[provider]?.availableModels.isEmpty == false
+            || attemptedModelDiscovery.contains(provider)) {
+            return
+        }
+
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.attemptedModelDiscovery.insert(provider)
+            let lacksRealModels = !(self.composer.catalogues[provider]?.contains { !$0.id.isEmpty } ?? false)
+            if lacksRealModels { self.composer.waitingProviders.insert(provider) }
+            defer {
+                self.composer.waitingProviders.remove(provider)
+                if !Task.isCancelled { self.modelDiscoveryTasks.removeValue(forKey: provider) }
+            }
+            do {
+                let client = try await self.acpRegistry.connect(provider: provider)
+                guard !Task.isCancelled else { return }
+                let told = await client.sessionOptions(sessionID: "")
+                let advertised = (APIProfileKind(provider: provider) == nil || client is CLIProxyDirectClient)
+                    ? told
+                    : ProviderSessionOptions(permissionModes: told.permissionModes)
+                guard !Task.isCancelled else { return }
+                self.composer.applyLiveSessionOptions(advertised, for: provider)
+                if !advertised.availableModels.isEmpty {
+                    self.onModelsDiscovered?(provider, advertised.availableModels)
+                }
+            } catch is CancellationError {
+                return
+            } catch ProviderError.cancelled {
+                return
+            } catch ProviderError.executableNotFound(_) {
+                return
+            } catch {
+                self.composer.catalogueErrorByProvider[provider] = error.localizedDescription
+            }
+        }
+        modelDiscoveryTasks[provider] = task
+        await task.value
+    }
+
+    func invalidateModelDiscovery(for providers: [ModelProvider]) {
+        for provider in providers {
+            modelDiscoveryTasks.removeValue(forKey: provider)?.cancel()
+            attemptedModelDiscovery.remove(provider)
+            unopenedProviders.remove(provider)
+            composer.invalidateLiveOptions(for: provider)
+        }
     }
 
     /// Fails without a word: the message that needs the session tries again, and tells.
@@ -1681,6 +1766,16 @@ final class ConversationViewModel {
                 profilePath         : profile?.executable,
                 profileID           : nil
             ))
+            let told = await client.sessionOptions(sessionID: opened.id)
+            let advertised = (APIProfileKind(provider: provider) == nil || client is CLIProxyDirectClient)
+                ? told
+                : ProviderSessionOptions(permissionModes: told.permissionModes)
+            if conversationID == id {
+                composer.applyLiveSessionOptions(advertised, for: provider)
+                if !advertised.availableModels.isEmpty {
+                    onModelsDiscovered?(provider, advertised.availableModels)
+                }
+            }
         } catch {
             if !Task.isCancelled { unopenedProviders.insert(provider) }
         }
