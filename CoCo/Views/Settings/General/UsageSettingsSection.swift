@@ -22,12 +22,9 @@ struct UsageSettingsSection: View {
     @State
     private var exported: UsageExportDocument?
 
-    /// What came of the last thing done, told under its name.
+    /// What came of the last thing done, told under the card in place of the usual words.
     @State
-    private var historyResult: String?
-
-    @State
-    private var importResult: String?
+    private var result: String?
 
     @State
     private var importedTurns = 0
@@ -42,7 +39,7 @@ struct UsageSettingsSection: View {
     var body: some View {
         SettingsSection(
             title : "Usage",
-            footer: "Daily counts only, kept on this Mac: no messages, titles, or paths."
+            footer: result ?? "CoCo keeps only daily counts on this Mac, never messages, titles or paths."
         ) {
             if let digest {
                 ViewThatFits(in: .horizontal) {
@@ -59,7 +56,7 @@ struct UsageSettingsSection: View {
                 .transition(.opacity)
             }
 
-            SettingsRow(.usageHistory, detail: historyResult ?? "What CoCo counted itself.") {
+            SettingsRow(.usageHistory) {
                 HStack(spacing: 8) {
                     Button("Export…", action: export)
                     Button("Clear…") {
@@ -77,7 +74,7 @@ struct UsageSettingsSection: View {
                 Text("Your conversations and imported turns stay. The counts can’t be recovered.")
             }
 
-            SettingsRow(.importedSessions, detail: importDetail) {
+            SettingsRow(.importedSessions) {
                 HStack(spacing: 8) {
                     if importing != nil {
                         SettingsProgress(text: "Reading…")
@@ -86,6 +83,9 @@ struct UsageSettingsSection: View {
                         }
                     } else {
                         if importedTurns > 0 {
+                            Text("\(importedTurns.formatted()) turns")
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(SettingsInk.quiet)
                             Button("Remove Imported", action: removeImported)
                         }
                         Button(importedTurns > 0 ? "Import Again…" : "Import…") {
@@ -112,20 +112,16 @@ struct UsageSettingsSection: View {
             document       : exported,
             contentType    : .json,
             defaultFilename: "CoCo Usage"
-        ) { result in
-            switch result {
-                case .success:            historyResult = "Exported"
-                case .failure(let error): historyResult = error.localizedDescription
+        ) { export in
+            switch export {
+                case .success:            result = "Usage history exported."
+                case .failure(let error): result = error.localizedDescription
             }
         }
         .animation(.easeOut(duration: 0.2), value: digest != nil)
         .task {
             await count()
         }
-    }
-
-    private var importDetail: String {
-        importResult ?? (importedTurns > 0 ? "\(importedTurns.formatted()) turns imported" : "Turns you had in those tools, outside CoCo.")
     }
 
     private func isAsking(_ asked: Request) -> Binding<Bool> {
@@ -137,7 +133,7 @@ struct UsageSettingsSection: View {
             do {
                 exported = try await services.usageExport()
             } catch {
-                historyResult = error.localizedDescription
+                result = error.localizedDescription
             }
         }
     }
@@ -146,22 +142,22 @@ struct UsageSettingsSection: View {
         Task {
             do {
                 try await services.clearUsage()
-                historyResult = "Cleared"
+                result = "Usage history cleared."
             } catch {
-                historyResult = error.localizedDescription
+                result = error.localizedDescription
             }
             await count()
         }
     }
 
     private func runImport() {
-        importResult = nil
+        result = nil
         importing = Task {
             do {
                 let turns = try await services.importUsage()
-                importResult = turns == 0 ? "No turns found" : nil
+                result = turns == 0 ? "No turns found in Claude or Codex." : nil
             } catch {
-                importResult = error.localizedDescription
+                result = error.localizedDescription
             }
             await count()
             importing = nil
@@ -172,9 +168,9 @@ struct UsageSettingsSection: View {
         Task {
             do {
                 try await services.removeImportedUsage()
-                importResult = "Removed"
+                result = "Imported usage removed."
             } catch {
-                importResult = error.localizedDescription
+                result = error.localizedDescription
             }
             await count()
         }

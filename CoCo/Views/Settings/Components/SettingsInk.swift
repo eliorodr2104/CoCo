@@ -11,6 +11,7 @@ nonisolated enum SettingsInk {
     static let field    = 0.05
     static let selected = 0.05
     static let track    = 0.06
+    static let hover    = 0.08
 
     /// Under the chosen part of a `SettingsSegmented`.
     static func thumb(in colorScheme: ColorScheme) -> Color {

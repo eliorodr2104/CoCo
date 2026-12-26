@@ -89,7 +89,7 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
         case .sendWithCommandReturn: "Send messages with ⌘Return"
         case .usageOnNewChat:        "Show usage dashboard on new chat"
         case .usageHistory:          "Usage history"
-        case .importedSessions:      "Claude and Codex sessions"
+        case .importedSessions:      "Usage from Claude and Codex"
         case .guidedSetup:           "Guided setup"
         case .appearanceMode:        "Mode"
         case .theme:                 "Theme"
@@ -134,7 +134,7 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
         case .sendWithCommandReturn: "composer enter newline keyboard"
         case .usageOnNewChat:        "statistics chart turns tokens"
         case .usageHistory:          "export clear statistics turns tokens heatmap"
-        case .importedSessions:      "import usage turns remove"
+        case .importedSessions:      "import sessions turns remove"
         case .guidedSetup:           "onboarding set up agents welcome"
         case .appearanceMode:        "light dark system night appearance"
         case .theme:                 "color colour palette accent " + CoCoTheme.allCases.map(\.title).joined(separator: " ")

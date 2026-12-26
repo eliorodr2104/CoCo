@@ -4,6 +4,7 @@ import SwiftUI
 struct SettingsSection<Accessory: View, Content: View>: View {
 
     let title : String
+    /// What the names of the rows leave unsaid, right under the card. One line, if it can be.
     var footer: String?
     /// What the search calls it, when it is found as a whole.
     var item  : SettingsItem?
@@ -21,7 +22,7 @@ struct SettingsSection<Accessory: View, Content: View>: View {
     var body: some View {
         let shape = CoCoRadii.shape(CoCoRadii.codeBox)
 
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Text(title)
                     .font(.system(size: 13, weight: .semibold))

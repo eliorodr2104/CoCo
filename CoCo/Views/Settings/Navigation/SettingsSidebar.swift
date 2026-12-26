@@ -15,9 +15,6 @@ struct SettingsSidebar: View {
     @FocusState
     private var isSearching: Bool
 
-    @Environment(\.cocoTheme)
-    private var theme
-
     var body: some View {
         let search = navigation.search
 
@@ -32,10 +29,9 @@ struct SettingsSidebar: View {
                                 Text(match.tab.title)
                                     .fontWeight(match.tab == navigation.tab ? .semibold : .regular)
                             } icon: {
-                                Image(systemName: match.tab.symbolName)
+                                SettingsSidebarIcon(symbolName: match.tab.symbolName)
                             }
-                                .listItemTint(Color(theme.accentColorName))
-                                .tag(Row.tab(match.tab))
+                            .tag(Row.tab(match.tab))
                             ForEach(match.items) { item in
                                 Text(item.title)
                                     .font(.callout)

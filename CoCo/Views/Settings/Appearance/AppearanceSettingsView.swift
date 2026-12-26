@@ -6,6 +6,12 @@ struct AppearanceSettingsView: View {
 
     let services: AppServices
 
+    @State
+    private var hoveredTheme: CoCoTheme?
+
+    @Environment(\.accessibilityReduceMotion)
+    private var reducesMotion
+
     private let installedFonts = EditorFontFamily.allCases.filter(\.isInstalled)
 
     var body: some View {
@@ -40,7 +46,7 @@ struct AppearanceSettingsView: View {
 
             SettingsSection(
                 title : "Editor Font",
-                footer: "For the code in chats and in command boxes."
+                footer: "Used for code in chats and command boxes."
             ) {
                 SettingsRow(.codeFont) {
                     Picker(SettingsItem.codeFont.title, selection: editor(\.activeEditorFontFamily)) {
@@ -96,6 +102,7 @@ struct AppearanceSettingsView: View {
     /// A miniature transcript drawn with the theme's own asset colors.
     private func themeCard(_ theme: CoCoTheme) -> some View {
         let isSelected = services.activeTheme == theme
+        let isLit = hoveredTheme == theme && !isSelected
         let accent = Color(theme.accentColorName)
         let shape = CoCoRadii.shape(CoCoRadii.codeBox)
         return Button {
@@ -124,18 +131,26 @@ struct AppearanceSettingsView: View {
                 .background(Color(theme.groundColorName), in: shape)
                 .overlay {
                     shape.strokeBorder(
-                        isSelected ? accent : Color.primary.opacity(0.12),
-                        lineWidth: isSelected ? 2 : 1
+                        isSelected ? accent : Color.primary.opacity(isLit ? 0.5 : 0.12),
+                        lineWidth: isSelected ? 2 : isLit ? 1.5 : 1
                     )
                 }
 
                 Text(theme.title)
                     .font(.system(size: 11.5, weight: isSelected ? .semibold : .regular))
-                    .foregroundStyle(isSelected ? Color.primary : SettingsInk.quiet)
+                    .foregroundStyle(isSelected || isLit ? Color.primary : SettingsInk.quiet)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { isOver in
+            if isOver {
+                hoveredTheme = theme
+            } else if hoveredTheme == theme {
+                hoveredTheme = nil
+            }
+        }
+        .animation(reducesMotion ? nil : .easeOut(duration: 0.12), value: isLit)
         .help(theme.subtitle)
         .accessibilityLabel("\(theme.title) theme")
         .accessibilityAddTraits(isSelected ? .isSelected : [])

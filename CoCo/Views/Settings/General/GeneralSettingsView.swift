@@ -21,20 +21,21 @@ struct GeneralSettingsView: View {
                 }
             }
 
-            SettingsSection(title: "Composer") {
+            SettingsSection(title: "Composer", footer: "When off, Return sends and ⇧Return adds a line.") {
                 SettingsScopedRow(
                     .sendWithCommandReturn,
-                    detail    : "When off, Return sends and ⇧Return adds a line.",
                     preference: .sendsWithCommandReturn,
                     services  : services
                 )
             }
 
-            SettingsSection(title: "New Chat") {
+            SettingsSection(
+                title : "New Chat",
+                footer: "Appears once an agent is ready and you have \(UsageDigest.minimumTurns) turns over \(UsageDigest.minimumDays) days."
+            ) {
                 SettingsToggle(
-                    item  : .usageOnNewChat,
-                    detail: "Shown once an agent is ready and there are \(UsageDigest.minimumTurns) turns over \(UsageDigest.minimumDays) days to look at.",
-                    isOn  : Binding(
+                    item: .usageOnNewChat,
+                    isOn: Binding(
                         get: { services.appPreferences.showsUsageOnNewChat },
                         set: { newValue in
                             var updated = services.appPreferences
@@ -48,10 +49,11 @@ struct GeneralSettingsView: View {
             UsageSettingsSection(services: services)
 
             SettingsSection(title: "Onboarding") {
-                SettingsRow(.guidedSetup, detail: "Agents, project folders, tools and theme, from the start.") {
-                    Button("Set Up Agents…") {
+                SettingsRow(.guidedSetup) {
+                    Button("Start") {
                         services.isOnboardingPresented = true
                     }
+                    .accessibilityLabel("Start Guided Setup")
                 }
             }
         }

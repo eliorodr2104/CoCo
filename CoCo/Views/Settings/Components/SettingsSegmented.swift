@@ -10,6 +10,10 @@ struct SettingsSegmented<Value: Hashable>: View {
     @Binding
     var selection: Value
 
+    /// The one under the pointer, chosen or not.
+    @State
+    private var hovered: Value?
+
     @Namespace
     private var capsule
 
@@ -25,16 +29,20 @@ struct SettingsSegmented<Value: Hashable>: View {
     var body: some View {
         HStack(spacing: 0) {
             ForEach(values, id: \.self) { value in
+                let isLit = isEnabled && Self.isLit(value, hovered: hovered, selection: selection)
+
                 Button {
                     selection = value
                 } label: {
                     Text(label(value))
                         .font(.system(size: 12))
-                        .foregroundStyle(value == selection ? Color.primary : SettingsInk.quiet)
+                        .foregroundStyle(value == selection || isLit ? Color.primary : SettingsInk.quiet)
                         .lineLimit(1)
                         .padding(.horizontal, 11)
                         .frame(height: 20)
                         .background {
+                            Capsule()
+                                .fill(Color.primary.opacity(isLit ? SettingsInk.hover : 0))
                             if value == selection {
                                 Capsule()
                                     .fill(SettingsInk.thumb(in: colorScheme))
@@ -46,6 +54,13 @@ struct SettingsSegmented<Value: Hashable>: View {
                 }
                 .buttonStyle(SteadyButtonStyle())
                 .focusable(false)
+                .onHover { isOver in
+                    if isOver {
+                        hovered = value
+                    } else if hovered == value {
+                        hovered = nil
+                    }
+                }
             }
         }
         .padding(2)
@@ -53,6 +68,7 @@ struct SettingsSegmented<Value: Hashable>: View {
         .fixedSize()
         .opacity(isEnabled ? 1 : 0.5)
         .animation(reducesMotion ? nil : .spring(duration: 0.28, bounce: 0.12), value: selection)
+        .animation(reducesMotion ? nil : .easeOut(duration: 0.12), value: hovered)
         .contentShape(.focusEffect, Capsule())
         .focusable(interactions: .activate)
         #if os(macOS)
@@ -71,6 +87,15 @@ struct SettingsSegmented<Value: Hashable>: View {
             }
             .pickerStyle(.segmented)
         }
+    }
+
+    /// Whether the pointer lights it. The chosen one has its capsule already.
+    static func isLit(
+        _ value  : Value,
+        hovered  : Value?,
+        selection: Value
+    ) -> Bool {
+        value == hovered && value != selection
     }
 
     /// The one beside it, and itself at the ends.

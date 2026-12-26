@@ -40,21 +40,24 @@ struct SettingsScopeMenu: View {
             .pickerStyle(.inline)
             .labelsHidden()
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: 5) {
                 Image(systemName: project == nil ? "desktopcomputer" : "folder")
-                    .font(.system(size: 12.5))
+                    .font(.system(size: 11))
                 Text(project?.name ?? "This Mac")
-                    .font(.system(size: 13))
+                    .font(.system(size: 12))
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    // A short name does not make it narrow, nor a long one push the title away.
-                    .frame(minWidth: 70, maxWidth: 170, alignment: .leading)
+                    // A long name does not push the title away.
+                    .frame(maxWidth: 130)
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 10)
+            .frame(height: SettingsRowMetrics.toolbarHeight)
             .opacity(isEnabled ? 1 : 0.5)
-            .contentShape(Rectangle())
+            .contentShape(Capsule())
+            .glassEffect(.regular.interactive(isEnabled), in: .capsule)
         }
         // Any other style has the toolbar draw the label its own way, or not at all.
         .menuStyle(.button)

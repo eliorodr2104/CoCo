@@ -38,6 +38,7 @@ struct CoCoSettingsView: View {
                     ToolbarItem(placement: .primaryAction) {
                         SettingsScopeMenu(services: services, navigation: navigation)
                     }
+                    .sharedBackgroundVisibility(.hidden)
                 }
         }
         .background { SettingsToolbarStyle() }
