@@ -103,6 +103,9 @@ final class ShellModel {
     }
 
     private func wireSidebar() {
+        services.onRemoveProject = { [weak self] id in
+            self?.deleteProject(id)
+        }
         conversation.workingDirectoryProvider = { [weak sidebar] id in
             sidebar?.project(ofChat: id)?.folderURL
         }
@@ -221,6 +224,21 @@ final class ShellModel {
         Task {
             await source.removeConversation(id)
         }
+    }
+
+    /// Stops and forgets every chat of the project as `deleteThread` does, then the project itself.
+    func deleteProject(_ id: UUID) {
+        guard let project = sidebar.projects.first(where: { $0.id == id }) else { return }
+
+        for thread in project.threads {
+            deleteThread(thread.id)
+        }
+        sidebar.projects.removeAll { $0.id == id }
+        sidebar.expandedProjectIDs.remove(id)
+        if sidebar.draftProjectID == id {
+            sidebar.draftProjectID = sidebar.projects.first?.id
+        }
+        sidebar.onStateChanged?()
     }
 
     /// Offers the API profiles that are in use, with the models their servers listed.
