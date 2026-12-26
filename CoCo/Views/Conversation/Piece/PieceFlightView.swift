@@ -10,7 +10,13 @@ struct PieceFlightView: View {
     private var theme
 
     var body: some View {
+        // A view of AppKit's hides the pointers of all that is behind it, clicks or no clicks: over the window it would
+        // take the one that resizes the columns. So it has room only while a piece is on its way.
+        let isFlying = flight.load != nil
+
         Layer(flight: flight, light: NSColor(named: theme.accentColorName) ?? .controlAccentColor, load: flight.load?.id)
+            .frame(width: isFlying ? nil : 0, height: isFlying ? nil : 0)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .task {

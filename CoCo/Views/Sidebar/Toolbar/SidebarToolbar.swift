@@ -74,7 +74,7 @@ struct SidebarToolbar: View, Animatable {
                     }
                 }
                 .place(bar.filter)
-                .liquidGlassSurface(in: Capsule())
+                .liquidGlassSurface(in: Capsule().inset(by: bar.sunk))
                 .glassEffectID(Piece.filter, in: glass)
                 .offset(x: bar.filter.minX, y: bar.filter.minY)
 

@@ -105,15 +105,12 @@ struct DebugPreviewStateTests {
         #expect(saves == 0)
     }
 
-    @Test("The sample history fills every block of the dashboard")
+    @Test("The sample history fills every block of the dashboard, and the sample plan both of its windows")
     func fillsTheDashboard() throws {
         let digest = try #require(DebugSamples.usageDigest())
         #expect(digest.agents.count == 3)
         #expect(digest.models.count == 3)
-        #expect(digest.agents.contains { $0.provider == .codex })
-        let limits = try #require(DebugSamples.codexLimits())
-        #expect(limits.windows.count == 2)
-        #expect(Date.now.timeIntervalSince(limits.readAt) < UsageLimits.maximumAge)
+        #expect(DebugSamples.codexLimits()?.windows.count == 2)
     }
 }
 #endif

@@ -44,6 +44,13 @@ final class PieceFlightLayerView: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
+    /// It gets its room as a flight starts, after `follow`: drawn here, the piece is there in the frame that takes it
+    /// off the page.
+    override func layout() {
+        super.layout()
+        if link != nil, metalLayer.isHidden { draw() }
+    }
+
     /// Starts with a flight and stops by itself at its end.
     func follow() {
         guard link == nil, flight.load != nil, window != nil else { return }

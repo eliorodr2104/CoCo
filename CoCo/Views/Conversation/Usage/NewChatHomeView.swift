@@ -8,7 +8,7 @@ struct NewChatHomeView: View {
     private enum Home {
 
         case welcome
-        case usage(UsageDigest, sampleLimits: ProviderLimits? = nil)
+        case usage(UsageDigest)
     }
 
     let services   : AppServices
@@ -31,13 +31,8 @@ struct NewChatHomeView: View {
             .allowsHitTesting(false)
             .overlay {
                 switch home {
-                    case .usage(let digest, let sampleLimits):
-                        UsageHomeView(
-                            services    : services,
-                            digest      : digest,
-                            projectName : projectName,
-                            sampleLimits: sampleLimits
-                        )
+                    case .usage(let digest):
+                        UsageHomeView(digest: digest, projectName: projectName)
                     case .welcome:
                         EmptyChatWelcomeView(projectName: projectName)
                             .allowsHitTesting(false)
@@ -67,7 +62,7 @@ struct NewChatHomeView: View {
     private static func home(_ services: AppServices) -> Home {
         #if DEBUG
         if services.debugPreview.showsSampleUsageDashboard, let sample = DebugSamples.usageDigest() {
-            return .usage(sample, sampleLimits: DebugSamples.codexLimits())
+            return .usage(sample)
         }
         #endif
         return services.usageDigest.map { .usage($0) } ?? .welcome

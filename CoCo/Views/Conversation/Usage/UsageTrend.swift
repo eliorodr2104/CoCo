@@ -46,7 +46,8 @@ struct UsageTrend: View {
                         .chartXAxis(.hidden)
                         .chartYAxis(.hidden)
                         .chartLegend(.hidden)
-                        .frame(height: 52)
+                        // As tall as makes the block end with the models beside it.
+                        .frame(height: 68)
                         .usageInk()
 
                         HStack(spacing: 5) {

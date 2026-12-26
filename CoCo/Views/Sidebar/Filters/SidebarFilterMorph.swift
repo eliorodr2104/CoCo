@@ -11,6 +11,9 @@ nonisolated struct SidebarFilterMorph: Equatable, Sendable {
         var pill   : CGRect
         /// The filters' button, swollen or not.
         var filter : CGRect
+        /// How far inside the button its glass is. Two glasses with one edge between them swell where they meet, so in
+        /// the pill there is none of it.
+        var sunk   : CGFloat
         /// The drop, and then the panel it turns into.
         var glass  : CGRect
         var radius : CGFloat
@@ -29,8 +32,10 @@ nonisolated struct SidebarFilterMorph: Equatable, Sendable {
     func pose(at progress: CGFloat) -> Pose {
         let button = CGRect(x: slot.maxX - filterWidth, y: slot.minY, width: filterWidth, height: slot.height)
         let start  = slot.minX + slot.height + SidebarToolbar.gap
-        let apart  = Self.ramp(progress, 0, 0.34) * (filterWidth + SidebarToolbar.gap)
-        let swell  = Self.ramp(progress, 0, 0.18) - Self.ramp(progress, 0.42, 0.72)
+        // The button's glass is up at the edge before the pill leaves it there.
+        let rise   = Self.ramp(progress, 0, 0.08)
+        let apart  = Self.ramp(progress, 0.06, 0.36) * (filterWidth + SidebarToolbar.gap)
+        let swell  = Self.ramp(progress, 0.10, 0.28) - Self.ramp(progress, 0.42, 0.72)
         let travel = Self.ramp(progress, 0.10, 0.56)
         let open   = progress > 1 ? 1 + (progress - 1) * 0.5 : Self.ramp(progress, 0.46, 1)
 
@@ -61,6 +66,7 @@ nonisolated struct SidebarFilterMorph: Equatable, Sendable {
             newChat: CGRect(x: slot.minX, y: slot.minY, width: slot.height, height: slot.height),
             pill   : CGRect(x: start, y: slot.minY, width: max(slot.maxX - start - apart, 0), height: slot.height),
             filter : button.insetBy(dx: -3 * swell, dy: -2 * swell).offsetBy(dx: 2 * swell, dy: 0),
+            sunk   : slot.height / 2 * (1 - rise),
             glass  : glass,
             radius : round + (CoCoRadii.sheet - round) * min(open, 1),
             content: Self.ramp(progress, 0.68, 0.96)

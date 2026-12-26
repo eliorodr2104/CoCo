@@ -62,6 +62,21 @@ struct SidebarFilterMotionTests {
         #expect(open.content == 1)
     }
 
+    @Test("In the pill the button has no glass of its own, and has all of it before the pill leaves it")
+    func seam() {
+        let slot  = CGRect(x: 10, y: 50, width: 252, height: 32)
+        let morph = SidebarFilterMorph(slot: slot, filterWidth: 32, panel: CGRect(x: 288, y: 46, width: 356, height: 288))
+        #expect(morph.pose(at: 0).sunk == slot.height / 2)
+        // One line at the top and at the bottom for as long as they are one.
+        #expect(morph.pose(at: 0).filter.minY == slot.minY && morph.pose(at: 0).filter.maxY == slot.maxY)
+
+        for progress in stride(from: 0, through: 1.1, by: 0.01) {
+            let pose = morph.pose(at: progress)
+            #expect(pose.sunk >= 0)
+            if pose.pill.maxX < slot.maxX - 1 { #expect(pose.sunk == 0) }
+        }
+    }
+
     @Test("The panel has the room its rows of boxes take")
     func panelHeight() {
         func height(_ providers: Int) -> CGFloat {

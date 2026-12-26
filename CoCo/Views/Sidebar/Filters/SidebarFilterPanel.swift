@@ -18,7 +18,7 @@ struct SidebarFilterPanel: View {
     private static let top        : CGFloat = 10
     private static let titleHeight: CGFloat = 22
     private static let spacing    : CGFloat = 4
-    private static let footer     : CGFloat = 50
+    private static let footer     : CGFloat = 62
 
     let model  : SidebarViewModel
     let isStill: Bool
@@ -109,7 +109,9 @@ struct SidebarFilterPanel: View {
             .frame(height: 20)
         }
         .padding(.horizontal, Self.margin)
-        .frame(height: Self.footer)
+        // As far from the panel's edge below as at the sides, for the button in its corner.
+        .padding(.bottom, Self.margin)
+        .frame(height: Self.footer, alignment: .bottom)
         // The shade the provider popup lays under what does not move.
         .background(colorScheme == .dark ? Color.black.opacity(0.3) : Color.primary.opacity(0.045))
     }

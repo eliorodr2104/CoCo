@@ -66,6 +66,14 @@ struct SidebarToolbarLayer: View {
                     onClose : close,
                     model   : model
                 )
+                // Its search field is a view of AppKit's, and one of those hides the pointers of all that is behind it:
+                // over the whole window it would take the one that resizes the columns. So it has that room only while
+                // the panel needs it.
+                .frame(
+                    width    : model.showsFilters ? nil : slot.maxX,
+                    height   : model.showsFilters ? nil : slot.maxY,
+                    alignment: .topLeading
+                )
             }
         }
         .ignoresSafeArea()

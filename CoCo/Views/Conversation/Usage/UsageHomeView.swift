@@ -6,97 +6,65 @@ import SwiftUI
 /// scrolls.
 struct UsageHomeView: View {
 
-    private static let sideWidth   : CGFloat = 188
-    private static let columnGap   : CGFloat = 40
-    private static let rowGap      : CGFloat = 30
+    /// With the heatmap and the gap, as wide as the composer under it.
+    private static let sideWidth: CGFloat = 184
+    private static let columnGap: CGFloat = 40
+    private static let rowGap   : CGFloat = 32
+    private static let width    : CGFloat = UsageHeatmap.width + columnGap + sideWidth
 
-    let services   : AppServices
     let digest     : UsageDigest
     let projectName: String?
-    /// Made-up plan limits to go with a made-up digest; nobody is asked for the real ones then.
-    let sampleLimits: ProviderLimits?
 
     @State
-    private var hasEntered: Bool
-
-    @Environment(\.accessibilityReduceMotion)
-    private var reducesMotion
-
-    init(
-        services    : AppServices,
-        digest      : UsageDigest,
-        projectName : String?,
-        sampleLimits: ProviderLimits? = nil
-    ) {
-        self.sampleLimits = sampleLimits
-        self.services    = services
-        self.digest      = digest
-        self.projectName = projectName
-        _hasEntered      = State(initialValue: services.hasShownUsage)
-    }
+    private var hasEntered = false
 
     private var hasDetails: Bool {
         !digest.agents.isEmpty || !digest.models.isEmpty
     }
 
-    private var usesCodex: Bool {
-        digest.agents.contains { $0.provider == .codex } || digest.models.contains { $0.provider == .codex }
-    }
-
     var body: some View {
         ViewThatFits {
-            wide(heading: true, details: hasDetails, limits: usesCodex)
-            wide(heading: false, details: hasDetails, limits: usesCodex)
-            wide(heading: true, details: false, limits: false)
-            wide(heading: false, details: false, limits: false)
+            wide(heading: true, details: hasDetails)
+            wide(heading: false, details: hasDetails)
+            wide(heading: true, details: false)
+            wide(heading: false, details: false)
             narrow(details: !digest.agents.isEmpty)
             narrow(details: false)
-            UsageSummary(digest: digest, axis: .horizontal)
+            row(0) { UsageSummary(digest: digest, axis: .horizontal) }
             Color.clear
         }
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .offset(y: hasEntered || reducesMotion ? 0 : 56)
-        .opacity(hasEntered ? 1 : 0)
-        .onAppear {
-            services.hasShownUsage = true
-            guard !hasEntered else { return }
-
-            withAnimation(reducesMotion ? .easeOut(duration: 0.2) : .timingCurve(0.2, 0.7, 0.2, 1, duration: 0.7)) {
-                hasEntered = true
-            }
-        }
-        .task {
-            if sampleLimits == nil {
-                await services.refreshCodexLimits()
-            }
-        }
+        .onAppear { hasEntered = true }
     }
 
-    private func wide(heading: Bool, details: Bool, limits: Bool) -> some View {
+    private func wide(heading: Bool, details: Bool) -> some View {
         VStack(alignment: .leading, spacing: Self.rowGap) {
             if heading {
-                title
+                row(0) { title }
             }
-            HStack(alignment: .top, spacing: Self.columnGap) {
-                UsageHeatmap(days: digest.days)
-                UsageSummary(digest: digest, axis: .vertical)
-                    .frame(width: Self.sideWidth, alignment: .leading)
+            row(1) {
+                HStack(alignment: .top, spacing: Self.columnGap) {
+                    UsageHeatmap(days: digest.days)
+                    UsageSummary(digest: digest, axis: .vertical)
+                        .frame(width: Self.sideWidth, alignment: .leading)
+                }
+                // The figures end where the heatmap does.
+                .fixedSize()
             }
             if details {
-                HStack(alignment: .top, spacing: Self.columnGap) {
-                    if !digest.agents.isEmpty {
-                        UsageTrend(agents: digest.agents)
-                            .frame(width: UsageHeatmap.width)
-                    }
-                    if !digest.models.isEmpty {
-                        UsageModels(models: digest.models)
-                            .frame(width: digest.agents.isEmpty ? UsageHeatmap.width : Self.sideWidth)
+                row(2) {
+                    HStack(alignment: .top, spacing: Self.columnGap) {
+                        if !digest.agents.isEmpty {
+                            UsageTrend(agents: digest.agents)
+                                .frame(width: digest.models.isEmpty ? Self.width : UsageHeatmap.width)
+                        }
+                        if !digest.models.isEmpty {
+                            UsageModels(models: digest.models)
+                                .frame(width: digest.agents.isEmpty ? Self.width : Self.sideWidth)
+                        }
                     }
                 }
-            }
-            if limits {
-                UsageLimits(limits: sampleLimits ?? services.planLimits[.codex])
             }
         }
         .fixedSize()
@@ -105,15 +73,24 @@ struct UsageHomeView: View {
 
     private func narrow(details: Bool) -> some View {
         VStack(alignment: .leading, spacing: Self.rowGap) {
-            UsageSummary(digest: digest, axis: .horizontal)
-            UsageHeatmap(days: digest.days)
+            row(0) { UsageSummary(digest: digest, axis: .horizontal) }
+            row(1) { UsageHeatmap(days: digest.days) }
             if details {
-                UsageTrend(agents: digest.agents)
-                    .frame(width: UsageHeatmap.width)
+                row(2) {
+                    UsageTrend(agents: digest.agents)
+                        .frame(width: UsageHeatmap.width)
+                }
             }
         }
         .fixedSize()
         .padding(.vertical, 12)
+    }
+
+    private func row(
+        _ order: Int,
+        @ViewBuilder content: () -> some View
+    ) -> some View {
+        content().modifier(UsageEntrance(order: order, hasEntered: hasEntered))
     }
 
     private var title: some View {

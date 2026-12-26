@@ -68,10 +68,6 @@ final class AppServices {
     /// Everything read at launch is in place.
     private(set) var isRestored = false
 
-    /// The dashboard comes up from below once per launch.
-    @ObservationIgnored
-    var hasShownUsage = false
-
     private let codexLimits = CodexLimitsReader()
 
     @ObservationIgnored
@@ -311,7 +307,7 @@ final class AppServices {
         planLimits[provider] = limits.merged(with: planLimits[provider])
     }
 
-    /// Reads Codex's plan limits for the empty chat; between two questions it repeats the last answer.
+    /// Reads Codex's plan limits for `Context & Usage`; between two questions it repeats the last answer.
     func refreshCodexLimits() async {
         guard let profile = await acpRegistry.profile(for: .codex),
               let limits = await codexLimits.limits(for: profile) else { return }
