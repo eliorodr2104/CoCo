@@ -5,11 +5,14 @@ nonisolated struct APIProfileSteps: Sendable, Equatable {
     let server    : ProviderStep.State
     let key       : ProviderStep.State
     let connection: ProviderStep.State
+    /// The key for the limits of the accounts. Chats do without it, so it is never what comes next.
+    let management: ProviderStep.State
 
     init(
         kind         : APIProfileKind,
         configuration: CLIProxyConfiguration,
-        state        : CLIProxyConnectionState
+        state        : CLIProxyConnectionState,
+        limits       : CLIProxyLimitsLoadState = .idle
     ) {
         let hasServer = configuration.endpoint != nil
         let waits     = configuration.strandedKeyOrigin != nil || (kind.needsKey && !configuration.hasUsableKey)
@@ -27,6 +30,13 @@ nonisolated struct APIProfileSteps: Sendable, Equatable {
         case .failed where hasServer:                   .failed
         case _ where configuration.isInUse && !waits:   .current
         default:                                        .upcoming
+        }
+        management = if configuration.strandedManagementKeyOrigin != nil {
+            .attention
+        } else if configuration.hasUsableManagementKey {
+            limits.isAuthError ? .failed : .done
+        } else {
+            .upcoming
         }
     }
 }

@@ -41,15 +41,9 @@ struct APIProfileKeyStep: View {
             }
         } content: {
             if configuration.hasUsableKey, !isReplacing {
-                Label("In Keychain, only for \(configuration.keyOrigin ?? "")", systemImage: "lock.fill")
-                    .font(.system(size: 12))
-                    .foregroundStyle(SettingsInk.quiet)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .help("In your macOS Keychain, and sent only to this server")
-                    .accessibilityLabel("Key saved in your macOS Keychain, sent only to \(configuration.keyOrigin ?? "")")
+                APIProfileKeyPlace(origin: configuration.keyOrigin ?? "")
             } else if draft.allowsKey(for: configuration) {
-                ProviderKeyField(key: $keyDraft, onSave: save)
+                ProviderKeyField(key: $keyDraft, showsTitle: false, onSave: save)
                     .help("Kept in your macOS Keychain, and sent only to this server")
             } else {
                 // A key is kept for one server, so there is nothing to type it for yet.

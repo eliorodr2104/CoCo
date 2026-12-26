@@ -9,6 +9,8 @@ struct ContextButton: View {
 
     let conversation: ConversationViewModel
     let limits      : ProviderLimits?
+    /// See `UsagePopover.pool`.
+    var pool        : CLIProxyStore?
     let loadWeek    : () async -> UsageWeek?
     /// Asks for limits the app is not told by itself, when the usage opens.
     let askForLimits: () async -> Void
@@ -40,6 +42,8 @@ struct ContextButton: View {
                 usage     : usage,
                 context   : context,
                 limits    : limits,
+                pool      : pool,
+                modelID   : selection.model,
                 loadWeek  : loadWeek,
                 onSettings: {
                     isPresented = false

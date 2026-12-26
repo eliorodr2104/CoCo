@@ -12,6 +12,10 @@ struct UsagePopover: View {
     /// As it is for `model`.
     let context   : SessionUsage.Context
     let limits    : ProviderLimits?
+    /// The server whose accounts answer the chat; nil for an agent that has a plan of its own.
+    var pool      : CLIProxyStore?
+    /// What the server calls the chat's model.
+    var modelID   = ""
     let loadWeek  : () async -> UsageWeek?
     let onSettings: () -> Void
 
@@ -37,10 +41,14 @@ struct UsagePopover: View {
                         PlanLimitRow(window: window)
                     }
                 }
-            } else if !tellsPlan, usage != nil {
+            } else if !tellsPlan, pool == nil, usage != nil {
                 section("Plan") {
                     quiet("\(provider.title) doesn’t report plan limits")
                 }
+            }
+
+            if let pool {
+                UsagePoolSection(store: pool, model: modelID)
             }
 
             if let usage, usage.turns > 0 || usage.cost != nil {

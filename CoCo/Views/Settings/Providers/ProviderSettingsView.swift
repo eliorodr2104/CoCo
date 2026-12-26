@@ -55,6 +55,7 @@ struct ProviderSettingsView: View {
             await model.refresh()
         }
         .onChange(of: arrival, initial: true) {
+            if arrival?.item == .proxyManagementKey { shownProfile = .cliProxy }
             guard case .agent(let provider) = arrival?.item else { return }
 
             if let kind = APIProfileKind(provider: provider) {

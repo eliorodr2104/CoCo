@@ -1,7 +1,7 @@
 import Foundation
 
 /// Why a CLIProxyAPI server gave no usable answer. Never holds the API key or what the server wrote.
-nonisolated enum CLIProxyError: LocalizedError, Equatable, Sendable {
+nonisolated enum CLIProxyError: LocalizedError, Hashable, Sendable {
     case unauthorized(status: Int, sentKey: Bool)
     case http(status: Int)
     case redirected

@@ -10,6 +10,8 @@ struct ProviderField<Input: View, Accessory: View>: View {
     let title    : String
     let symbol   : String
     var error    : String?
+    /// Off where the name is already right above the box. VoiceOver reads it either way.
+    var showsTitle = true
     let isFocused: FocusState<Bool>.Binding
 
     @ViewBuilder
@@ -34,10 +36,12 @@ struct ProviderField<Input: View, Accessory: View>: View {
         let shape = CoCoRadii.shape(CoCoRadii.control)
 
         VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(SettingsInk.quiet)
-                .accessibilityHidden(true)
+            if showsTitle {
+                Text(title)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(SettingsInk.quiet)
+                    .accessibilityHidden(true)
+            }
 
             HStack(alignment: .top, spacing: 9) {
                 Image(systemName: symbol)

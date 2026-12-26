@@ -123,11 +123,13 @@ final class AppServices {
         stateURL         : URL? = CoCoAppSupport.fileURL(named: "onboarding-state.json")
     ) {
         let bridge = permissionBridge ?? ProviderPermissionBridge()
+        let proxy  = cliProxy ?? CLIProxyStore()
         let registry = acpRegistry ?? ProviderRegistry(
             permissionHandler: bridge,
             diagnostics      : diagnostics,
             profileStore     : profileStore,
-            mcpStore         : mcpStore
+            mcpStore         : mcpStore,
+            onProxyTransition: { [weak proxy] in await proxy?.noteAccountTransition() }
         )
         self.diagnostics      = diagnostics
         self.permissionPolicy = permissionPolicy
@@ -143,9 +145,8 @@ final class AppServices {
         self.attachmentStore   = attachmentStore
         self.terminals         = terminals
         self.updates           = updates ?? UpdateModel()
-        let proxy        = cliProxy ?? CLIProxyStore()
-        let apiProfiles  = APIProfileKind.allCases.map { $0 == proxy.kind ? proxy : proxy.sibling($0) }
-        self.apiProfiles = apiProfiles
+        let apiProfiles = APIProfileKind.allCases.map { $0 == proxy.kind ? proxy : proxy.sibling($0) }
+        self.apiProfiles       = apiProfiles
         for profile in apiProfiles {
             profile.onChange = { [kind = profile.kind] in await registry.setAPIProfile($0, for: kind) }
         }

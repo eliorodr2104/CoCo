@@ -21,6 +21,8 @@ struct ProviderIconButton: View {
     let symbol: String
     var look   = Look.standing
     var isBusy = false
+    /// The symbol itself goes round while it is busy, where others give way to the system's spinner.
+    var turns  = false
     let action: () -> Void
 
     @State
@@ -39,16 +41,18 @@ struct ProviderIconButton: View {
     private var reducesMotion
 
     var body: some View {
-        let isLit = isHovered && isEnabled && !isBusy
+        let isLit  = isHovered && isEnabled && !isBusy
+        let isAway = isBusy && !(turns && !reducesMotion)
 
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .semibold))
                 .contentTransition(reducesMotion ? .opacity : .symbolEffect(.replace))
                 .foregroundStyle(ink)
-                .opacity(isBusy ? 0 : isEnabled ? 1 : 0.4)
+                .modifier(ProviderTurn(isBusy: isBusy && turns))
+                .opacity(isAway ? 0 : isEnabled ? 1 : 0.4)
                 .overlay {
-                    if isBusy {
+                    if isAway {
                         ProgressView()
                             .controlSize(.mini)
                             .transition(.opacity)

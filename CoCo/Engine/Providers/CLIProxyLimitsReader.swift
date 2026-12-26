@@ -38,14 +38,15 @@ actor CLIProxyLimitsReader {
         now          : Date = .now
     ) async -> CLIProxyLimitsSnapshot {
         let origin = endpoint.origin
+        // Before what is remembered: it is about to be newer than that.
+        if let running = inFlight[origin], running.key == managementKey {
+            return await running.task.value
+        }
         if !force,
            let last = lastAttempt[origin],
            now.timeIntervalSince(last) < Self.minimumAutomaticInterval,
            let cached = lastSnapshot[origin] {
             return cached
-        }
-        if let running = inFlight[origin], running.key == managementKey {
-            return await running.task.value
         }
 
         lastAttempt[origin] = now
@@ -121,7 +122,8 @@ actor CLIProxyLimitsReader {
                     summary              : CLIProxyLimitsParser.summarize(accounts: staleAccounts, at: now),
                     fetchedAt            : previous.fetchedAt,
                     error                : message,
-                    isAuthError          : false
+                    isAuthError          : false,
+                    cause                : error
                 )
             }
             return CLIProxyLimitsSnapshot(
@@ -132,7 +134,8 @@ actor CLIProxyLimitsReader {
                 summary              : CLIProxyLimitsParser.summarize(accounts: [], at: now),
                 fetchedAt            : now,
                 error                : message,
-                isAuthError          : isAuth
+                isAuthError          : isAuth,
+                cause                : error
             )
         }
 

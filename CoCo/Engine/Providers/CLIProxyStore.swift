@@ -17,9 +17,16 @@ final class CLIProxyStore {
     private(set) var isChangingKey = false
     private(set) var keyError      : String?
     private(set) var managementKeyError: String?
+    /// Of the key of an account other than the primary one, whose key is the server's own.
+    private(set) var accountError  : String?
     private(set) var saveError     : String?
     private(set) var healthReport  : CLIProxyHealthReport?
-    private(set) var limitsState   = CLIProxyLimitsLoadState.idle
+    private(set) var limitsState   = CLIProxyLimitsLoadState.idle {
+        didSet {
+            // Asked again, it is still the key that was refused, until an answer says otherwise.
+            if !limitsState.isLoading { isManagementKeyRefused = limitsState.isAuthError }
+        }
+    }
 
     private let file        : CLIProxyConfigurationFile
     private var keychain    : CLIProxyKeychain
@@ -44,7 +51,11 @@ final class CLIProxyStore {
     @ObservationIgnored
     private var limitsRequest = 0
 
+    private var isManagementKeyRefused = false
+
     static let limitsPollingInterval: Duration = .seconds(5 * 60)
+    /// Younger ones are not read again for a change of one account.
+    static let shortestLimitsAge: TimeInterval = 30
 
     init(
         kind        : APIProfileKind = .cliProxy,
@@ -130,11 +141,16 @@ final class CLIProxyStore {
 
     // MARK: - Pool Accounts
 
-    func addAccount(label: String, baseURLString: String) throws(CLIProxyEndpoint.Problem) -> CLIProxyAccount {
+    @discardableResult
+    func addAccount(
+        id           : String = UUID().uuidString,
+        label        : String,
+        baseURLString: String
+    ) throws(CLIProxyEndpoint.Problem) -> CLIProxyAccount {
         let endpoint = try CLIProxyEndpoint(baseURLString)
         let cleanLabel = label.trimmingCharacters(in: .whitespacesAndNewlines)
         let account = CLIProxyAccount(
-            id           : UUID().uuidString,
+            id           : id,
             label        : cleanLabel.isEmpty ? (endpoint.baseURL.host() ?? "Account") : cleanLabel,
             baseURLString: endpoint.baseURL.absoluteString
         )
@@ -152,7 +168,56 @@ final class CLIProxyStore {
             guard let index = list.firstIndex(where: { $0.id == id }) else { return }
             list[index].isEnabled = isEnabled
             config.accounts = list
+            // Chats pinned to one that is off would have nowhere to go.
+            if !isEnabled, config.fixedAccountID == id {
+                config.fixedAccountID = nil
+            }
         }
+    }
+
+    /// The primary account is the server itself, and is changed there. A key saved for another address stays with that
+    /// one, and is not sent until one is saved for this.
+    func editAccount(_ id: String, label: String, baseURLString: String) throws(CLIProxyEndpoint.Problem) {
+        let endpoint   = try CLIProxyEndpoint(baseURLString)
+        let cleanLabel = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard id != CLIProxyAccount.primaryID,
+              let account = configuration.effectiveAccounts.first(where: { $0.id == id }) else { return }
+
+        var edited = account
+        edited.label         = cleanLabel.isEmpty ? (endpoint.baseURL.host() ?? account.label) : cleanLabel
+        edited.baseURLString = endpoint.baseURL.absoluteString
+        guard edited != account else { return }
+
+        update { config in
+            config.accounts = config.effectiveAccounts.map { $0.id == id ? edited : $0 }
+        }
+    }
+
+    /// Adds the account, or changes the one there is with that `id`, and settles its key: `key` is saved for its server,
+    /// and without one a key of its earlier server goes. False when that failed, and `accountError` tells why. The
+    /// account is there all the same.
+    func saveAccount(
+        id           : String,
+        label        : String,
+        baseURLString: String,
+        key          : String
+    ) async throws(CLIProxyEndpoint.Problem) -> Bool {
+        if configuration.effectiveAccounts.contains(where: { $0.id == id }) {
+            try editAccount(id, label: label, baseURLString: baseURLString)
+        } else {
+            try addAccount(id: id, label: label, baseURLString: baseURLString)
+        }
+        guard key.allSatisfy(\.isWhitespace) else { return await saveAccountKey(key, for: id) }
+
+        if configuration.effectiveAccounts.first(where: { $0.id == id })?.strandedKeyOrigin != nil {
+            await removeAccountKey(for: id)
+        }
+        return configuration.effectiveAccounts.first { $0.id == id }?.strandedKeyOrigin == nil
+    }
+
+    /// What was wrong with the last key is no longer about what is shown.
+    func forgetAccountError() {
+        accountError = nil
     }
 
     /// Goes only once its key is gone from the Keychain; else nothing would tell of the key left there.
@@ -178,7 +243,7 @@ final class CLIProxyStore {
         }
         let key = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard Self.isValidHeaderKey(key) else {
-            keyError = "An API key has no spaces, line breaks or special characters."
+            accountError = "An API key has no spaces, line breaks or special characters."
             return false
         }
         guard !isChangingKey,
@@ -187,13 +252,14 @@ final class CLIProxyStore {
 
         isChangingKey = true
         defer { isChangingKey = false }
-        keyError = nil
+        accountError = nil
+        let earlier = account.keyOrigin
         var scoped = keychain
         scoped.scope = account.keychainScope(for: kind)
         do {
             try await scoped.save(key, for: origin)
         } catch {
-            keyError = "The API key could not be saved in the macOS Keychain. \(error.localizedDescription)"
+            accountError = "The API key could not be saved in the macOS Keychain. \(error.localizedDescription)"
             return false
         }
         update { config in
@@ -204,6 +270,10 @@ final class CLIProxyStore {
             }
         }
         await finishWrites()
+        // Until the file is written it still names the earlier one.
+        if let earlier, earlier != origin, saveError == nil {
+            _ = await scoped.removeKey(for: earlier)
+        }
         return true
     }
 
@@ -218,11 +288,11 @@ final class CLIProxyStore {
 
         isChangingKey = true
         defer { isChangingKey = false }
-        keyError = nil
+        accountError = nil
         var scoped = keychain
         scoped.scope = account.keychainScope(for: kind)
         guard await scoped.removeKey(for: origin) else {
-            keyError = "The API key could not be removed from the macOS Keychain."
+            accountError = "The API key could not be removed from the macOS Keychain."
             return
         }
         update { config in
@@ -502,7 +572,8 @@ final class CLIProxyStore {
             limitsState = .failed(
                 message    : snapshot.error ?? "Unable to load limits from CLIProxyAPI.",
                 isAuthError: snapshot.isAuthError,
-                previous   : previous
+                previous   : previous,
+                cause      : snapshot.cause
             )
         } else {
             limitsState = .loaded(snapshot)
@@ -516,26 +587,44 @@ final class CLIProxyStore {
         }
     }
 
-    /// Asks for the limits now and every 5 minutes, until the management key is refused: CLIProxyAPI shuts an address
-    /// out for half an hour after a few wrong ones.
+    /// The limits may be asked for without the person: never again with a key that was refused, as CLIProxyAPI shuts an
+    /// address out for half an hour after a few wrong ones.
+    var allowsUnaskedLimits: Bool {
+        kind == .cliProxy && configuration.isInUse && configuration.hasUsableManagementKey && !isManagementKeyRefused
+    }
+
+    /// For what asks by itself, such as a view that opens. Those of the last 5 minutes are good enough.
+    func refreshLimitsUnasked() async {
+        guard allowsUnaskedLimits, !limitsState.isLoading else { return }
+
+        await refreshLimits()
+    }
+
+    /// An account began to fail, or works again: what was read is old, if anybody read it. Several do so together.
+    func noteAccountTransition(at now: Date = .now) async {
+        guard allowsUnaskedLimits, !limitsState.isLoading, let read = limitsState.snapshot?.fetchedAt,
+              now.timeIntervalSince(read) >= Self.shortestLimitsAge else { return }
+
+        await refreshLimits(force: true)
+    }
+
+    /// Asks for the limits now and every 5 minutes, until the management key is refused.
     func startLimitsPolling() {
-        guard kind == .cliProxy,
-              configuration.isInUse,
-              configuration.hasUsableManagementKey else {
+        guard allowsUnaskedLimits else {
             stopLimitsPolling()
             return
         }
         guard pollingTask == nil else { return }
 
         pollingTask = Task { [weak self] in
-            repeat {
+            // Asked before each of them: the person may have been refused in between.
+            while self?.allowsUnaskedLimits == true {
                 await self?.refreshLimits()
-                guard !Task.isCancelled else { return }
-                guard self?.limitsState.isAuthError == false else {
-                    self?.pollingTask = nil
-                    return
-                }
-            } while (try? await Task.sleep(for: Self.limitsPollingInterval)) != nil
+                guard self?.allowsUnaskedLimits == true,
+                      (try? await Task.sleep(for: Self.limitsPollingInterval)) != nil else { break }
+            }
+            // Whoever stops it has already let go of it.
+            if !Task.isCancelled { self?.pollingTask = nil }
         }
     }
 

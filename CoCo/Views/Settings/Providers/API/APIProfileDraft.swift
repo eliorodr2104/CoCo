@@ -20,6 +20,11 @@ nonisolated struct APIProfileDraft: Sendable, Equatable {
         address.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Nil while it is not one that can be used.
+    var endpoint: CLIProxyEndpoint? {
+        try? CLIProxyEndpoint(trimmed)
+    }
+
     /// What is wrong with it. An empty one is no mistake: saved, it means none.
     var problem: CLIProxyEndpoint.Problem? {
         guard !trimmed.isEmpty else { return nil }

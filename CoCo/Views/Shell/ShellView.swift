@@ -409,12 +409,15 @@ struct ShellView: View {
         let provider = shownConversation.composer.modelSelection.provider
         var limits   = services.planLimits[provider]?.current()
         var loadWeek = { await services.usageWeek() }
-        var ask      = {
+        var pool     = services.pool(for: provider)
+        var ask      = { [pool] in
             if provider == .codex { await services.refreshCodexLimits() }
+            await pool?.refreshLimitsUnasked()
         }
         #if DEBUG
         if let sample = services.debugPreview.workspace {
             limits   = sample.limits
+            pool     = nil
             loadWeek = { sample.week }
             ask      = {}
         }
@@ -422,6 +425,7 @@ struct ShellView: View {
         return ContextButton(
             conversation: shownConversation,
             limits      : limits,
+            pool        : pool,
             loadWeek    : loadWeek,
             askForLimits: ask,
             onSettings  : {

@@ -7,7 +7,12 @@ struct ProviderKeyField: View {
     @Binding
     var key: String
 
-    let onSave: () -> Void
+    var title  = "API key"
+    var prompt = "Paste your API key"
+    /// Off under a heading that already names the key.
+    var showsTitle = true
+    /// Nil where the key is saved together with what is around the field.
+    var onSave: (() -> Void)?
 
     @State
     private var isRevealed = false
@@ -20,12 +25,12 @@ struct ProviderKeyField: View {
     }
 
     var body: some View {
-        ProviderField(title: "API key", symbol: "key", isFocused: $isFocused) {
+        ProviderField(title: title, symbol: "key", showsTitle: showsTitle, isFocused: $isFocused) {
             Group {
                 if isRevealed {
-                    TextField("Paste your API key", text: $key)
+                    TextField(prompt, text: $key)
                 } else {
-                    SecureField("Paste your API key", text: $key)
+                    SecureField(prompt, text: $key)
                 }
             }
             .textFieldStyle(.plain)
@@ -33,7 +38,7 @@ struct ProviderKeyField: View {
             .autocorrectionDisabled()
             .focused($isFocused)
             .onSubmit(save)
-            .accessibilityLabel("API key")
+            .accessibilityLabel(title)
         } accessory: {
             ProviderIconButton(
                 title : isRevealed ? "Hide Key" : "Show Key",
@@ -41,8 +46,10 @@ struct ProviderKeyField: View {
                 look  : .inset,
                 action: toggle
             )
-            ProviderIconButton(title: "Save Key in Keychain", symbol: "checkmark", look: .prominent, action: save)
-                .disabled(isEmpty)
+            if onSave != nil {
+                ProviderIconButton(title: "Save Key in Keychain", symbol: "checkmark", look: .prominent, action: save)
+                    .disabled(isEmpty)
+            }
         }
         // The next one typed starts hidden.
         .onChange(of: key.isEmpty) { _, isEmpty in
@@ -60,7 +67,7 @@ struct ProviderKeyField: View {
     }
 
     private func save() {
-        guard !isEmpty else { return }
+        guard !isEmpty, let onSave else { return }
 
         isRevealed = false
         onSave()

@@ -21,8 +21,15 @@ nonisolated enum APIProfileStatus {
             }
         case .checking:              "Asking for its models…"
         case .connected(let models): models.isEmpty ? "Connected, no models" : "Connected, \(count(models.count))"
-        case .failed(let message):   message
+        case .failed(let message):   plain(message)
         }
+    }
+
+    /// All that was said of a failure, when the words leave a code out.
+    static func detail(for state: CLIProxyConnectionState) -> String? {
+        guard case .failed(let message) = state, plain(message) != message else { return nil }
+
+        return message
     }
 
     /// How a test went. What else there is to settle is said where it is settled.
@@ -50,6 +57,11 @@ nonisolated enum APIProfileStatus {
         let names = models.prefix(shownModels).map(\.info.title).joined(separator: ", ")
         let rest  = models.count - shownModels
         return rest > 0 ? "\(names) and \(rest) more" : names
+    }
+
+    /// `message` without the code in brackets, which only helps whoever looks into it.
+    private static func plain(_ message: String) -> String {
+        message.replacing(/\ \((?:HTTP|error) [^)]*\)/, with: "")
     }
 
     private static func count(_ models: Int) -> String {

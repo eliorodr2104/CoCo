@@ -22,6 +22,11 @@ extension AppServices {
         UsageDigest(days: days)
     }
 
+    /// The server whose accounts answer the chats of `provider`; nil for any other, which has a plan of its own.
+    func pool(for provider: ModelProvider) -> CLIProxyStore? {
+        provider == .cliProxy ? apiProfiles.first { $0.kind == .cliProxy } : nil
+    }
+
     /// The turns taken here in the last seven days.
     func usageWeek() async -> UsageWeek? {
         await UsageWeek(days: usageLedger.days())

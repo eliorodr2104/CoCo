@@ -17,6 +17,8 @@ nonisolated struct CLIProxyLimitsSnapshot: Sendable, Hashable {
     let fetchedAt            : Date
     let error                : String?
     let isAuthError          : Bool
+    /// What `error` tells in words.
+    let cause                : CLIProxyError?
 
     init(
         endpointOrigin       : String,
@@ -26,7 +28,8 @@ nonisolated struct CLIProxyLimitsSnapshot: Sendable, Hashable {
         summary              : CLIProxyLimitsSummary,
         fetchedAt            : Date,
         error                : String? = nil,
-        isAuthError          : Bool = false
+        isAuthError          : Bool = false,
+        cause                : CLIProxyError? = nil
     ) {
         self.endpointOrigin        = endpointOrigin
         self.managementVersion     = managementVersion
@@ -36,6 +39,7 @@ nonisolated struct CLIProxyLimitsSnapshot: Sendable, Hashable {
         self.fetchedAt             = fetchedAt
         self.error                 = error
         self.isAuthError           = isAuthError
+        self.cause                 = cause
     }
 
     func freshness(at now: Date = .now, maxAge: TimeInterval = 15 * 60) -> Freshness {

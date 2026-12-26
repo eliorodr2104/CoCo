@@ -1,29 +1,25 @@
 # CLIProxyAPI
 
-How CoCo talks to a [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) server, and what is ready in the engine
-but not yet offered in Settings.
+How CoCo talks to a [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) server, and what of it is set in
+Settings → Providers.
 
-## In use today
+## Settings
 
-Settings → Providers takes an address, an optional API key and the tool that runs the chats. Claude or Codex is started
-with that server as its only one (`CLIProxyConfiguration+Launch.swift`).
+| Part | Where | Set by |
+| --- | --- | --- |
+| Address, API key and a test | `CLIProxyClient` | the numbered steps of `APIProfileSection` |
+| Chats through Claude or Codex, started with that server as their only one | `CLIProxyConfiguration+Launch` | Routing, `Runs through` |
+| Chats over HTTP, without a tool | `CLIProxyDirectClient`, `CLIProxyClient+Chat` | Routing, `Direct mode` (off by default) |
+| Several accounts and how they share chats | `CLIProxyAccountRouter`, `CLIProxyAccount` | Routing, `Accounts` and `Share chats by` |
+| Limits of the accounts behind the server | `CLIProxyLimitsReader`, `CLIProxyPooledLimits` | `Management Key` |
+| The key for the person's own Claude and Codex, as `CLIPROXY_API_KEY` | `ProviderRegistry` | no control: `setExportEnvKeyToCLIs`, off by default |
 
 - The address must be `https`, or `http` on this Mac. User names, queries and fragments in it are refused, and so are
   redirects.
-- The key is in the macOS Keychain under the server it was given for (`scheme://host:port`). It is not sent to another
+- Each key is in the macOS Keychain under the server it was given for (`scheme://host:port`). It is not sent to another
   one until the person confirms it.
 - `cli-proxy.json` holds the settings and never a key.
-
-## In the engine, with no control yet
-
-Nothing here runs until something sets it: each is off or empty by default.
-
-| Part | Where | Turned on by |
-| --- | --- | --- |
-| Chats over HTTP, without a tool | `CLIProxyDirectClient`, `CLIProxyClient+Chat` | `CLIProxyStore.setConnectsDirectly` |
-| Several accounts and how they share chats | `CLIProxyAccountRouter`, `CLIProxyAccount` | `addAccount`, `setRoutingStrategy` |
-| Limits of the accounts behind the server | `CLIProxyLimitsReader`, `CLIProxyLimitsParser` | `saveManagementKey`, `startLimitsPolling` |
-| The key for the person's own Claude and Codex, as `CLIPROXY_API_KEY` | `ProviderRegistry` | `setExportEnvKeyToCLIs` |
+- How chats are shared is offered only with direct mode on and more than one account enabled.
 
 ### Chats over HTTP
 
@@ -50,8 +46,13 @@ never shuts a server out.
 The management API is asked at `/v8/management`, then at `/v0/management` when the first is not there. Codex, Claude,
 Grok and Gemini accounts are looked up through the server's own `api-call` route, so their tokens never reach CoCo.
 
-- CLIProxyAPI shuts an address out for 30 minutes after 5 wrong management keys. Polling therefore stops at the first
-  refusal, until the person saves another key or asks again.
+They are shown in Settings and in `Context & Usage` of a chat that goes through CLIProxyAPI, never in place of the plan of
+another agent (`AppServices.pool(for:)`). A bar tells what is **left** of one limit, in equal parts, one for each account.
+
+- Nothing is asked before one of these places is open. Settings then asks every 5 minutes, and the popover once if the
+  last answer is older than that. An account that begins to fail makes limits that were read already be read again.
+- CLIProxyAPI shuts an address out for 30 minutes after 5 wrong management keys. After the first refusal nothing asks by
+  itself (`CLIProxyStore.allowsUnaskedLimits`), until the person saves another key or refreshes.
 - The lookups use usage endpoints the providers do not document, and name themselves as the providers' own tools do.
   They can stop working at any time.
 

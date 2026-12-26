@@ -39,5 +39,21 @@ struct APIProfileStepsTests {
         #expect(steps(.ollama, state: .connected(models: [])).last == .done)
         #expect(steps(.ollama, state: .failed(message: "no")).last == .failed)
     }
+
+    @Test("Chats do without a management key, so it is never what comes next; one that was refused is told")
+    func management() {
+        func step(_ origin: String?, _ limits: CLIProxyLimitsLoadState = .idle) -> ProviderStep.State {
+            var configuration = CLIProxyConfiguration()
+            configuration.baseURLString       = "https://example.com"
+            configuration.isEnabled           = true
+            configuration.managementKeyOrigin = origin
+            return APIProfileSteps(kind: .cliProxy, configuration: configuration, state: .notTested, limits: limits).management
+        }
+        #expect(step(nil) == .upcoming)
+        #expect(step("https://example.com:443") == .done)
+        #expect(step("https://other.example.com:443") == .attention)
+        #expect(step("https://example.com:443", .failed(message: "no", isAuthError: true, previous: nil)) == .failed)
+        #expect(step("https://example.com:443", .failed(message: "no", isAuthError: false, previous: nil)) == .done)
+    }
 }
 #endif

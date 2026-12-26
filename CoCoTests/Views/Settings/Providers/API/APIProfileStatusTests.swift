@@ -1,4 +1,5 @@
 #if os(macOS)
+import Foundation
 import Testing
 @testable import CoCo
 
@@ -38,6 +39,20 @@ struct APIProfileStatusTests {
         // What it answers now is newer.
         #expect(APIProfileStatus.models(for: .connected(models: models(3)), configuration: configuration) == models(3))
         #expect(APIProfileStatus.words(for: .connected(models: models(3)), configuration: configuration) == "Connected, 3 models")
+    }
+
+    @Test("A failure is told in words, and its code is a click away")
+    func failures() {
+        func told(_ error: CLIProxyError) -> (words: String, detail: String?) {
+            let state = CLIProxyConnectionState.failed(message: error.localizedDescription)
+            return (APIProfileStatus.words(for: state, configuration: CLIProxyConfiguration()), APIProfileStatus.detail(for: state))
+        }
+        let refused = told(.unauthorized(status: 401, sentKey: true))
+        #expect(refused.words == "The server refused the API key.")
+        #expect(refused.detail == "The server refused the API key (HTTP 401).")
+        #expect(told(.unreachable(.cannotConnectToHost)).words == "The server cannot be reached. Check that it is running.")
+        #expect(told(.timedOut).detail == nil)
+        #expect(APIProfileStatus.detail(for: .notTested) == nil)
     }
 }
 #endif

@@ -34,6 +34,7 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
     case proxyServer
     case proxyKey
     case proxyConnection
+    case proxyManagementKey
 
     case mcpServers
     case addMCPServer
@@ -59,7 +60,7 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
         .knownProjects, .projectOverrides, .findProjects,
         .detailsComparison, .worktreeBase, .worktreeFolder, .diffLayout, .worktrees,
     ] + ModelProvider.allCases.map(SettingsItem.agent) + [
-        .proxyServer, .proxyKey, .proxyConnection,
+        .proxyServer, .proxyKey, .proxyConnection, .proxyManagementKey,
         .mcpServers, .addMCPServer,
         .openLinks, .isolatedPreview, .agentBrowser,
         .safeReads, .savedRules, .diagnostics,
@@ -76,7 +77,7 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
         case .timestamps, .toolSteps, .bodyTextSize, .voiceInput:                                     .voice
         case .knownProjects, .projectOverrides, .findProjects:                                        .projects
         case .detailsComparison, .worktreeBase, .worktreeFolder, .diffLayout, .worktrees:             .git
-        case .agent, .proxyServer, .proxyKey, .proxyConnection:                                       .providers
+        case .agent, .proxyServer, .proxyKey, .proxyConnection, .proxyManagementKey:                  .providers
         case .mcpServers, .addMCPServer:                                                              .mcpTools
         case .openLinks, .isolatedPreview, .agentBrowser:                                             .browser
         case .safeReads, .savedRules, .diagnostics:                                                   .permissions
@@ -113,6 +114,7 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
         case .proxyServer:           "Use in chats"
         case .proxyKey:              "Profile API Key"
         case .proxyConnection:       "Profile Connection"
+        case .proxyManagementKey:    "Management Key"
         case .mcpServers:            "Configured Servers"
         case .addMCPServer:          "Add MCP Server"
         case .openLinks:             "Open links in"
@@ -158,6 +160,7 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
         case .proxyServer:           "API profile proxy CLIProxyAPI Ollama OpenRouter custom local base URL address server Claude Codex enable"
         case .proxyKey:              "proxy keychain secret"
         case .proxyConnection:       "proxy server test models status"
+        case .proxyManagementKey:    "CLIProxyAPI proxy keychain secret account limits quota usage pool"
         case .mcpServers:            "tools stdio HTTP SSE enable delete"
         case .addMCPServer:          "tools stdio HTTP SSE command environment variable header secret keychain"
         case .openLinks:             "default browser safari"

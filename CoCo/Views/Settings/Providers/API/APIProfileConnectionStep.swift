@@ -28,11 +28,12 @@ struct APIProfileConnectionStep: View {
         } content: {
             VStack(alignment: .leading, spacing: 10) {
                 ProviderStatusLine(
-                    text : APIProfileStatus.words(for: store.state, configuration: configuration),
-                    badge: APIProfileStatus.badge(for: store.state),
-                    note : configuration.lastTestedAt.map {
+                    text  : APIProfileStatus.words(for: store.state, configuration: configuration),
+                    badge : APIProfileStatus.badge(for: store.state),
+                    note  : configuration.lastTestedAt.map {
                         "Tested \($0.formatted(.dateTime.day().month().hour().minute()))"
-                    }
+                    },
+                    output: APIProfileStatus.detail(for: store.state)
                 )
                 if !models.isEmpty {
                     Text(APIProfileStatus.preview(of: models))

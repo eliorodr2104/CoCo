@@ -21,9 +21,28 @@ struct APIProfileSection: View {
     private var configuration: CLIProxyConfiguration { store.configuration }
 
     var body: some View {
-        let steps = APIProfileSteps(kind: store.kind, configuration: configuration, state: store.state)
+        VStack(alignment: .leading, spacing: SettingsRowMetrics.sectionGap) {
+            profile
 
-        SettingsSection(
+            // There is nothing to share or to count before there is a server.
+            if store.kind == .cliProxy, configuration.endpoint != nil {
+                CLIProxyRoutingSection(store: store)
+                    .transition(.opacity)
+                CLIProxyLimitsSection(store: store)
+                    .transition(.opacity)
+            }
+        }
+        .disabled(!store.isLoaded)
+        .animation(reducesMotion ? nil : .smooth(duration: 0.3), value: store.kind)
+        .animation(reducesMotion ? nil : .smooth(duration: 0.3), value: configuration)
+        .onChange(of: configuration.baseURLString, initial: true, showAddress)
+        .onChange(of: store.kind, showAddress)
+    }
+
+    private var profile: some View {
+        let steps = APIProfileSteps(kind: store.kind, configuration: configuration, state: store.state, limits: store.limitsState)
+
+        return SettingsSection(
             title: "API Profiles",
             item : .agent(store.kind.provider)
         ) {
@@ -52,29 +71,19 @@ struct APIProfileSection: View {
                 mismatch(earlier)
             }
 
-            SettingsRow("Runs through") {
-                SettingsSegmented(
-                    title    : "Runs through",
-                    values   : APIRunner.allCases,
-                    label    : \.title,
-                    selection: Binding(
-                        get: { configuration.usedRunner },
-                        set: { store.setRunner($0) }
-                    )
-                )
+            // CLIProxyAPI can do without one, which is settled with its accounts.
+            if store.kind != .cliProxy {
+                APIProfileRunnerRow(store: store)
+                    .padding(.vertical, 4)
             }
-            .padding(.vertical, 4)
-            .help("Chats run in it on this Mac, and ask \(store.kind.title) for the answers. \(configuration.usedRunner.requirement)")
 
             APIProfileServerStep(store: store, state: steps.server, draft: $draft)
             APIProfileKeyStep(store: store, state: steps.key, draft: draft)
             APIProfileConnectionStep(store: store, state: steps.connection, draft: draft)
+            if store.kind == .cliProxy {
+                CLIProxyManagementKeyStep(store: store, state: steps.management, draft: draft)
+            }
         }
-        .disabled(!store.isLoaded)
-        .animation(reducesMotion ? nil : .smooth(duration: 0.3), value: store.kind)
-        .animation(reducesMotion ? nil : .smooth(duration: 0.3), value: configuration)
-        .onChange(of: configuration.baseURLString, initial: true, showAddress)
-        .onChange(of: store.kind, showAddress)
     }
 
     private func mismatch(_ earlier: String) -> some View {

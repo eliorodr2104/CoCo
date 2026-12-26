@@ -43,7 +43,8 @@ nonisolated enum CLIProxyPooledLimits {
         "codex", "claude", "xai", "antigravity", "gemini", "gemini-cli", "kimi",
     ]
 
-    private static let windowOrder: [CLIProxyQuotaWindow.WindowKind] = [
+    /// The rolling limits accounts have in common, and not those of one model.
+    static let windowOrder: [CLIProxyQuotaWindow.WindowKind] = [
         .fiveHour, .daily, .weekly, .monthly,
     ]
 
@@ -51,25 +52,8 @@ nonisolated enum CLIProxyPooledLimits {
         from accounts: [CLIProxyAccountLimits],
         at now       : Date = .now
     ) -> [ProviderGroup] {
-        let active = accounts.filter { $0.health.category != .disabled }
-        guard !active.isEmpty else { return [] }
-
-        var grouped: [String: [CLIProxyAccountLimits]] = [:]
-        for account in active {
-            let key = account.providerKey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            grouped[key.isEmpty ? "unknown" : key, default: []].append(account)
-        }
-
-        let sortedKeys = grouped.keys.sorted { lhs, rhs in
-            let li = providerOrder.firstIndex(of: lhs) ?? Int.max
-            let ri = providerOrder.firstIndex(of: rhs) ?? Int.max
-            if li != ri { return li < ri }
-            return lhs.localizedStandardCompare(rhs) == .orderedAscending
-        }
-
         var result: [ProviderGroup] = []
-        for key in sortedKeys {
-            guard let members = grouped[key], !members.isEmpty else { continue }
+        for (key, members) in byProvider(accounts) {
             var windows: [WindowPool] = []
 
             for kind in windowOrder {
@@ -153,6 +137,23 @@ nonisolated enum CLIProxyPooledLimits {
         return result
     }
 
+    /// The accounts that are on, by the provider they are of, in the order providers are told in.
+    static func byProvider(_ accounts: [CLIProxyAccountLimits]) -> [(key: String, members: [CLIProxyAccountLimits])] {
+        let active  = accounts.filter { $0.health.category != .disabled }
+        let grouped = Dictionary(grouping: active) { account in
+            let key = account.providerKey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return key.isEmpty ? "unknown" : key
+        }
+        return grouped
+            .map { (key: $0.key, members: $0.value) }
+            .sorted { lhs, rhs in
+                let li = providerOrder.firstIndex(of: lhs.key) ?? Int.max
+                let ri = providerOrder.firstIndex(of: rhs.key) ?? Int.max
+                if li != ri { return li < ri }
+                return lhs.key.localizedStandardCompare(rhs.key) == .orderedAscending
+            }
+    }
+
     static func initials(from displayName: String, email: String?) -> String {
         let preferred: String = {
             if let email = email?.trimmingCharacters(in: .whitespacesAndNewlines), !email.isEmpty {
@@ -207,7 +208,7 @@ nonisolated enum CLIProxyPooledLimits {
         return Int(hash % UInt64(paletteCount))
     }
 
-    private static func windowTitle(for kind: CLIProxyQuotaWindow.WindowKind) -> String {
+    static func windowTitle(for kind: CLIProxyQuotaWindow.WindowKind) -> String {
         switch kind {
         case .fiveHour: "Session"
         case .daily:    "Daily"
@@ -218,7 +219,7 @@ nonisolated enum CLIProxyPooledLimits {
         }
     }
 
-    private static func providerTitle(for key: String) -> String {
+    static func providerTitle(for key: String) -> String {
         switch key {
         case "codex":                "Codex"
         case "claude":               "Claude"
@@ -230,7 +231,7 @@ nonisolated enum CLIProxyPooledLimits {
         }
     }
 
-    private static func modelProvider(for key: String) -> ModelProvider? {
+    static func modelProvider(for key: String) -> ModelProvider? {
         switch key {
         case "codex":                .codex
         case "claude":               .claudeCode

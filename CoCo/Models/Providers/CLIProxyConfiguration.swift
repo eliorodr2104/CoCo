@@ -70,6 +70,11 @@ nonisolated struct CLIProxyConfiguration: Sendable, Codable, Equatable {
         routingStrategy ?? .sessionAffinity
     }
 
+    /// There is a choice of who answers: only a direct connection goes to more than one account.
+    var canChooseRouting: Bool {
+        isDirect && effectiveAccounts.count(where: \.isEnabled) > 1
+    }
+
     var effectivePrefersStreaming: Bool {
         prefersStreaming ?? true
     }
