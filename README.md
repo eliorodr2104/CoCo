@@ -220,7 +220,7 @@ Give the test runner a separate home directory to keep it from writing to your a
 
 ```sh
 TEST_RUNNER_CFFIXED_USER_HOME="$PWD/.build/home" \
-  xcodebuild test -project CoCo.xcodeproj -scheme CoCo -destination 'platform=macOS' -skipPackagePluginValidation -only-testing:CoCoTests
+  xcodebuild test -project CoCo.xcodeproj -scheme CoCo -destination 'platform=macOS' -skipPackagePluginValidation -onlyUsePackageVersionsFromResolvedFile -only-testing:CoCoTests
 ```
 
 For v0.0.3, separate live checks covered `claude 2.1.353`, `codex 0.179.0`, and `agy 1.5.30`. The test Mac didn’t have `gemini`, `opencode`, `kimi`, or `mistral` installed. We didn’t run `CoCoUITests` or check every new screen with Reduce Motion and VoiceOver.

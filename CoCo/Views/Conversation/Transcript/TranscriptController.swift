@@ -197,7 +197,10 @@ final class TranscriptController: NSObject {
     @ObservationIgnored var isScrollingToBottom = false
 
     @ObservationIgnored var conversationID: UUID?
-    @ObservationIgnored var openGeneration = 0
+    /// Counts the chats opened. One opens with its lines closed, whatever was read for the last.
+    @ObservationIgnored var openGeneration = 0 {
+        didSet { forgetHistories() }
+    }
     @ObservationIgnored var hasShownConversation = false
     @ObservationIgnored var closingGeneration: Int?
     @ObservationIgnored var window: TranscriptWindow?
@@ -205,8 +208,10 @@ final class TranscriptController: NSObject {
     @ObservationIgnored var expanded: Set<TranscriptItem.ID> = []
     /// What the open Git steps are drawn with, nil for one that has nothing to draw.
     @ObservationIgnored var graphs: [StepKey: GitGraph?] = [:]
-    /// The steps whose history is being read.
-    @ObservationIgnored var readingHistories: Set<StepKey> = []
+    /// The steps whose history is being read, each with the only read it still takes.
+    @ObservationIgnored var readingHistories: [StepKey: HistoryRead] = [:]
+    /// Goes up as a line is opened or closed, a chat is opened, or histories begin to be read.
+    @ObservationIgnored var historyGeneration = 0
     /// The row the last click opened or closed, which the next one of a quick series does again.
     @ObservationIgnored var lastToggled: TranscriptItem.ID?
     @ObservationIgnored var cache = LayoutMeasurementCache()

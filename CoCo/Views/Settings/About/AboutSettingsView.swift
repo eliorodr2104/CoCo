@@ -10,6 +10,9 @@ struct AboutSettingsView: View {
     @State
     private var copiedNotice = false
 
+    @State
+    private var shownLicense: ThirdPartyLicense?
+
     private var versionText: String {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "—"
@@ -64,21 +67,25 @@ struct AboutSettingsView: View {
             }
 
             SettingsSection(title: "Open Source") {
-                licenseRow("SwiftTerm", license: "MIT License", url: "https://github.com/migueldeicaza/SwiftTerm")
-                licenseRow("Sparkle", license: "MIT License", url: "https://github.com/sparkle-project/Sparkle")
+                ForEach(ThirdPartyLicense.allCases) { package in
+                    licenseRow(package)
+                }
             }
+        }
+        .sheet(item: $shownLicense) { package in
+            ThirdPartyLicenseSheet(package: package)
         }
     }
 
-    private func licenseRow(
-        _ name   : String,
-        license  : String,
-        url      : String
-    ) -> some View {
-        SettingsRow(name, detail: license) {
-            if let destination = URL(string: url) {
-                Link("GitHub", destination: destination)
-                    .accessibilityLabel("\(name) on GitHub")
+    private func licenseRow(_ package: ThirdPartyLicense) -> some View {
+        SettingsRow(package.rawValue, detail: package.license) {
+            HStack(spacing: 8) {
+                if let destination = package.repository {
+                    Link("GitHub", destination: destination)
+                        .accessibilityLabel("\(package.rawValue) on GitHub")
+                }
+                Button("View License") { shownLicense = package }
+                    .accessibilityLabel("View \(package.rawValue) License")
             }
         }
     }

@@ -4,14 +4,20 @@ import Foundation
 extension TranscriptController {
 
     /// A step of a tool line.
-    struct StepKey: Hashable {
+    nonisolated struct StepKey: Sendable, Hashable {
         let item : TranscriptItem.ID
         let index: Int
     }
 
+    /// A read under way for a step: where, and which one. It is dropped once its line is closed, its chat is left or
+    /// the step wants another folder, and what comes of it then is let go.
+    nonisolated struct HistoryRead: Sendable, Equatable {
+        let directory : URL
+        let generation: Int
+    }
+
     private nonisolated struct Wanted: Sendable {
-        let item     : TranscriptItem.ID
-        let index    : Int
+        let key      : StepKey
         let history  : ToolStep.History
         let directory: URL
     }
@@ -22,29 +28,37 @@ extension TranscriptController {
     /// `items` with the commits its open Git steps are drawn with. They are read before the box is laid out, so
     /// it opens at its size, and once: a box that stays open keeps the history it was opened with. A repository slow
     /// to read does not hold the box, or the clicks after the one that opened it: its commits come in when they are read.
-    func addingHistories(to items: [TranscriptItem]) async -> [TranscriptItem] {
+    ///
+    /// `generation` is the `historyGeneration` that `items` were made in. When it is over, they can have lines open
+    /// that no longer are: nothing is read for them, as another application is on its way.
+    func addingHistories(to items: [TranscriptItem], madeIn generation: Int) async -> [TranscriptItem] {
         guard let gitHistory else { return items }
 
-        let wanted  = await Self.wanted(in: items, from: workingDirectory?())
+        let wanted = await Self.wanted(in: items, from: workingDirectory?())
+        var missing: [Wanted] = []
+        if generation == historyGeneration {
+            let directories  = Dictionary(wanted.map { ($0.key, $0.directory) }) { $1 }
+            readingHistories = readingHistories.filter { directories[$0.key] == $0.value.directory }
+            missing          = wanted.filter { graphs[$0.key] == nil && readingHistories[$0.key] == nil }
+        }
         guard !wanted.isEmpty else { return items }
 
-        let missing = wanted.filter { step in
-            let key = StepKey(item: step.item, index: step.index)
-            return graphs[key] == nil && !readingHistories.contains(key)
-        }
         // A chat with every box open goes through few folders.
         let directories     = Array(Set(missing.map(\.directory)).prefix(4))
         let (reads, reader) = AsyncStream.makeStream(of: Void.self)
+        if !directories.isEmpty { historyGeneration += 1 }
         for directory in directories {
             let steps = missing.filter { $0.directory == directory }
-            let keys  = Set(steps.map { StepKey(item: $0.item, index: $0.index) })
-            readingHistories.formUnion(keys)
+            let read  = HistoryRead(directory: directory, generation: historyGeneration)
+            for step in steps { readingHistories[step.key] = read }
             Task {
                 let history = await gitHistory(directory)
-                readingHistories.subtract(keys)
-                keep(history, for: steps)
-                // The box is open already, and grows by what was read.
-                if case .terminated = reader.yield() { showHistories(of: Set(steps.map(\.item))) }
+                let waiting = steps.filter { readingHistories[$0.key] == read }
+                keep(history, for: waiting)
+                // The boxes are open already, and grow by what was read.
+                if case .terminated = reader.yield() {
+                    showHistories(of: Set(waiting.filter { (graphs[$0.key] ?? nil) != nil }.map(\.key.item)))
+                }
             }
         }
         if !directories.isEmpty {
@@ -59,7 +73,7 @@ extension TranscriptController {
             }
             patience.cancel()
         }
-        let shown = Set(wanted.map { StepKey(item: $0.item, index: $0.index) })
+        let shown = Set(wanted.map(\.key))
         return items.map { item in
             guard case .toolRun(var steps, true, let ending, let duration) = item.kind else { return item }
 
@@ -70,22 +84,31 @@ extension TranscriptController {
         }
     }
 
+    /// Opened again, a box has the history of that moment. Without an `item`, none is open any more.
+    func forgetHistories(of item: TranscriptItem.ID? = nil) {
+        historyGeneration += 1
+        graphs             = graphs.filter { item != nil && $0.key.item != item }
+        readingHistories   = readingHistories.filter { item != nil && $0.key.item != item }
+    }
+
     private func keep(_ history: GitHistory?, for steps: [Wanted]) {
         for step in steps {
             let graph: GitGraph? = switch step.history {
             case .latest:             history?.graph
             case .listed(let hashes): history?.graph(of: hashes)
             }
-            graphs.updateValue(graph, forKey: StepKey(item: step.item, index: step.index))
+            graphs.updateValue(graph, forKey: step.key)
+            readingHistories[step.key] = nil
         }
     }
 
+    /// All in one application. One line opens as if clicked, and more are placed at once, with nothing to slide from.
     private func showHistories(of items: Set<TranscriptItem.ID>) {
-        for item in items {
-            enqueue {
-                guard let window = self.window else { return }
-                await self.apply(window, mode: .expansion(item))
-            }
+        guard let item = items.first else { return }
+
+        enqueue {
+            guard let window = self.window else { return }
+            await self.apply(window, mode: items.count == 1 ? .expansion(item) : .relayout)
         }
     }
 
@@ -95,7 +118,9 @@ extension TranscriptController {
             guard case .toolRun(let steps, true, _, _) = item.kind else { return [] }
 
             return ToolStep.histories(in: steps).compactMap { index, history in
-                steps[index].command.gitDirectory(from: directory).map { Wanted(item: item.id, index: index, history: history, directory: $0) }
+                steps[index].command.gitDirectory(from: directory).map {
+                    Wanted(key: StepKey(item: item.id, index: index), history: history, directory: $0)
+                }
             }
         }
     }

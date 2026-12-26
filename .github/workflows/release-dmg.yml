@@ -135,7 +135,7 @@ jobs:
             -destination 'generic/platform=macOS' \
             -derivedDataPath "$RUNNER_TEMP/CoCoDerivedData" \
             ARCHS="$BUILD_ARCH" ONLY_ACTIVE_ARCH=NO \
-            -skipPackagePluginValidation \
+            -skipPackagePluginValidation -onlyUsePackageVersionsFromResolvedFile \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             ${VERSION:+"MARKETING_VERSION=$VERSION"} \
             ${BUILD_NUMBER:+"CURRENT_PROJECT_VERSION=$BUILD_NUMBER"}

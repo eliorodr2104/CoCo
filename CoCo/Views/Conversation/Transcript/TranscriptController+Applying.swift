@@ -24,6 +24,7 @@ extension TranscriptController {
     @discardableResult
     func apply(_ window: TranscriptWindow, mode: Mode) async -> Bool {
         let generation = openGeneration
+        let histories = historyGeneration
         let width = currentWidth
         let expanded = expanded
         let name = assistantName
@@ -36,7 +37,7 @@ extension TranscriptController {
             expanded: expanded,
             opensToolSteps: style.opensToolSteps,
             now: now
-        ))
+        ), madeIn: histories)
         let interactionSizes = measureInteractions(
             in   : items,
             width: width
@@ -297,8 +298,7 @@ extension TranscriptController {
             return
         }
         if expanded.remove(id) == nil { expanded.insert(id) }
-        // Opened again, a box has the history of that moment.
-        graphs = graphs.filter { $0.key.item != id }
+        forgetHistories(of: id)
         enqueue {
             guard let window = self.window else { return }
             await self.apply(window, mode: .expansion(id))
