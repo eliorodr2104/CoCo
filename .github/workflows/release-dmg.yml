@@ -195,18 +195,30 @@ jobs:
           fi
 
           # Fetch up to 3 previous Sparkle-enabled releases so generate_appcast can emit signed .delta patches.
-          prev_tags=$(gh release list --limit 10 --json tagName,isDraft --jq '.[] | select(.isDraft | not) | .tagName' | grep -vx "v$VERSION" || true)
+          prev_tags=$(gh release list --repo "$GH_REPO" --limit 10 --json tagName,isDraft --jq '.[] | select(.isDraft | not) | .tagName' | { grep -vx "v$VERSION" || true; })
+          if [ -z "$prev_tags" ]; then
+            echo "No previous published releases found in $GH_REPO."
+          else
+            echo "Previous published releases: $(echo "$prev_tags" | tr '\n' ' ')"
+          fi
           fetched=0
           for prev in $prev_tags; do
             if [ "$fetched" -ge 3 ]; then break; fi
-            if gh release view "$prev" --json assets --jq '.assets[].name' | grep -qx "appcast.xml"; then
+            assets=$(gh release view "$prev" --repo "$GH_REPO" --json assets --jq '.assets[].name')
+            if printf '%s\n' "$assets" | grep -qx "appcast.xml"; then
               prev_dmg="CoCo-${prev#v}-$BUILD_ARCH.dmg"
-              if gh release download "$prev" --pattern "$prev_dmg" --dir "$staging" --skip-existing 2>/dev/null; then
+              echo "Downloading $prev_dmg from $prev..."
+              if gh release download "$prev" --repo "$GH_REPO" --pattern "$prev_dmg" --dir "$staging" --skip-existing; then
                 echo "Fetched previous release $prev_dmg for delta generation."
                 fetched=$((fetched + 1))
+              else
+                echo "::warning::Failed to download $prev_dmg from release $prev; skipping for delta generation."
               fi
+            else
+              echo "Release $prev has no appcast.xml; skipping."
             fi
           done
+          echo "Fetched $fetched previous Sparkle release(s)."
 
           if [ "$fetched" -gt 0 ]; then
             echo "Generating appcast.xml with deltas against $fetched previous release(s)..."
@@ -246,9 +258,17 @@ jobs:
                 pub.isValidSignature(sig, for: data) else { exit(1) }
           SWIFT
             cp "$staging/appcast.xml" "$RUNNER_TEMP/dist/appcast.xml"
+            deltas=0
             for delta in "$staging"/*.delta; do
-              if [ -f "$delta" ]; then cp "$delta" "$RUNNER_TEMP/dist/"; fi
+              if [ -f "$delta" ]; then
+                echo "Including delta: $(basename "$delta") ($(wc -c < "$delta" | tr -d ' ') bytes)"
+                cp "$delta" "$RUNNER_TEMP/dist/"
+                deltas=$((deltas + 1))
+              fi
             done
+            if [ "$deltas" -eq 0 ]; then
+              echo "::warning::generate_appcast ran against $fetched previous release(s) but produced no .delta files."
+            fi
           else
             echo "No previous Sparkle releases found — generating single-item appcast.xml."
             SIGN_UPDATE="$sparkle_bin/sign_update" \
