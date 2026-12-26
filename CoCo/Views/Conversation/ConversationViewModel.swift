@@ -26,6 +26,10 @@ final class ConversationViewModel {
     /// Called once when the first message is sent in an empty chat so the shell can file the thread.
     var onFirstMessage: ((_ conversationID: UUID, _ firstText: String) -> Void)?
 
+    /// Whether nothing was said in a chat yet. Whoever files the chats knows, also before the transcript is read.
+    @ObservationIgnored
+    var isNewChat: ((UUID) -> Bool)?
+
     /// Called when a live response finishes so the sidebar can update the thread's status.
     var onTurnFinished: ((_ conversationID: UUID) -> Void)?
 
@@ -221,6 +225,11 @@ final class ConversationViewModel {
         }
         composer.onAttachmentsChanged = { [weak self] in
             self?.readMissingPreviews()
+        }
+        composer.isNewChat = { [weak self] in
+            guard let self, self.runs[self.conversationID] == nil else { return false }
+
+            return self.isNewChat?(self.conversationID) ?? self.transcript.isEmpty
         }
         composer.onModelsWanted = { [weak self] provider in
             self?.listModels(of: provider)
@@ -1727,8 +1736,8 @@ final class ConversationViewModel {
     private func listModels(of provider: ModelProvider) {
         Task { [weak composer, acpRegistry] in
             do throws(ProviderError) {
-                let models = try await acpRegistry.listModels(of: provider)
-                composer?.showModels(models, of: provider)
+                let told = try await acpRegistry.listModels(of: provider)
+                composer?.showModels(told.availableModels, of: provider, current: told.modelID)
             } catch {
                 composer?.noteUnlisted(provider, because: error)
             }

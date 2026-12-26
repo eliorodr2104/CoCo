@@ -54,8 +54,7 @@ nonisolated enum ComposerModelChoice {
     }
 
     /// Builds the complete menu content for `current`, keeping disconnected providers visible with only their active model.
-    /// Leaving the choice to the agent is not offered. A chat that never made one goes on without, and is shown so only
-    /// while there is no model to choose.
+    /// Leaving the choice to the agent is not offered. A chat that never made one goes on without, and has no row.
     static func menu(
         for current: ModelSelection,
         offered    : [ModelProvider],
@@ -91,7 +90,7 @@ nonisolated enum ComposerModelChoice {
         if !isConnected {
             ownModels = ownModels.filter { $0.id == currentID }
         }
-        if !ownModels.contains(where: { $0.id == currentID }),
+        if !current.model.isEmpty, !ownModels.contains(where: { $0.id == currentID }),
            ownModels.isEmpty || !isPlaceholder(current.model, of: current.provider) {
             ownModels.insert(
                 entry(
@@ -157,6 +156,24 @@ nonisolated enum ComposerModelChoice {
             )
         }
         return shown
+    }
+
+    /// What a chat without a model begins with: the one its agent `reported` to be on, or else the first of `models`.
+    /// Nil while there is none to choose. Another effort than the usual was chosen by somebody, and stays where it can.
+    static func preselection(
+        for current : ModelSelection,
+        among models: [ModelInfo],
+        reported    : String?
+    ) -> ModelSelection? {
+        let real = models.filter { !isPlaceholder($0.id, of: current.provider) }
+        guard let model = real.first(where: { $0.id == reported }) ?? real.first else { return nil }
+
+        var next    = current
+        next.model  = model.id
+        next.effort = current.effort != ModelSelection.default.effort && model.efforts.contains(current.effort)
+            ? current.effort
+            : model.startingEffort
+        return next
     }
 
     /// Computes the next selection while preserving compatible effort and the permission mode within the same provider.

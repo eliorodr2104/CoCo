@@ -296,6 +296,31 @@ struct ShellModelTests {
         #expect(next.conversation.composer.draft.isEmpty)
     }
 
+    @Test("A new chat gets a model as it opens, and one from before that never had any goes on without, also after a relaunch")
+    func modelOfANewChat() async throws {
+        defer { tidy() }
+        let models  = [ModelInfo(id: "default", efforts: []), ModelInfo(id: "real", efforts: [.low, .high])]
+        let first   = await launch()
+        let project = first.sidebar.addProject(name: "Mine", folderURL: folder)
+        let old     = first.sidebar.createThread(in: project.id, title: "Old", status: .idle).id
+        first.openSelectedThread()
+        #expect(first.conversation.composer.modelSelection.model.isEmpty)
+        await first.prepareToQuit()
+
+        let next     = await launch()
+        let composer = next.conversation.composer
+        #expect(next.conversation.conversationID == old)
+        composer.showModels(models, of: .codex, current: "real")
+        #expect(composer.modelSelection.model.isEmpty)
+
+        next.startNewThread()
+        #expect(composer.modelSelection == ModelSelection(provider: .codex, model: "real", effort: .high))
+        next.sidebar.selectThread(old)
+        next.openSelectedThread()
+        #expect(composer.modelSelection.model.isEmpty)
+        await next.prepareToQuit()
+    }
+
     @Test("A history that cannot be read nor backed up is told, and left as it is")
     func blockedHistory() async throws {
         defer {

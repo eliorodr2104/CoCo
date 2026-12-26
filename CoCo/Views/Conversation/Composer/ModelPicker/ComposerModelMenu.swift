@@ -42,13 +42,16 @@ struct ComposerModelMenu: View {
             )
     }
 
+    /// Until there is a model the button goes by the provider alone.
+    private var isWithoutModel: Bool {
+        selection.model.isEmpty
+    }
+
     private var accessibilityText: String {
-        let efforts = menuContent.efforts
-        guard !efforts.isEmpty else {
-            return "\(selection.provider.title), \(currentModel.shortTitle)"
-        }
-        let effortTitle = selection.effort.title(for: selection.provider)
-        return "\(selection.provider.title), \(currentModel.shortTitle), \(effortTitle)"
+        var parts = [selection.provider.title]
+        if !isWithoutModel { parts.append(currentModel.shortTitle) }
+        if !menuContent.efforts.isEmpty { parts.append(selection.effort.title(for: selection.provider)) }
+        return parts.joined(separator: ", ")
     }
 
     var body: some View {
@@ -65,7 +68,7 @@ struct ComposerModelMenu: View {
                 )
                 .foregroundStyle(.primary)
 
-                Text(currentModel.shortTitle)
+                Text(isWithoutModel ? selection.provider.title : currentModel.shortTitle)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .foregroundStyle(.primary)
@@ -105,7 +108,7 @@ struct ComposerModelMenu: View {
                 effortMenuItems(efforts)
             }
         }
-        .help(currentModel.title)
+        .help(isWithoutModel ? selection.provider.title : currentModel.title)
         .accessibilityLabel(accessibilityText)
         .accessibilityHint("Shows available models and providers")
         .onChange(of: isEnabled) {

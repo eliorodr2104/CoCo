@@ -3,10 +3,13 @@ import Foundation
 /// Reads the models and efforts an agent offers, in the shapes agents tell them.
 extension ACPClient {
 
+    /// The efforts told beside the models are those of the model in use. The others get the same, unless `variants` tell
+    /// them apart.
     static func parseSessionOptions(
         from json               : JSONValue,
         advertisesDynamicOptions: Bool,
-        fallback                : ProviderSessionOptions? = nil
+        fallback                : ProviderSessionOptions? = nil,
+        variants                : AntigravityModelVariants? = nil
     ) -> ProviderSessionOptions? {
         var modelID         : String?
         var reasoningEffort : ReasoningEffort?
@@ -104,23 +107,31 @@ extension ACPClient {
 
         guard sawAnyOptionData else { return nil }
 
-        var resolvedModels = sawModelsField ? models : (fallback?.availableModels ?? [])
-        if !sessionEfforts.isEmpty, !resolvedModels.isEmpty {
-            resolvedModels = resolvedModels.map { model in
-                guard model.efforts.isEmpty else { return model }
-                return ModelInfo(
-                    id           : model.id,
-                    title        : model.title,
-                    efforts      : sessionEfforts,
-                    defaultEffort: model.defaultEffort,
-                    contextWindow: model.contextWindow,
-                    isDeprecated : model.isDeprecated
-                )
-            }
+        let currentID   = modelID ?? fallback?.modelID
+        let knownModels = sawModelsField ? models : (fallback?.availableModels ?? [])
+        let tellsApart  = variants.map { told in knownModels.contains { !told.efforts(of: $0.id).isEmpty } } ?? false
+
+        /// A model that is new to the list has none until it is in use and tells its own, which are then kept.
+        func efforts(of model: ModelInfo) -> [ReasoningEffort] {
+            guard tellsApart, let variants, model.id != currentID else { return sessionEfforts }
+
+            let listed = variants.efforts(of: model.id)
+            return listed.isEmpty ? fallback?.availableModels.first { $0.id == model.id }?.efforts ?? [] : listed
+        }
+        let resolvedModels = knownModels.map { model in
+            guard model.efforts.isEmpty else { return model }
+            return ModelInfo(
+                id           : model.id,
+                title        : model.title,
+                efforts      : efforts(of: model),
+                defaultEffort: model.defaultEffort,
+                contextWindow: model.contextWindow,
+                isDeprecated : model.isDeprecated
+            )
         }
 
         return ProviderSessionOptions(
-            modelID                 : modelID ?? fallback?.modelID,
+            modelID                 : currentID,
             reasoningEffort         : reasoningEffort ?? fallback?.reasoningEffort,
             availableModels         : resolvedModels,
             advertisesDynamicOptions: advertisesDynamicOptions

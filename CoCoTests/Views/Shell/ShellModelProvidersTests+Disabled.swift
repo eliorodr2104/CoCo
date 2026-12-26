@@ -102,5 +102,22 @@ extension ShellModelProvidersTests {
         model.applyPreferredProvider()
         #expect(model.conversation.composer.modelSelection.provider == .codex)
     }
+
+    @Test("The agent a project prefers begins with a real model, now or once it tells them", arguments: [false, true])
+    func preferredModel(isToldBefore: Bool) async throws {
+        let model    = model()
+        let composer = model.conversation.composer
+        let told     = [ModelInfo(id: "default", efforts: []), ModelInfo(id: "opus", efforts: [.high])]
+        ShellBench.openChat(in: FileManager.default.temporaryDirectory, of: model)
+        await model.refreshProviders()
+        let project = try #require(model.sidebar.draftProjectID)
+        model.services.projectOverrides[project] = ProjectSettingsOverride(projectID: project, preferredProvider: .claudeCode)
+
+        if isToldBefore { composer.showModels(told, of: .claudeCode) }
+        model.applyPreferredProvider()
+        #expect(composer.modelSelection.provider == .claudeCode)
+        if !isToldBefore { composer.showModels(told, of: .claudeCode) }
+        #expect(composer.modelSelection == ModelSelection(provider: .claudeCode, model: "opus", effort: .high))
+    }
 }
 #endif

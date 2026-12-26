@@ -17,6 +17,7 @@ struct LiveModelListTests {
 
         private let continuation: AsyncStream<ProviderSessionUpdate>.Continuation
         private let models      : [ModelInfo]
+        private let current     : String?
         private let failure     : ProviderError?
         private let hangs       : Bool
         private var opening     : CheckedContinuation<Void, Never>?
@@ -24,9 +25,10 @@ struct LiveModelListTests {
 
         private(set) var folders: [String] = []
 
-        init(_ provider: ModelProvider, models: [ModelInfo], failure: ProviderError?, hangs: Bool) {
+        init(_ provider: ModelProvider, models: [ModelInfo], current: String?, failure: ProviderError?, hangs: Bool) {
             self.provider = provider
             self.models   = models
+            self.current  = current
             self.failure  = failure
             self.hangs    = hangs
             (updates, continuation) = AsyncStream.makeStream()
@@ -55,7 +57,7 @@ struct LiveModelListTests {
         }
 
         func sessionOptions(sessionID: String) async -> ProviderSessionOptions {
-            ProviderSessionOptions(availableModels: models, advertisesDynamicOptions: true)
+            ProviderSessionOptions(modelID: current, availableModels: models, advertisesDynamicOptions: true)
         }
     }
 
@@ -64,13 +66,15 @@ struct LiveModelListTests {
 
         private let started = Mutex<[Agent]>([])
         private let answer  : Mutex<(models: [ModelInfo], failure: ProviderError?)>
+        private let current : String?
         private let hangs   : Bool
 
         var all: [Agent] { started.withLock { $0 } }
 
-        init(_ models: [ModelInfo] = LiveModelListTests.live, failure: ProviderError? = nil, hangs: Bool = false) {
-            answer     = Mutex((models, failure))
-            self.hangs = hangs
+        init(_ models: [ModelInfo] = LiveModelListTests.live, current: String? = nil, failure: ProviderError? = nil, hangs: Bool = false) {
+            answer       = Mutex((models, failure))
+            self.current = current
+            self.hangs   = hangs
         }
 
         func answer(_ models: [ModelInfo], failure: ProviderError? = nil) {
@@ -79,7 +83,7 @@ struct LiveModelListTests {
 
         func start(_ provider: ModelProvider) -> Agent {
             let answer = answer.withLock { $0 }
-            let agent  = Agent(provider, models: answer.models, failure: answer.failure, hangs: hangs)
+            let agent  = Agent(provider, models: answer.models, current: current, failure: answer.failure, hangs: hangs)
             started.withLock { $0.append(agent) }
             return agent
         }
@@ -128,7 +132,7 @@ struct LiveModelListTests {
         let agents   = Agents()
         let chat     = makeChat(agents)
         let composer = chat.composer
-        #expect(await shown(in: composer) == [""])
+        #expect(await shown(in: composer).isEmpty)
 
         composer.wantModels(of: .codex)
         composer.wantModels(of: .codex)
@@ -156,7 +160,7 @@ struct LiveModelListTests {
         let composer = chat.composer
         composer.wantModels(of: .codex)
         #expect(await waitUntil { composer.waitingProviders.isEmpty })
-        #expect(await shown(in: composer) == [""])
+        #expect(await shown(in: composer).isEmpty)
         #expect(composer.catalogueErrorByProvider[.codex]?.hasPrefix("Could not load the models. ") == true)
 
         agents.answer(Self.live)
@@ -164,6 +168,25 @@ struct LiveModelListTests {
         #expect(composer.catalogueErrorByProvider.isEmpty)
         #expect(await waitUntil { composer.waitingProviders.isEmpty })
         #expect(await shown(in: composer).count == 2)
+    }
+
+    @Test("A new chat gets the model its agent is on, or else the first, with nothing saved for it nor started again", arguments: [nil, "gpt-6-mini"])
+    func preselects(current: String?) async {
+        let agents = Agents(current: current)
+        let chat   = makeChat(agents)
+        var saves  = 0
+        chat.onDraftsChanged = { saves += 1 }
+        chat.composer.wantModels(of: .codex)
+        #expect(await waitUntil { chat.composer.waitingProviders.isEmpty })
+        // The first tells of low and ultra, and the last is where it starts.
+        let given = current.map { ModelSelection(provider: .codex, model: $0) } ?? ModelSelection(provider: .codex, model: "gpt-6-astra", effort: .ultra)
+        #expect(chat.composer.modelSelection == given)
+        #expect(saves == 0 && agents.all.count == 1)
+
+        // The next one has it from the start.
+        chat.openConversation(UUID())
+        #expect(chat.composer.modelSelection == given)
+        #expect(agents.all.count == 1)
     }
 
     @Test("An agent that tells of no model is said to, is not asked at each look, and is when it is told to")
@@ -177,7 +200,7 @@ struct LiveModelListTests {
         #expect(await waitUntil { composer.waitingProviders.isEmpty })
         #expect(state() == .empty("No models reported. Try Reload or check sign-in in Settings."))
         // The chat goes on without a model.
-        #expect(await shown(in: composer) == [""])
+        #expect(await shown(in: composer).isEmpty)
         #expect(composer.modelSelection == ModelSelection(provider: .codex, model: ""))
         composer.wantModels(of: .codex)
         #expect(agents.all.count == 1 && state() != .loading)
@@ -236,7 +259,7 @@ struct LiveModelListTests {
         let agents   = Agents()
         let registry = registry(agents, bridge: bridge)
         let shared   = try await registry.connect(provider: .codex)
-        #expect(try await registry.listModels(of: .codex) == Self.live)
+        #expect(try await registry.listModels(of: .codex).availableModels == Self.live)
 
         let asked = try #require(agents.all.last)
         #expect(agents.all.count == 2)

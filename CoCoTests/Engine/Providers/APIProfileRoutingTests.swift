@@ -212,7 +212,7 @@ final class APIProfileRoutingTests {
         #expect(chatRequest.httpMethod == "POST")
         #expect(chatRequest.value(forHTTPHeaderField: "Authorization") == "Bearer \(Self.key)")
         // The model menu reads them the way it does those of every other provider.
-        #expect(try await registry.listModels(of: .cliProxy).map(\.id) == ["gpt-4.1"])
+        #expect(try await registry.listModels(of: .cliProxy).availableModels.map(\.id) == ["gpt-4.1"])
         await registry.disconnectAll()
     }
 

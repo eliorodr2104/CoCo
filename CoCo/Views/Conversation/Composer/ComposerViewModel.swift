@@ -85,7 +85,18 @@ final class ComposerViewModel {
     /// What the agent of the chat's session offers, which another one would not know.
     private var agentCommands: (provider: ModelProvider, commands: [AgentCommand])?
     var offeredProviders     : [ModelProvider]
-    var catalogues           : [ModelProvider: [ModelInfo]]
+    var catalogues           : [ModelProvider: [ModelInfo]] {
+        didSet { preselectModel() }
+    }
+    /// The model each agent begins with, of those that say.
+    @ObservationIgnored
+    private var startingModels: [ModelProvider: String] = [:]
+    /// The model a new chat was given, and what it had before, until somebody chooses or writes to it.
+    @ObservationIgnored
+    private var preselection: (given: ModelSelection, before: ModelSelection)?
+    /// Whether nothing was said in the chat yet. One that began without a model goes on without.
+    @ObservationIgnored
+    var isNewChat: () -> Bool = { true }
     /// The agents that told their own models in this launch. Of the others there is only what CoCo knows beforehand.
     private(set) var listedProviders: Set<ModelProvider> = []
     /// Those among them that told of no model.
@@ -213,6 +224,8 @@ final class ComposerViewModel {
         liveOptionsByProvider[provider] = options
         permissionModesByProvider[provider] = options.permissionModes
         waitingProviders.remove(provider)
+        // Nobody chose one in its session yet, so it is the agent's own.
+        if isNewChat(), let modelID = options.modelID { startingModels[provider] = modelID }
         if !options.availableModels.isEmpty {
             catalogues[provider] = options.availableModels
             listedProviders.insert(provider)
@@ -236,11 +249,12 @@ final class ComposerViewModel {
         onModelsWanted(provider)
     }
 
-    /// The models `provider` listed, outside of any chat. One that has none to choose from is not asked at each look, and
-    /// the picker says so.
+    /// The models `provider` listed, outside of any chat, and the one it begins with. One that has none to choose from is
+    /// not asked at each look, and the picker says so.
     func showModels(
         _ models   : [ModelInfo],
-        of provider: ModelProvider
+        of provider: ModelProvider,
+        current    : String? = nil
     ) {
         waitingProviders.remove(provider)
         listedProviders.insert(provider)
@@ -249,9 +263,25 @@ final class ComposerViewModel {
             return
         }
         silentProviders.remove(provider)
-        catalogues[provider] = models
         // These are newer than what a session said when it knew of none.
         if liveOptionsByProvider[provider]?.availableModels.isEmpty == true { liveOptionsByProvider[provider] = nil }
+        if let current { startingModels[provider] = current }
+        catalogues[provider] = models
+    }
+
+    /// Gives a new chat nobody chose a model for the one its agent begins with, or else the first it told. Nobody wrote
+    /// anything, so the draft is not told to have changed.
+    private func preselectModel() {
+        let before = preselection.flatMap { $0.given == modelSelection ? $0.before : nil } ?? modelSelection
+        guard before.model.isEmpty, isNewChat(),
+              let given = ComposerModelChoice.preselection(
+                  for     : before,
+                  among   : effectiveCatalogues[before.provider] ?? [],
+                  reported: startingModels[before.provider]
+              ) else { return }
+
+        preselection = (given, before)
+        if modelSelection != given { modelSelection = given }
     }
 
     /// The next look at `provider` asks again.
@@ -294,7 +324,9 @@ final class ComposerViewModel {
     ) {
         modelSelection      = next
         selectionBeforeEdit = nil
+        preselection        = nil
         catalogueErrorByProvider.removeValue(forKey: next.provider)
+        preselectModel()
         if closes { isBrowsingModels = false }
     }
 
@@ -332,6 +364,7 @@ final class ComposerViewModel {
         attachments        = saved.attachments
         modelSelection     = saved.modelSelection ?? defaultModelSelection
         selectionBeforeEdit = nil
+        preselection       = nil
         queue              = saved.queue ?? []
         waitingSteered     = saved.waitingSteered ?? []
         liveOptionsByProvider.removeAll()
@@ -339,6 +372,7 @@ final class ComposerViewModel {
         waitingProviders.removeAll()
         catalogueErrorByProvider.removeAll()
         activeSessionSelection = nil
+        preselectModel()
         agentCommands      = nil
         showCommands()
         // Nobody is typing it now.
@@ -480,6 +514,7 @@ final class ComposerViewModel {
         isBrowsingProjects = false
         modelSelection      = selectionBeforeEdit ?? modelSelection
         selectionBeforeEdit = nil
+        preselection        = nil
         return taken
     }
 

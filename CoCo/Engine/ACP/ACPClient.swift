@@ -34,6 +34,8 @@ actor ACPClient: ProviderClientProtocol {
     private var permissionModesBySession  : [String: PermissionModes] = [:]
     /// What each agent calls the two options CoCo sets.
     private var optionIDsBySession        : [String: (model: String?, effort: String?)] = [:]
+    /// Told as a session opens, and of the same models in each. Nil but for Antigravity.
+    private var modelVariants             : AntigravityModelVariants?
     /// The turn under way in each session.
     private var turns                     : [String: UUID] = [:]
     private var followUps                 : [String: [FollowUp]] = [:]
@@ -340,9 +342,11 @@ actor ACPClient: ProviderClientProtocol {
         }
         // After the model, as each has levels of its own.
         let updated = advertisedOptionsBySession[sessionID] ?? .providerDefault
+        let used    = model.isEmpty ? updated.modelID : model
+        let offered = updated.availableModels.first { $0.id == used }?.efforts ?? updated.availableModels.flatMap(\.efforts)
         if let option = optionIDsBySession[sessionID]?.effort,
            selection.effort != updated.reasoningEffort,
-           updated.availableModels.contains(where: { $0.efforts.contains(selection.effort) }) {
+           offered.contains(selection.effort) {
             try await setOption(option, to: selection.effort.rawValue, in: sessionID)
         }
     }
@@ -365,7 +369,7 @@ actor ACPClient: ProviderClientProtocol {
     }
 
     /// Keeps the options `message` tells of. `configOptions` comes first: what the older `models` says beside it goes
-    /// by other names.
+    /// by other names, which Antigravity's efforts are read from.
     private func noteOptions(in message: JSONValue, of sessionID: String) {
         var message = message
         if let options = message["configOptions"]?.arrayValue {
@@ -378,12 +382,14 @@ actor ACPClient: ProviderClientProtocol {
                 }
             }
             optionIDsBySession[sessionID] = ids
+            if provider == .antigravity { modelVariants = AntigravityModelVariants(message["models"]) ?? modelVariants }
             message = .object(["configOptions": .array(options)])
         }
         if let parsed = Self.parseSessionOptions(
             from                    : message,
             advertisesDynamicOptions: true,
-            fallback                : advertisedOptionsBySession[sessionID]
+            fallback                : advertisedOptionsBySession[sessionID],
+            variants                : modelVariants
         ) {
             advertisedOptionsBySession[sessionID] = parsed
         }

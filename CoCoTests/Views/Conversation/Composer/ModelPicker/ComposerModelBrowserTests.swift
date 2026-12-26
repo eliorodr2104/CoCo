@@ -150,14 +150,14 @@ struct ComposerModelBrowserTests {
         #expect(rows(ModelSelection(provider: .customAPI, model: "opus"), told).map(\.selection.model) == ["default", "opus"])
     }
 
-    @Test("A chat that never chose a model keeps its effort, and is shown so only while there is nothing to choose")
+    @Test("A chat that never chose a model keeps its effort, and has no row of its own, with models to choose or without")
     func withoutAModel() {
         let saved = ModelSelection(provider: .codex, model: "", effort: .high)
         func browser(_ models: [ModelInfo]?, _ offered: [ModelProvider] = [.codex]) -> ComposerModelBrowser {
             ComposerModelBrowser(for: saved, offered: offered, catalogue: { $0 == .codex ? models : nil })
         }
         for nothing in [browser(nil), browser([]), browser(nil, [])] {
-            #expect(nothing.rows.map(\.selection) == [saved] && nothing.rows.map(\.isCurrent) == [true])
+            #expect(nothing.rows.isEmpty && nothing.highlighted == nil && nothing.effort == .high)
         }
         var listed = browser([ModelInfo(id: "a", efforts: [.low])])
         #expect(listed.rows.map(\.isCurrent) == [false] && listed.highlighted == 0)

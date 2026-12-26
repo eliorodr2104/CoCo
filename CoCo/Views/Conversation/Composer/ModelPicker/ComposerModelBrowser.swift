@@ -239,7 +239,7 @@ nonisolated struct ComposerModelBrowser: Equatable, Sendable {
         let own = section == current
             ? menu.models
             : menu.others.first { $0.provider == section }?.models ?? []
-        return own.filter { carried.isEmpty || !$0.selection.model.isEmpty } + carried
+        return own + carried
     }
 
     /// Selects a section in the rail, clears any active search, and resets the row highlight.

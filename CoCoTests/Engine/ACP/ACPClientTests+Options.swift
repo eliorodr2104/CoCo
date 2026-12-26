@@ -9,6 +9,7 @@ extension ACPClientTests {
     /// but a prompt, which stays without an answer.
     private func open(
         _ session   : [String: JSONValue],
+        provider    : ModelProvider = .claudeCode,
         startingMode: String? = nil,
         diagnostics : ProviderDiagnosticsStore? = nil
     ) async throws -> (client: ACPClient, transport: ScriptedACPTransport) {
@@ -21,7 +22,7 @@ extension ACPClientTests {
             }
             try? await transport.emitJSON(.object(["jsonrpc": .string("2.0"), "id": id, "result": result]))
         }
-        let client = ACPClient(provider: .claudeCode, transport: transport, diagnostics: diagnostics, startingMode: startingMode)
+        let client = ACPClient(provider: provider, transport: transport, diagnostics: diagnostics, startingMode: startingMode)
         try await client.connect()
         _ = try await client.newSession(cwd: "/tmp", mcpServers: [])
         return (client, transport)
@@ -107,10 +108,80 @@ extension ACPClientTests {
                 "currentModelId" : .string("gemini-4-neon-high"),
                 "availableModels": .array([.object(["modelId": .string("gemini-4-neon-high"), "name": .string("Gemini Neon (High)")])]),
             ]),
-        ])
+        ], provider: .antigravity)
         let told = await client.sessionOptions(sessionID: "s")
         #expect(told.modelID == "gemini-4-neon" && told.availableModels.map(\.id) == ["gemini-4-neon", "gemini-4-carbon"])
         #expect(told.availableModels.first?.efforts == (order == "no effort" ? [] : [.low, .medium, .high, .xhigh]))
+    }
+
+    /// What `agy` 1.5.30 answers `session/new` with, and one model more that its older list says nothing of. The efforts
+    /// are those of the model in use.
+    private func antigravity(on model: String, efforts: [String]?) -> [String: JSONValue] {
+        let models   = ["gemini-4-neon", "gemini-4-carbon", "gemini-pro-orchestrator", "gemini-pro-orchestrator-neon", "claude-opus-5-5", "new"]
+        let variants = ["high", "xhigh", "medium", "low"].map { "gemini-4-neon-\($0)" }
+            + ["medium", "high", "low"].map { "gemini-4-carbon-\($0)" }
+            + ["gemini-pro-orchestrator-neon", "gemini-pro-orchestrator"]
+            + ["low", "medium", "high"].map { "claude-opus-5-5-\($0)" }
+        return [
+            "configOptions": .array([choice("model", "model", now: model, of: models)]
+                + (efforts.map { [choice("thought_level", "thought_level", now: "high", of: $0)] } ?? [])),
+            "models"       : .object([
+                "currentModelId" : .string("gemini-4-neon-high"),
+                "availableModels": .array(variants.map { .object(["modelId": .string($0), "name": .string($0)]) }),
+            ]),
+        ]
+    }
+
+    private func efforts(in client: ACPClient) async -> [String: [ReasoningEffort]] {
+        Dictionary(uniqueKeysWithValues: await client.sessionOptions(sessionID: "s").availableModels.map { ($0.id, $0.efforts) })
+    }
+
+    @Test("Each of Antigravity's models has its own efforts, whichever is in use, and one it says nothing of has none until it is")
+    func tellsAntigravitysEffortsApart() async throws {
+        let three: [ReasoningEffort] = [.low, .medium, .high]
+        var expected: [String: [ReasoningEffort]] = [
+            "gemini-4-neon": three + [.xhigh], "gemini-4-carbon": three, "claude-opus-5-5": three,
+            "gemini-pro-orchestrator": [], "gemini-pro-orchestrator-neon": [], "new": [],
+        ]
+        let (client, transport) = try await open(antigravity(on: "gemini-4-neon", efforts: ["low", "medium", "high", "xhigh"]), provider: .antigravity)
+        #expect(await efforts(in: client) == expected)
+
+        // From then on it only tells the options, without the older list.
+        func use(_ model: String, efforts: [String]?) async throws {
+            let options = antigravity(on: model, efforts: efforts)["configOptions"] ?? .null
+            try await transport.emitJSON(.object(["jsonrpc": .string("2.0"), "method": .string("session/update"), "params": .object([
+                "sessionId": .string("s"), "update": .object(["sessionUpdate": .string("config_option_update"), "configOptions": options]),
+            ])]))
+            while await client.sessionOptions(sessionID: "s").modelID != model { try await Task.sleep(for: .milliseconds(1)) }
+        }
+        // One without efforts takes them from no other.
+        try await use("gemini-pro-orchestrator", efforts: nil)
+        #expect(await efforts(in: client) == expected)
+        try await use("new", efforts: ["low", "deep"])
+        expected["new"] = [.low, try #require(ReasoningEffort(rawValue: "deep"))]
+        #expect(await efforts(in: client) == expected)
+        try await use("gemini-4-carbon", efforts: ["low", "medium", "high"])
+        #expect(await efforts(in: client) == expected)
+    }
+
+    @Test("An effort only another of Antigravity's models takes is not asked for")
+    func asksForNoEffortOfAnotherModel() async throws {
+        let (client, transport) = try await open(antigravity(on: "gemini-4-carbon", efforts: ["low", "medium", "high"]), provider: .antigravity)
+        try await client.configureSession(sessionID: "s", selection: ModelSelection(provider: .antigravity, model: "gemini-4-carbon", effort: .xhigh))
+        #expect(await asked(of: transport).isEmpty)
+        try await client.configureSession(sessionID: "s", selection: ModelSelection(provider: .antigravity, model: "gemini-4-neon", effort: .xhigh))
+        #expect(await asked(of: transport) == [
+            ["session/set_config_option", "model", "gemini-4-neon"],
+            ["session/set_config_option", "thought_level", "xhigh"],
+        ])
+    }
+
+    @Test("The models of other agents, and of an Antigravity without its older list, all have the efforts told beside them", arguments: [ModelProvider.claudeCode, .openCode, .antigravity])
+    func sharesTheEffortsOfOtherAgents(provider: ModelProvider) async throws {
+        var session = antigravity(on: "gemini-4-neon", efforts: ["low", "xhigh"])
+        if provider == .antigravity { session["models"] = nil }
+        let (client, _) = try await open(session, provider: provider)
+        #expect(Set(await efforts(in: client).values) == [[.low, .xhigh]])
     }
 
     @Test("A session is in the mode that was chosen, and back in its first when none is any more")

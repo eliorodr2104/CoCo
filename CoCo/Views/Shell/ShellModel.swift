@@ -124,6 +124,9 @@ final class ShellModel {
         conversation.projectIDProvider = { [weak sidebar] id in
             sidebar?.project(ofChat: id)?.id
         }
+        conversation.isNewChat = { [weak self] id in
+            id == self?.newChatID
+        }
         conversation.onFirstMessage = { [weak self] id, text in
             guard let self else { return }
 
@@ -279,19 +282,9 @@ final class ShellModel {
         choose(provider)
     }
 
-    /// Selects the first model of `provider`, as it is before anybody chooses.
+    /// Selects `provider`, as it is before anybody chooses a model: the composer finds the one to begin with.
     private func choose(_ provider: ModelProvider) {
-        let composer = conversation.composer
-        let info     = composer.catalogues[provider]?.first
-        guard let model = info?.id ?? provider.defaultModels.first else { return }
-
-        composer.selectModel(
-            ModelSelection(
-                provider: provider,
-                model   : model,
-                effort  : info?.startingEffort ?? .medium
-            )
-        )
+        conversation.composer.selectModel(ModelSelection(provider: provider, model: ""))
     }
 
     // MARK: History
