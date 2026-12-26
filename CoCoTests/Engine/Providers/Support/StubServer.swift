@@ -7,13 +7,17 @@ nonisolated final class StubServer: Sendable {
 
     enum Reply: Sendable {
         case answer(status: Int = 200, headers: [String: String] = [:], body: Data = Data())
+        case stream(status: Int = 200, headers: [String: String] = [:], chunks: [Data])
         case redirect(to: String)
         case failure(URLError.Code)
         case silence
     }
 
+    typealias Handler = @Sendable (URLRequest) -> Reply
+
     private struct Record {
-        var reply   : Reply
+        var reply   : Reply?
+        var handler : Handler?
         var requests: [URLRequest] = []
     }
 
@@ -28,7 +32,11 @@ nonisolated final class StubServer: Sendable {
     }
 
     init(_ reply: Reply) {
-        Self.records.withLock { $0[host] = Record(reply: reply) }
+        Self.records.withLock { $0[host] = Record(reply: reply, handler: nil) }
+    }
+
+    init(handler: @escaping Handler) {
+        Self.records.withLock { $0[host] = Record(reply: nil, handler: handler) }
     }
 
     convenience init(models: [String]) {
@@ -40,7 +48,32 @@ nonisolated final class StubServer: Sendable {
     }
 
     func reply(_ reply: Reply) {
-        Self.records.withLock { $0[host]?.reply = reply }
+        Self.records.withLock {
+            $0[host]?.handler = nil
+            $0[host]?.reply = reply
+        }
+    }
+
+    func handler(_ handler: @escaping Handler) {
+        Self.records.withLock {
+            $0[host]?.reply = nil
+            $0[host]?.handler = handler
+        }
+    }
+
+    static func body(of request: URLRequest) -> Data? {
+        if let body = request.httpBody { return body }
+        guard let stream = request.httpBodyStream else { return nil }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while stream.hasBytesAvailable {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            if count <= 0 { break }
+            data.append(buffer, count: count)
+        }
+        return data
     }
 
     static func list(_ ids: [String]) -> Data {
@@ -50,16 +83,26 @@ nonisolated final class StubServer: Sendable {
 
     /// Reaches stub servers only: any other address fails without leaving the process.
     static func client(timeout: TimeInterval = 10) -> CLIProxyClient {
-        CLIProxyClient(session: CLIProxyClient.makeSession(timeout: timeout, protocolClasses: [StubURLProtocol.self]))
+        CLIProxyClient(
+            session         : CLIProxyClient.makeSession(timeout: timeout, protocolClasses: [StubURLProtocol.self]),
+            streamingSession: CLIProxyClient.makeStreamingSession(requestTimeout: timeout, protocolClasses: [StubURLProtocol.self])
+        )
+    }
+
+    static func session(timeout: TimeInterval = 10) -> URLSession {
+        CLIProxyClient.makeSession(timeout: timeout, protocolClasses: [StubURLProtocol.self])
     }
 
     fileprivate static func receive(_ request: URLRequest) -> Reply {
-        records.withLock { records in
-            guard let host = request.url?.host(), records[host] != nil else { return .failure(.cannotFindHost) }
+        let entry: (Handler?, Reply?)? = records.withLock { records in
+            guard let host = request.url?.host(), records[host] != nil else { return nil }
 
             records[host]?.requests.append(request)
-            return records[host]?.reply ?? .silence
+            return (records[host]?.handler, records[host]?.reply)
         }
+        guard let entry else { return .failure(.cannotFindHost) }
+        if let handler = entry.0 { return handler(request) }
+        return entry.1 ?? .silence
     }
 }
 
@@ -77,6 +120,13 @@ nonisolated final class StubURLProtocol: URLProtocol {
                 guard let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers) else { return }
                 client.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
                 client.urlProtocol(self, didLoad: body)
+                client.urlProtocolDidFinishLoading(self)
+            case .stream(let status, let headers, let chunks):
+                guard let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers) else { return }
+                client.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                for chunk in chunks {
+                    client.urlProtocol(self, didLoad: chunk)
+                }
                 client.urlProtocolDidFinishLoading(self)
             case .redirect(let address):
                 guard let target = URL(string: address),

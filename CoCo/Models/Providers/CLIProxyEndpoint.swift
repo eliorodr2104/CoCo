@@ -48,6 +48,10 @@ nonisolated struct CLIProxyEndpoint: Sendable, Hashable {
             while path.last == "/" { path.removeLast() }
         }
         dropSlashes()
+        if path.lowercased().hasSuffix("/management.html") {
+            path.removeLast("/management.html".count)
+            dropSlashes()
+        }
         if path.hasSuffix("/v1") {
             path.removeLast(3)
             dropSlashes()
@@ -68,5 +72,26 @@ nonisolated struct CLIProxyEndpoint: Sendable, Hashable {
     /// The address of an OpenAI-compatible call, such as `models` or `chat/completions`.
     func url(for call: String) -> URL {
         baseURL.appending(path: "v1/\(call)")
+    }
+
+    /// CLIProxyAPI's unauthenticated liveness endpoint (`/healthz`).
+    func healthURL() -> URL {
+        baseURL.appending(path: "healthz")
+    }
+
+    /// Builds a validated CLIProxyAPI management URL while preserving query items safely.
+    func managementURL(
+        version   : CLIProxyManagementAPIVersion,
+        path      : String,
+        queryItems: [URLQueryItem] = []
+    ) -> URL {
+        let trimmed = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let url = baseURL.appending(path: "\(version.basePath)/\(trimmed)")
+        guard !queryItems.isEmpty,
+              var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return url
+        }
+        components.queryItems = queryItems
+        return components.url ?? url
     }
 }

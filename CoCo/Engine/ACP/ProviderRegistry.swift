@@ -34,7 +34,9 @@ actor ProviderRegistry {
         profileStore     : ProviderProfileStore? = nil,
         mcpStore         : MCPServerStore? = nil,
         clientFactory    : (@Sendable (ProviderProfile, (any ProviderPermissionHandling)?, ProviderDiagnosticsStore) -> any ProviderClientProtocol)? = nil,
-        secret           : (@Sendable (String) throws -> String)? = nil
+        secret           : (@Sendable (String) throws -> String)? = nil,
+        directClient     : CLIProxyClient? = nil,
+        onProxyTransition: (@Sendable () async -> Void)? = nil
     ) {
         self.profiles          = profiles
         self.mcpServers        = mcpServers
@@ -43,7 +45,8 @@ actor ProviderRegistry {
         self.profileStore      = profileStore
         self.mcpStore          = mcpStore
         #if os(macOS)
-        self.secret        = secret ?? { try KeychainSecretStore.secret(forRef: $0) }
+        let secret         = secret ?? { try KeychainSecretStore.secret(forRef: $0) }
+        self.secret        = secret
         self.clientFactory = clientFactory ?? { profile, handler, diagnostics in
             switch profile.bridge {
             case .acp:
@@ -74,6 +77,15 @@ actor ProviderRegistry {
                     ),
                     permissionHandler: handler,
                     modelProvider    : profile.modelProvider
+                )
+            case .openAICompatible:
+                CLIProxyDirectClient(
+                    provider                : profile.provider,
+                    config                  : profile.directConfig ?? CLIProxyDirectLaunchConfig(),
+                    client                  : directClient,
+                    diagnostics             : diagnostics,
+                    secret                  : { try? secret($0) },
+                    onAccountStateTransition: profile.provider == .cliProxy ? onProxyTransition : nil
                 )
             }
         }
@@ -115,8 +127,8 @@ actor ProviderRegistry {
 
     func profile(for provider: ModelProvider) -> ProviderProfile? {
         #if os(macOS)
-        if let kind = APIProfileKind(provider: provider), let settings = apiProfiles[kind], let tool = tool(of: settings) {
-            return settings.agentProfile(of: kind, through: tool)
+        if let kind = APIProfileKind(provider: provider), let settings = apiProfiles[kind] {
+            return settings.agentProfile(of: kind, through: tool(of: settings))
         }
         #endif
         return profiles[provider]
@@ -128,15 +140,21 @@ actor ProviderRegistry {
         _ settings: CLIProxyConfiguration,
         for kind  : APIProfileKind
     ) async {
-        let isKept = keepForTurns(kind.provider)
+        // Those started with the key of CLIProxyAPI, or that are to be, start again too.
+        let isExported = kind == .cliProxy && (settings.exportsKeyToCLIs || apiProfiles[kind]?.exportsKeyToCLIs == true)
+        let changed    = [kind.provider] + (isExported ? [.codex, .claudeCode] : [])
+        let idle       = changed.filter { !keepForTurns($0) }
         apiProfiles[kind] = settings
-        if !isKept {
-            await disconnect(provider: kind.provider)
+        for provider in idle {
+            await disconnect(provider: provider)
         }
     }
 
-    /// The person's own Claude or Codex, wherever they said it is. One reached through an ACP adapter cannot do it.
+    /// The person's own Claude or Codex, wherever they said it is. One reached through an ACP adapter cannot do it, and
+    /// a direct connection needs none.
     private func tool(of settings: CLIProxyConfiguration) -> ProviderProfile? {
+        guard !settings.isDirect else { return nil }
+
         let runner = settings.usedRunner
         let own    = profiles[runner.provider]
         return own?.bridge == runner.bridge ? own : ProviderProfile.defaultProfiles[runner.provider]
@@ -146,13 +164,31 @@ actor ProviderRegistry {
     /// What the agent is started with, the key of an API profile included: it goes to the client and is not kept.
     private func launchProfile(for provider: ModelProvider) throws(ProviderError) -> ProviderProfile {
         #if os(macOS)
-        if let kind = APIProfileKind(provider: provider), let settings = apiProfiles[kind], let tool = tool(of: settings) {
-            return try settings.launchProfile(of: kind, through: tool, secret: secret)
+        if let kind = APIProfileKind(provider: provider), let settings = apiProfiles[kind] {
+            return try settings.launchProfile(of: kind, through: tool(of: settings), secret: secret)
         }
         #endif
         guard let profile = profiles[provider] else { throw .unsupportedProvider(provider) }
+        #if os(macOS)
+        return givingProxyKey(to: profile)
+        #else
+        return profile
+        #endif
+    }
+
+    #if os(macOS)
+    /// Claude and Codex get the key of CLIProxyAPI only where the person asked for it, and never over one of their own.
+    private func givingProxyKey(to profile: ProviderProfile) -> ProviderProfile {
+        let variable = "CLIPROXY_API_KEY"
+        guard profile.provider == .codex || profile.provider == .claudeCode,
+              let proxy = apiProfiles[.cliProxy], proxy.exportsKeyToCLIs, let origin = proxy.keyOrigin,
+              profile.environment[variable] == nil, ProcessInfo.processInfo.environment[variable] == nil else { return profile }
+
+        var profile = profile
+        profile.environment[variable] = try? secret(CLIProxyKeychain.ref(for: origin))
         return profile
     }
+    #endif
 
     /// What the agent that answers now was started with: the profile in use, unless it changed under a turn.
     func connectedProfile(for provider: ModelProvider) -> ProviderProfile? {
@@ -257,6 +293,9 @@ actor ProviderRegistry {
         capabilities: ProviderCapabilities
     ) throws(ProviderError) -> [MCPServerConfig] {
         let bridge  = connectedProfile(for: provider)?.bridge ?? .acp
+        // A direct connection has no tools: the secrets of theirs are not read for nothing.
+        guard bridge != .openAICompatible else { return [] }
+
         let servers = MCPServerResolver.resolve(
             global      : mcpServers,
             project     : projectID.flatMap { projectMCP[$0] } ?? [],

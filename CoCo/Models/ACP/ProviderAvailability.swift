@@ -55,9 +55,10 @@ nonisolated enum ProviderAvailability: Sendable, Hashable {
         bridge      : ProviderProfile.BridgeKind?
     ) -> String {
         switch bridge {
-        case .acp:                   "ACP"
-        case .claudeCLI, .codexCLI:  "CLI"
-        case nil:                    provider == .ollama ? "Local" : "API"
+        case .acp:                  "ACP"
+        case .claudeCLI, .codexCLI: "CLI"
+        case .openAICompatible:     "Direct"
+        case nil:                   provider == .ollama ? "Local" : "API"
         }
     }
 }

@@ -172,6 +172,50 @@ final class APIProfileRoutingTests {
         await own.disconnect()
     }
 
+    // MARK: - Direct API
+
+    @Test("A direct connection starts no tool, lists the server's models and sends chats there with the key")
+    func direct() async throws {
+        let server = StubServer { request in
+            if request.url?.path == "/v1/chat/completions" {
+                let body = """
+                {"id":"chatcmpl-1","model":"gpt-4.1","choices":[{"index":0,"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":2}}
+                """
+                return .answer(headers: ["Content-Type": "application/json"], body: Data(body.utf8))
+            }
+            return .answer(body: StubServer.list(["gpt-4.1"]))
+        }
+        let origin = server.address + ":443"
+        let registry = ProviderRegistry(
+            secret      : { _ in Self.key },
+            directClient: StubServer.client()
+        )
+        var config = settings(.claude, address: server.address + "/v1", keyOrigin: origin)
+        config.connectsDirectly = true
+        config.prefersStreaming = false
+        await registry.setAPIProfile(config, for: .cliProxy)
+
+        let client = try await registry.connect(provider: .cliProxy, for: UUID())
+        #expect(client is CLIProxyDirectClient && client.provider == .cliProxy)
+        #expect(await registry.profile(for: .cliProxy)?.bridge == .openAICompatible)
+        #expect(await registry.profile(for: .cliProxy)?.directConfig == nil)
+        #expect(await registry.profile(for: .cliProxy)?.environment.isEmpty == true)
+
+        let sessionID = try await client.newSession(cwd: folder.path, mcpServers: [])
+        try await client.configureSession(
+            sessionID: sessionID,
+            selection: ModelSelection(provider: .cliProxy, model: "gpt-4.1")
+        )
+        let stopReason = try await client.prompt(sessionID: sessionID, blocks: [.text("hello")])
+        #expect(stopReason == "end_turn")
+        let chatRequest = try #require(server.requests.first { $0.url?.path == "/v1/chat/completions" })
+        #expect(chatRequest.httpMethod == "POST")
+        #expect(chatRequest.value(forHTTPHeaderField: "Authorization") == "Bearer \(Self.key)")
+        // The model menu reads them the way it does those of every other provider.
+        #expect(try await registry.listModels(of: .cliProxy).map(\.id) == ["gpt-4.1"])
+        await registry.disconnectAll()
+    }
+
     // MARK: - What is refused
 
     @Test("Nothing is started and no key is read for a server that may not have it", arguments: [
@@ -338,6 +382,50 @@ final class APIProfileRoutingTests {
         #expect(model.conversation.composer.offeredProviders.filter { APIProfileKind(provider: $0) != nil } == [.ollama])
         // Not tested yet, so no name is made up.
         #expect(model.conversation.composer.catalogues[.ollama]?.map(\.id) == [""])
+    }
+
+    @Test("Codex and Claude start again when the key they are given changes, but not under a turn")
+    func exportedKeyChange() async throws {
+        let codex    = Client(provider: .codex)
+        let claude   = Client(provider: .claudeCode)
+        let registry = ProviderRegistry(
+            profiles     : [
+                .codex     : ProviderProfile(provider: .codex, bridge: .codexCLI, executable: "codex"),
+                .claudeCode: ProviderProfile(provider: .claudeCode, bridge: .claudeCLI, executable: "claude"),
+            ],
+            clientFactory: { profile, _, _ in profile.provider == .codex ? codex : claude },
+            secret       : { _ in Self.key }
+        )
+        let turn = UUID()
+        _ = try await registry.connect(provider: .codex, for: turn)
+        _ = try await registry.connect(provider: .claudeCode)
+
+        // They are not given it unless asked: nothing about the server is their business.
+        var proxy = settings(.claude)
+        await registry.setAPIProfile(proxy, for: .cliProxy)
+        #expect(await claude.connectionState().isReady)
+
+        proxy.exportEnvKeyToCLIs = true
+        await registry.setAPIProfile(proxy, for: .cliProxy)
+        #expect(await codex.connectionState().isReady)
+        #expect(await claude.connectionState() == .disconnected)
+        await registry.endTurn(turn)
+        #expect(await codex.connectionState() == .disconnected)
+    }
+
+    @Test("The person's own Codex gets the key of CLIProxyAPI only when that is turned on", arguments: [nil, false, true])
+    func exportedKey(isOn: Bool?) async throws {
+        let tool     = try tool(.codex)
+        let registry = registry(.codex, tool: tool) { _ in Self.key }
+        var proxy    = settings(.claude)
+        proxy.exportEnvKeyToCLIs = isOn
+        await registry.setAPIProfile(proxy, for: .cliProxy)
+
+        let client = try await registry.connect(provider: .codex, for: UUID())
+        _ = try await client.newSession(cwd: folder.path, mcpServers: [])
+        #expect(await registry.profile(for: .codex)?.environment["CLIPROXY_API_KEY"] == nil)
+        await registry.disconnectAll()
+        #expect(try written("env", by: tool).contains("CLIPROXY_API_KEY=\(Self.key)") == (isOn == true))
     }
 }
 #endif

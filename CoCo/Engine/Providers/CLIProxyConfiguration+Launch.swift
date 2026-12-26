@@ -1,29 +1,31 @@
 #if os(macOS)
 import Foundation
 
-/// How the command line tool of a profile is started so that it talks to the profile's server and to no other.
+/// How a profile is started so that it talks to its server and to no other: through a command line tool, or directly.
 nonisolated extension CLIProxyConfiguration {
 
-    /// Which tool, and where it is. Without the address or the key: this one may be shown and compared.
+    /// Which tool, and where it is; none for a direct connection. Without the address or the key: this one may be
+    /// shown and compared.
     func agentProfile(
         of kind     : APIProfileKind,
-        through tool: ProviderProfile
+        through tool: ProviderProfile?
     ) -> ProviderProfile {
         ProviderProfile(
             provider   : kind.provider,
-            bridge     : usedRunner.bridge,
+            bridge     : isDirect ? .openAICompatible : usedRunner.bridge,
             displayName: kind.title,
-            executable : tool.executable,
-            arguments  : tool.arguments,
-            environment: tool.environment
+            executable : tool?.executable ?? "",
+            arguments  : tool?.arguments ?? [],
+            environment: tool?.environment ?? [:]
         )
     }
 
-    /// The same, ready to start. The key is only in the environment, and only when it was saved for this very server.
+    /// The same, ready to start. The key is only in the environment, or for a direct connection only its Keychain
+    /// reference is there, and only when it was saved for this very server.
     /// `secret` reads the Keychain; it is not asked when nothing can be started.
     func launchProfile<Failure: Error>(
         of kind     : APIProfileKind,
-        through tool: ProviderProfile,
+        through tool: ProviderProfile?,
         secret      : (String) throws(Failure) -> String
     ) throws(ProviderError) -> ProviderProfile {
         let name = kind.title
@@ -44,6 +46,13 @@ nonisolated extension CLIProxyConfiguration {
                 "The API key saved for \(earlier) is not sent to \(endpoint.origin). "
                     + "Confirm it for this server, or enter another, in Settings → Providers."
             )
+        }
+
+        if isDirect {
+            return try directLaunchProfile(of: kind, secret: secret)
+        }
+        guard let tool else {
+            throw .notReady("\(usedRunner.title) is not available to run \(name).")
         }
         var key: String?
         if hasUsableKey {
@@ -66,6 +75,62 @@ nonisolated extension CLIProxyConfiguration {
                 )
                 profile.environment[CodexModelProvider.keyVariable] = key
         }
+        return profile
+    }
+
+    private func directLaunchProfile<Failure: Error>(
+        of kind: APIProfileKind,
+        secret : (String) throws(Failure) -> String
+    ) throws(ProviderError) -> ProviderProfile {
+        let name = kind.title
+        var accounts: [CLIProxyDirectLaunchConfig.Account] = []
+        for account in effectiveAccounts {
+            let endpoint: CLIProxyEndpoint
+            do {
+                endpoint = try CLIProxyEndpoint(account.baseURLString)
+            } catch {
+                throw .notReady("The address of \(account.label) cannot be used. \(error.localizedDescription)")
+            }
+            var keyRef: String?
+            if account.isEnabled {
+                if let earlier = account.strandedKeyOrigin {
+                    throw .notReady(
+                        "The API key saved for \(earlier) is not sent to \(endpoint.origin). "
+                            + "Confirm it for this server, or enter another, in Settings → Providers."
+                    )
+                }
+                if account.hasUsableKey {
+                    let ref = CLIProxyKeychain.ref(for: endpoint.origin, scope: account.keychainScope(for: kind))
+                    // Only whether it can be read: the profile keeps its name and not the key.
+                    do {
+                        _ = try secret(ref)
+                    } catch {
+                        throw .notReady("The API key of \(name) could not be read. \(error.localizedDescription)")
+                    }
+                    keyRef = ref
+                }
+            }
+            accounts.append(CLIProxyDirectLaunchConfig.Account(
+                id           : account.id,
+                label        : account.label,
+                baseURLString: endpoint.baseURL.absoluteString,
+                keyRef       : keyRef,
+                isEnabled    : account.isEnabled
+            ))
+        }
+        guard accounts.contains(where: \.isEnabled) else {
+            throw .notReady("All accounts for \(name) are disabled. Enable one in Settings → Providers.")
+        }
+
+        var profile = agentProfile(of: kind, through: nil)
+        profile.directConfig = CLIProxyDirectLaunchConfig(
+            accounts             : accounts,
+            routingStrategy      : effectiveRoutingStrategy,
+            fixedAccountID       : fixedAccountID,
+            prefersStreaming     : effectivePrefersStreaming,
+            requestTimeoutSeconds: effectiveTimeoutSeconds,
+            maxRetryAttempts     : effectiveMaxRetries
+        )
         return profile
     }
 
