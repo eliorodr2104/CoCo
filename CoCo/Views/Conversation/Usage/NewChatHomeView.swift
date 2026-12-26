@@ -1,28 +1,19 @@
 #if os(macOS)
 import SwiftUI
 
-/// What an empty chat shows over the composer: the usage history when there is enough of it, a few
-/// words otherwise. It decides once, when the chat opens, so nothing swaps under the reader's eyes.
+/// What an empty chat shows over the composer: a greeting, and under it the usage history as far as there is one. It
+/// decides once, when the chat opens, so nothing swaps under the reader's eyes.
 struct NewChatHomeView: View {
-
-    private enum Home {
-
-        case welcome
-        case usage(UsageDigest)
-    }
 
     let services   : AppServices
     let projectName: String?
 
-    /// `nil` for the moment it takes to read what is on disk at launch.
-    @State
-    private var home: Home?
+    @Environment(\.departureMarks)
+    private var departureMarks
 
-    init(services: AppServices, projectName: String?) {
-        self.services    = services
-        self.projectName = projectName
-        _home            = State(initialValue: services.isRestored ? Self.home(services) : nil)
-    }
+    /// `nil` for the moment it takes to read what is on disk.
+    @State
+    private var home: NewChatHome?
 
     var body: some View {
         // It takes the room it is given and asks for none. The window asks for the smallest size of all that is in it at
@@ -30,18 +21,26 @@ struct NewChatHomeView: View {
         Color.clear
             .allowsHitTesting(false)
             .overlay {
-                switch home {
-                    case .usage(let digest):
-                        UsageHomeView(digest: digest, projectName: projectName)
-                    case .welcome:
-                        EmptyChatWelcomeView(projectName: projectName)
+                if let home {
+                    let greeting = UsageGreeting(isReturning: home.isReturning, hasProject: projectName != nil)
+                    if let tally = home.tally {
+                        UsageHomeView(greeting: greeting, tally: tally, digest: home.digest)
+                    } else {
+                        UsageWelcomeView(greeting: greeting)
                             .allowsHitTesting(false)
-                    case nil:
-                        EmptyView()
+                    }
                 }
             }
-            .onChange(of: services.isRestored) {
-                home = home ?? Self.home(services)
+            // After onboarding it has to be in the picture taken of the window, which does not wait for the history.
+            .onAppear {
+                if departureMarks?.isCovering == true, services.isRestored, home == nil {
+                    home = NewChatHome(digest: sample ?? services.usageDigest)
+                }
+            }
+            .task(id: services.isRestored) {
+                guard services.isRestored, home == nil else { return }
+
+                home = await readHome()
             }
             // Someone turning it on or off in Settings expects to see it.
             .onChange(of: services.showsUsageOnNewChat) {
@@ -49,23 +48,35 @@ struct NewChatHomeView: View {
 
                 Task {
                     await services.refreshUsageDigest()
-                    home = Self.home(services)
+                    home = await readHome()
                 }
             }
             #if DEBUG
             .onChange(of: services.debugPreview.showsSampleUsageDashboard) {
-                home = Self.home(services)
+                Task { home = await readHome() }
             }
             #endif
     }
 
-    private static func home(_ services: AppServices) -> Home {
+    /// Made-up history from the Debug menu.
+    private var sample: UsageDigest? {
         #if DEBUG
-        if services.debugPreview.showsSampleUsageDashboard, let sample = DebugSamples.usageDigest() {
-            return .usage(sample)
-        }
+        services.debugPreview.showsSampleUsageDashboard ? DebugSamples.usageDigest() : nil
+        #else
+        nil
         #endif
-        return services.usageDigest.map { .usage($0) } ?? .welcome
+    }
+
+    private func readHome() async -> NewChatHome {
+        if let sample {
+            return NewChatHome(digest: sample)
+        }
+        return await NewChatHome(
+            own         : services.usageLedger.days(),
+            imported    : services.importedUsage.days(),
+            digest      : services.usageDigest,
+            showsFigures: services.showsUsageOnNewChat
+        )
     }
 }
 #endif

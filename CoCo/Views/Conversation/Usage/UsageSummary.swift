@@ -5,8 +5,17 @@ import SwiftUI
 /// at its foot.
 struct UsageSummary: View {
 
-    let digest: UsageDigest
-    let axis  : Axis
+    private let tally: UsageTally
+    private let axis : Axis
+
+    init(tally: UsageTally, axis: Axis) {
+        self.tally = tally
+        self.axis  = axis
+    }
+
+    init(digest: UsageDigest, axis: Axis) {
+        self.init(tally: UsageTally(digest), axis: axis)
+    }
 
     var body: some View {
         switch axis {
@@ -28,13 +37,13 @@ struct UsageSummary: View {
     }
 
     private func turns(size: CGFloat) -> some View {
-        figure(digest.turns.formatted(), digest.turns == 1 ? "turn" : "turns", size: size)
+        figure(tally.turns.formatted(), tally.turns == 1 ? "turn" : "turns", size: size)
     }
 
     @ViewBuilder
     private func others(size: CGFloat) -> some View {
-        figure(digest.activeDays.formatted(), "active days", size: size)
-        if let tokens = digest.tokens {
+        figure(tally.activeDays.formatted(), tally.activeDays == 1 ? "active day" : "active days", size: size)
+        if let tokens = tally.tokens {
             figure(
                 tokens.formatted(.number.notation(.compactName).precision(.significantDigits(1...3))),
                 "tokens",

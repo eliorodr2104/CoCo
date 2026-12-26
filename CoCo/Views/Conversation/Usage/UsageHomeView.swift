@@ -1,109 +1,113 @@
 #if os(macOS)
 import SwiftUI
 
-/// The usage history over the composer, drawn straight on the window's ground: light in dark
-/// appearances, ink in light ones, one accent in both. What does not fit is left out whole, so it never
-/// scrolls.
+/// The greeting and the usage history over the composer, drawn straight on the window's ground: light in dark
+/// appearances, ink in light ones, one accent in both. What does not fit is left out whole, from the bottom up, so
+/// it never scrolls.
 struct UsageHomeView: View {
 
-    /// With the heatmap and the gap, as wide as the composer under it.
-    private static let sideWidth: CGFloat = 184
-    private static let columnGap: CGFloat = 40
-    private static let rowGap   : CGFloat = 32
-    private static let width    : CGFloat = UsageHeatmap.width + columnGap + sideWidth
+    let greeting: UsageGreeting
+    let tally   : UsageTally
+    /// `nil` while there is too little for the charts: the figures stand alone then.
+    let digest  : UsageDigest?
 
-    let digest     : UsageDigest
-    let projectName: String?
+    /// `nil` until the pane is measured.
+    @State
+    private var layout: UsageHomeLayout?
 
     @State
     private var hasEntered = false
 
-    private var hasDetails: Bool {
-        !digest.agents.isEmpty || !digest.models.isEmpty
+    private var lowestRow: UsageHomeLayout.Row {
+        guard let digest else { return .numbers }
+
+        return digest.agents.isEmpty && digest.models.isEmpty ? .heatmap : .details
     }
 
     var body: some View {
-        ViewThatFits {
-            wide(heading: true, details: hasDetails)
-            wide(heading: false, details: hasDetails)
-            wide(heading: true, details: false)
-            wide(heading: false, details: false)
-            narrow(details: !digest.agents.isEmpty)
-            narrow(details: false)
-            row(0) { UsageSummary(digest: digest, axis: .horizontal) }
-            Color.clear
-        }
-        .padding(.horizontal, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear { hasEntered = true }
+        // Only this follows the size of the pane. The rows lie over it and hear of a size when it changes the layout.
+        Color.clear
+            .allowsHitTesting(false)
+            .onGeometryChange(for: UsageHomeLayout.self) { [lowestRow] proxy in
+                UsageHomeLayout(fitting: proxy.size, lowest: lowestRow)
+            } action: { fitting in
+                layout = fitting
+            }
+            .id(lowestRow)
+            .overlay {
+                if let layout {
+                    rows(in: layout)
+                        .modifier(UsagePaneCentering(height: layout.size.height))
+                        .id(layout.isWide)
+                        .transition(.opacity)
+                        .onAppear { hasEntered = true }
+                }
+            }
+            .animation(.easeOut(duration: 0.2), value: layout?.isWide)
     }
 
-    private func wide(heading: Bool, details: Bool) -> some View {
-        VStack(alignment: .leading, spacing: Self.rowGap) {
-            if heading {
-                row(0) { title }
-            }
-            row(1) {
-                HStack(alignment: .top, spacing: Self.columnGap) {
-                    UsageHeatmap(days: digest.days)
-                    UsageSummary(digest: digest, axis: .vertical)
-                        .frame(width: Self.sideWidth, alignment: .leading)
-                }
-                // The figures end where the heatmap does.
-                .fixedSize()
-            }
-            if details {
-                row(2) {
-                    HStack(alignment: .top, spacing: Self.columnGap) {
-                        if !digest.agents.isEmpty {
-                            UsageTrend(agents: digest.agents)
-                                .frame(width: digest.models.isEmpty ? Self.width : UsageHeatmap.width)
-                        }
-                        if !digest.models.isEmpty {
-                            UsageModels(models: digest.models)
-                                .frame(width: digest.agents.isEmpty ? Self.width : Self.sideWidth)
+    private func rows(in layout: UsageHomeLayout) -> some View {
+        ZStack(alignment: digest == nil ? .top : .topLeading) {
+            row(.greeting, in: layout) { heading }
+            row(.numbers, in: layout) { UsageSummary(tally: tally, axis: .horizontal) }
+            if let digest {
+                row(.heatmap, in: layout) {
+                    HStack(alignment: .top, spacing: UsageHomeLayout.columnGap) {
+                        UsageHeatmap(days: digest.days)
+                        if layout.isWide {
+                            UsageSummary(tally: tally, axis: .vertical)
+                                .frame(width: UsageHomeLayout.sideWidth, alignment: .leading)
                         }
                     }
+                    // The figures end where the heatmap does.
+                    .fixedSize()
+                }
+                if lowestRow == .details {
+                    row(.details, in: layout) { details(of: digest, in: layout) }
                 }
             }
         }
-        .fixedSize()
-        .padding(.vertical, 12)
-    }
-
-    private func narrow(details: Bool) -> some View {
-        VStack(alignment: .leading, spacing: Self.rowGap) {
-            row(0) { UsageSummary(digest: digest, axis: .horizontal) }
-            row(1) { UsageHeatmap(days: digest.days) }
-            if details {
-                row(2) {
-                    UsageTrend(agents: digest.agents)
-                        .frame(width: UsageHeatmap.width)
-                }
-            }
-        }
-        .fixedSize()
-        .padding(.vertical, 12)
+        .frame(
+            width    : layout.size.width,
+            height   : layout.size.height,
+            alignment: digest == nil ? .top : .topLeading
+        )
     }
 
     private func row(
-        _ order: Int,
+        _ row: UsageHomeLayout.Row,
+        in layout: UsageHomeLayout,
         @ViewBuilder content: () -> some View
     ) -> some View {
-        content().modifier(UsageEntrance(order: order, hasEntered: hasEntered))
+        content()
+            .modifier(UsageEntrance(order: layout.order(of: row), hasEntered: hasEntered))
+            .modifier(UsageRowPresence(isShown: layout.shows(row), top: layout.top(of: row)))
     }
 
-    private var title: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("What should we build?")
-                .font(.system(size: 26, weight: .bold))
+    private var heading: some View {
+        VStack(alignment: digest == nil ? .center : .leading, spacing: 4) {
+            Text(greeting.title)
+                .font(.system(size: 26, weight: .semibold))
                 .tracking(-0.4)
                 .accessibilityAddTraits(.isHeader)
 
-            if projectName == nil {
-                Text("Choose a project folder below to start.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
+            Text(greeting.detail)
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+        }
+        .lineLimit(1)
+    }
+
+    private func details(of digest: UsageDigest, in layout: UsageHomeLayout) -> some View {
+        HStack(alignment: .top, spacing: UsageHomeLayout.columnGap) {
+            if !digest.agents.isEmpty {
+                UsageTrend(agents: digest.agents)
+                    .frame(width: layout.isWide && digest.models.isEmpty ? layout.size.width : UsageHeatmap.width)
+            }
+            // In a narrow pane they show when there are no agents to compare.
+            if !digest.models.isEmpty, layout.isWide || digest.agents.isEmpty {
+                UsageModels(models: digest.models)
+                    .frame(width: digest.agents.isEmpty ? layout.size.width : UsageHomeLayout.sideWidth)
             }
         }
     }

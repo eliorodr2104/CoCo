@@ -1,7 +1,7 @@
 #if os(macOS)
 import SwiftUI
 
-/// Brings a row of the dashboard up into its place, a little after the one above it. The rows are only moved and
+/// Brings a row of the dashboard up into its place, a little after the one above it: the greeting leads. The rows are only moved and
 /// faded: a blur would draw every chart again at each frame.
 struct UsageEntrance: ViewModifier {
 

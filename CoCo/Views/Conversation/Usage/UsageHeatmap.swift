@@ -7,8 +7,8 @@ import SwiftUI
 struct UsageHeatmap: View {
 
     private static let cell   : CGFloat = 13
-    private static let pitch  : CGFloat = 16
-    static let width          : CGFloat = CGFloat(UsageDigest.weeks) * pitch
+    private nonisolated static let pitch: CGFloat = 16
+    nonisolated static let width: CGFloat = CGFloat(UsageDigest.weeks) * pitch
     private static let height : CGFloat = 7 * pitch
 
     let days: [UsageDigest.Day]
