@@ -19,7 +19,8 @@ struct APIProfileServerStep: View {
                 symbol     : "link",
                 placeholder: store.kind.suggestedBaseURL.isEmpty ? "https://…" : store.kind.suggestedBaseURL,
                 text       : $draft.address,
-                error      : draft.problem?.localizedDescription
+                error      : draft.problem?.localizedDescription,
+                owner      : store.kind
             ) {
                 ProviderIconButton(title: "Save Base URL", symbol: "checkmark", look: .prominent, action: save)
                     .disabled(!draft.canBeSaved(over: store.configuration))

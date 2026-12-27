@@ -41,11 +41,6 @@ nonisolated struct ProviderAgent: Sendable, Equatable {
         return result.executable.isEmpty ? "Not available in chats yet" : result.executable
     }
 
-    /// The whole line it is started with.
-    var commandLine: String? {
-        profile.map { ([$0.executable] + $0.arguments).joined(separator: " ") }
-    }
-
     var adapter: ACPAdapterRecommendation? {
         ACPAdapterRecommendation.recommendation(for: provider)
     }

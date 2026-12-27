@@ -11,6 +11,8 @@ struct ProviderKeyField: View {
     var prompt = "Paste your API key"
     /// Off under a heading that already names the key.
     var showsTitle = true
+    /// Whose key it is. Once it is another's, nobody is typing in it any more, and it is hidden again.
+    var owner: APIProfileKind?
     /// Nil where the key is saved together with what is around the field.
     var onSave: (() -> Void)?
 
@@ -50,6 +52,10 @@ struct ProviderKeyField: View {
                 ProviderIconButton(title: "Save Key in Keychain", symbol: "checkmark", look: .prominent, action: save)
                     .disabled(isEmpty)
             }
+        }
+        .onChange(of: owner) {
+            isFocused  = false
+            isRevealed = false
         }
         // The next one typed starts hidden.
         .onChange(of: key.isEmpty) { _, isEmpty in

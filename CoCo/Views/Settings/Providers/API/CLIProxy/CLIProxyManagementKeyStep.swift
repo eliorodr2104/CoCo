@@ -8,11 +8,8 @@ struct CLIProxyManagementKeyStep: View {
     let state: ProviderStep.State
     let draft: APIProfileDraft
 
-    @State
-    private var keyDraft = ""
-
-    @State
-    private var isReplacing = false
+    @Binding
+    var entry: APIProfileKeyEntry
 
     @State
     private var isAskingToRemove = false
@@ -23,12 +20,17 @@ struct CLIProxyManagementKeyStep: View {
     @Environment(\.colorScheme)
     private var colorScheme
 
+    @Environment(\.accessibilityReduceMotion)
+    private var reducesMotion
+
     private var configuration: CLIProxyConfiguration { store.configuration }
 
     var body: some View {
+        let swap = AnyTransition.providerSwap(reducesMotion: reducesMotion)
+
         APIProfileStepRow(number: 4, title: SettingsItem.proxyManagementKey.title, state: state, item: .proxyManagementKey) {
             HStack(spacing: 8) {
-                if isReplacing {
+                if entry.isReplacing {
                     ProviderIconButton(title: "Keep the Saved Key", symbol: "xmark", action: endEntry)
                 } else if configuration.managementKeyOrigin != nil {
                     if configuration.strandedManagementKeyOrigin != nil {
@@ -37,7 +39,7 @@ struct CLIProxyManagementKeyStep: View {
                         }
                         .disabled(!draft.allowsKey(for: configuration))
                     }
-                    ProviderIconButton(title: "Replace Key…", symbol: "pencil") { isReplacing = true }
+                    ProviderIconButton(title: "Replace Key…", symbol: "pencil") { entry.isReplacing = true }
                     ProviderIconButton(title: "Remove Key…", symbol: "trash", look: .destructive) { isAskingToRemove = true }
                 }
             }
@@ -49,23 +51,27 @@ struct CLIProxyManagementKeyStep: View {
                 Text("It is deleted from your macOS Keychain, and account limits are no longer shown.")
             }
         } content: {
-            if !isReplacing, let earlier = configuration.strandedManagementKeyOrigin {
+            if !entry.isReplacing, let earlier = configuration.strandedManagementKeyOrigin {
                 stranded(earlier)
-            } else if !isReplacing, let origin = configuration.managementKeyOrigin {
+                    .transition(swap)
+            } else if !entry.isReplacing, let origin = configuration.managementKeyOrigin {
                 APIProfileKeyPlace(origin: origin)
+                    .transition(swap)
             } else if draft.allowsKey(for: configuration) {
                 ProviderKeyField(
-                    key       : $keyDraft,
+                    key       : $entry.text,
                     title     : "Management key",
                     prompt    : "Paste it to see account limits",
                     showsTitle: false,
                     onSave    : save
                 )
-                    .help("Kept in your macOS Keychain, and sent only to this server")
+                .help("Kept in your macOS Keychain, and sent only to this server")
+                .transition(swap)
             } else {
                 Text("Save the base URL first.")
                     .font(.system(size: 12))
                     .foregroundStyle(SettingsInk.quiet)
+                    .transition(swap)
             }
 
             if let error = store.managementKeyError {
@@ -73,9 +79,6 @@ struct CLIProxyManagementKeyStep: View {
             }
         }
         .disabled(store.isChangingKey)
-        // What was typed for one server is not for the next.
-        .onChange(of: configuration.managementKeyOrigin, endEntry)
-        .onChange(of: configuration.baseURLString, endEntry)
     }
 
     private func stranded(_ earlier: String) -> some View {
@@ -89,13 +92,12 @@ struct CLIProxyManagementKeyStep: View {
 
     private func save() {
         Task {
-            if await store.saveManagementKey(keyDraft) { endEntry() }
+            if await store.saveManagementKey(entry.text) { endEntry() }
         }
     }
 
     private func endEntry() {
-        keyDraft    = ""
-        isReplacing = false
+        entry = APIProfileKeyEntry()
     }
 }
 #endif

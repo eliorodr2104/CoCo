@@ -34,6 +34,10 @@ struct APIProfileStepRow<Accessory: View, Content: View>: View {
         }
         .padding(.vertical, 8)
         .settingsBlock()
+        // What is on its way out does not reach into the next row.
+        .clipped()
+        // It moves as one: parts of it with an animation of their own would lag behind the rest.
+        .geometryGroup()
         .settingsLanding(item, cornerRadius: CoCoRadii.control)
         .accessibilityElement(children: .contain)
     }

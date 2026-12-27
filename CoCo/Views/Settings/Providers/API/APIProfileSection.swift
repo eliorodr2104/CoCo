@@ -13,80 +13,114 @@ struct APIProfileSection: View {
     var kind: APIProfileKind
 
     @State
-    private var draft = APIProfileDraft()
+    private var drafts = APIProfileDrafts()
 
     @Environment(\.accessibilityReduceMotion)
     private var reducesMotion
 
     private var configuration: CLIProxyConfiguration { store.configuration }
 
+    private var shown: APIProfileDrafts.Shown {
+        APIProfileDrafts.Shown(kind: store.kind, configuration: configuration)
+    }
+
+    private var steps: APIProfileSteps {
+        APIProfileSteps(kind: store.kind, configuration: configuration, state: store.state, limits: store.limitsState)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: SettingsRowMetrics.sectionGap) {
+        VStack(alignment: .leading, spacing: 0) {
             profile
 
-            // There is nothing to share or to count before there is a server.
-            if store.kind == .cliProxy, configuration.endpoint != nil {
-                CLIProxyRoutingSection(store: store)
-                    .transition(.opacity)
-                CLIProxyLimitsSection(store: store)
-                    .transition(.opacity)
+            ProviderReveal(isShown: steps.hasAccounts) {
+                VStack(alignment: .leading, spacing: SettingsRowMetrics.sectionGap) {
+                    CLIProxyRoutingSection(store: store)
+                    CLIProxyLimitsSection(store: store)
+                }
+                .padding(.top, SettingsRowMetrics.sectionGap)
             }
         }
         .disabled(!store.isLoaded)
-        .animation(reducesMotion ? nil : .smooth(duration: 0.3), value: store.kind)
-        .animation(reducesMotion ? nil : .smooth(duration: 0.3), value: configuration)
-        .onChange(of: configuration.baseURLString, initial: true, showAddress)
-        .onChange(of: store.kind, showAddress)
+        .animation(reducesMotion ? nil : .smooth(duration: 0.32), value: shown)
+        .onChange(of: shown) { old, new in drafts.settle(from: old, to: new) }
     }
 
+    /// The card is the same one for every server: its rows stay where they are and only what they say changes. What
+    /// only some servers have opens and closes inside the row it follows.
     private var profile: some View {
-        let steps = APIProfileSteps(kind: store.kind, configuration: configuration, state: store.state, limits: store.limitsState)
+        let kind  = store.kind
+        let shown = shown
+        let steps = steps
+        let draft = drafts[shown]
 
-        return SettingsSection(
-            title: "API Profiles",
-            item : .agent(store.kind.provider)
-        ) {
+        return SettingsSection(title: "API Profiles") {
             APIProfilePresets(stores: stores, selection: $kind)
-
-            SettingsRow(.proxyServer) {
-                HStack(spacing: 12) {
-                    // That it is on, the switch says.
-                    if store.badge != .on {
-                        ProviderBadgeView(badge: store.badge)
-                            .transition(.opacity)
+                // A place to land for each. As the name of the whole card it would make it another card each time.
+                .overlay {
+                    ForEach(stores, id: \.kind) { store in
+                        Color.clear
+                            .settingsLanding(.agent(store.kind.provider), cornerRadius: CoCoRadii.codeBox)
                     }
-                    Toggle(
-                        SettingsItem.proxyServer.title,
-                        isOn: Binding(
-                            get: { configuration.isEnabled },
-                            set: { store.setEnabled($0) }
-                        )
-                    )
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+
+            VStack(alignment: .leading, spacing: 0) {
+                use
+                ProviderReveal(isShown: steps.earlierServer != nil, isDivided: true) {
+                    mismatch(steps.earlierServer ?? "", draft: draft)
+                }
+                ProviderReveal(isShown: steps.hasRunner, isDivided: true) {
+                    APIProfileRunnerRow(store: store)
+                        .padding(.vertical, 4)
                 }
             }
-            .padding(.vertical, 4)
-            .help("Shows \(store.kind.title) in the model picker. When off, CoCo asks nothing of it.")
 
-            if let earlier = configuration.strandedKeyOrigin {
-                mismatch(earlier)
-            }
-
-            // CLIProxyAPI can do without one, which is settled with its accounts.
-            if store.kind != .cliProxy {
-                APIProfileRunnerRow(store: store)
-                    .padding(.vertical, 4)
-            }
-
-            APIProfileServerStep(store: store, state: steps.server, draft: $draft)
-            APIProfileKeyStep(store: store, state: steps.key, draft: draft)
-            APIProfileConnectionStep(store: store, state: steps.connection, draft: draft)
-            if store.kind == .cliProxy {
-                CLIProxyManagementKeyStep(store: store, state: steps.management, draft: draft)
+            APIProfileServerStep(
+                store: store,
+                state: steps.server,
+                draft: Binding(get: { drafts[shown] }, set: { drafts[shown] = $0 })
+            )
+            APIProfileKeyStep(
+                store: store,
+                state: steps.key,
+                draft: draft,
+                entry: Binding(get: { drafts[key: kind] }, set: { drafts[key: kind] = $0 })
+            )
+            VStack(alignment: .leading, spacing: 0) {
+                APIProfileConnectionStep(store: store, state: steps.connection, draft: draft)
+                ProviderReveal(isShown: steps.hasManagement, isDivided: true) {
+                    CLIProxyManagementKeyStep(store: store, state: steps.management, draft: draft, entry: $drafts.managementKey)
+                }
             }
         }
     }
 
-    private func mismatch(_ earlier: String) -> some View {
+    private var use: some View {
+        SettingsRow(.proxyServer) {
+            HStack(spacing: 12) {
+                // That it is on, the switch says.
+                if store.badge != .on {
+                    ProviderBadgeView(badge: store.badge)
+                        .transition(.providerSwap(reducesMotion: reducesMotion))
+                }
+                Toggle(
+                    SettingsItem.proxyServer.title,
+                    isOn: Binding(
+                        get: { configuration.isEnabled },
+                        set: { store.setEnabled($0) }
+                    )
+                )
+            }
+        }
+        .padding(.vertical, 4)
+        .help("Shows \(store.kind.title) in the model picker. When off, CoCo asks nothing of it.")
+    }
+
+    private func mismatch(
+        _ earlier: String,
+        draft    : APIProfileDraft
+    ) -> some View {
         SettingsNotice(
             title  : "This key was given for another server",
             message: "It belongs to \(earlier). CoCo does not send it anywhere else, and chats wait. Enter it again below, "
@@ -103,10 +137,6 @@ struct APIProfileSection: View {
             }
         }
         .disabled(store.isChangingKey)
-    }
-
-    private func showAddress() {
-        draft = APIProfileDraft(of: store.kind, configuration: configuration)
     }
 }
 

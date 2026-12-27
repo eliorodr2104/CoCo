@@ -4,6 +4,13 @@ import SwiftUI
 /// Asks the server for its models, and shows them.
 struct APIProfileConnectionStep: View {
 
+    /// What a test says is about one server: another one that stands otherwise has not just been tested.
+    private struct Answer: Equatable {
+
+        let kind : APIProfileKind
+        let state: CLIProxyConnectionState
+    }
+
     let store: CLIProxyStore
     let state: ProviderStep.State
     let draft: APIProfileDraft
@@ -43,14 +50,16 @@ struct APIProfileConnectionStep: View {
                         .fixedSize(horizontal: false, vertical: true)
                         // Under the words, past their symbol.
                         .padding(.leading, 27)
-                        .transition(.opacity)
+                        // Several lines, which are not morphed: those of another server take their place.
+                        .id(store.kind)
+                        .transition(.providerSwap(reducesMotion: reducesMotion))
                 }
             }
         }
         .animation(reducesMotion ? nil : .smooth(duration: 0.28), value: store.state)
-        .onChange(of: store.state) { old, new in
-            if old == .checking, new != .checking {
-                AccessibilityNotification.Announcement(APIProfileStatus.words(for: new, configuration: configuration)).post()
+        .onChange(of: Answer(kind: store.kind, state: store.state)) { old, new in
+            if old.kind == new.kind, old.state == .checking, new.state != .checking {
+                AccessibilityNotification.Announcement(APIProfileStatus.words(for: new.state, configuration: configuration)).post()
             }
         }
     }

@@ -1,5 +1,5 @@
 #if os(macOS)
-/// How far each part of a server is set up.
+/// Which parts a server has, and how far each is set up.
 nonisolated struct APIProfileSteps: Sendable, Equatable {
 
     let server    : ProviderStep.State
@@ -7,6 +7,15 @@ nonisolated struct APIProfileSteps: Sendable, Equatable {
     let connection: ProviderStep.State
     /// The key for the limits of the accounts. Chats do without it, so it is never what comes next.
     let management: ProviderStep.State
+
+    // What only some servers have. The rest is there for all of them, and stays in place from one to the next.
+    /// CLIProxyAPI can do without a tool to run in, which is settled with its accounts.
+    let hasRunner    : Bool
+    let hasManagement: Bool
+    /// There is nothing to share or to count before there is a server.
+    let hasAccounts  : Bool
+    /// The server the saved key was given for, when it is another one.
+    let earlierServer: String?
 
     init(
         kind         : APIProfileKind,
@@ -16,6 +25,11 @@ nonisolated struct APIProfileSteps: Sendable, Equatable {
     ) {
         let hasServer = configuration.endpoint != nil
         let waits     = configuration.strandedKeyOrigin != nil || (kind.needsKey && !configuration.hasUsableKey)
+
+        hasRunner     = kind != .cliProxy
+        hasManagement = kind == .cliProxy
+        hasAccounts   = kind == .cliProxy && hasServer
+        earlierServer = configuration.strandedKeyOrigin
 
         server = hasServer ? .done : .current
         key    = if configuration.hasUsableKey {

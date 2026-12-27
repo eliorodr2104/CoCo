@@ -38,7 +38,7 @@ struct ProviderLaunchBlock: View {
                     .font(.system(size: 13, weight: .medium))
                     .accessibilityAddTraits(.isHeader)
                 if agent.isCustomized {
-                    StatusPill(title: "Custom")
+                    ProviderPanelPill(title: "Custom")
                 }
                 Spacer(minLength: 8)
                 controls
@@ -86,15 +86,8 @@ struct ProviderLaunchBlock: View {
     }
 
     private var facts: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ProviderDetailRow(title: "Command") {
-                Text(agent.commandLine ?? "")
-                    .font(.system(size: 12, design: .monospaced))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .textSelection(.enabled)
-                    .help(agent.commandLine ?? "")
-            }
+        VStack(alignment: .leading, spacing: 14) {
+            ProviderCommandLineView(command: ProviderCommandLine(profile))
             // Their values can be secrets.
             if !profile.environment.isEmpty {
                 ProviderDetailRow(title: "Environment") {

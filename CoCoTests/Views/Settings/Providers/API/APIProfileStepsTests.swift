@@ -55,5 +55,24 @@ struct APIProfileStepsTests {
         #expect(step("https://example.com:443", .failed(message: "no", isAuthError: true, previous: nil)) == .failed)
         #expect(step("https://example.com:443", .failed(message: "no", isAuthError: false, previous: nil)) == .done)
     }
+
+    @Test("What only some servers have follows the server alone, whichever was shown before")
+    func parts() {
+        func parts(_ kind: APIProfileKind, address: String = "https://example.com", keyOrigin: String? = nil) -> [Bool] {
+            var configuration = CLIProxyConfiguration()
+            configuration.baseURLString = address
+            configuration.keyOrigin     = keyOrigin
+            let steps = APIProfileSteps(kind: kind, configuration: configuration, state: configuration.restingState)
+            return [steps.hasRunner, steps.hasManagement, steps.hasAccounts, steps.earlierServer != nil]
+        }
+        // Runs through, management key, accounts, a key of another server.
+        for _ in 0 ..< 2 {
+            #expect(parts(.ollama) == [true, false, false, false])
+            #expect(parts(.cliProxy) == [false, true, true, false])
+            #expect(parts(.cliProxy, address: "") == [false, true, false, false])
+            #expect(parts(.openRouter, keyOrigin: "https://other.example.com:443") == [true, false, false, true])
+            #expect(parts(.custom, address: "") == [true, false, false, false])
+        }
+    }
 }
 #endif

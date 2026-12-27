@@ -16,18 +16,24 @@ struct CLIProxyRoutingSection: View {
 
     var body: some View {
         SettingsSection(title: "Routing", footer: Self.footer(for: configuration)) {
-            SettingsRow("Direct mode") {
-                Toggle("Direct mode", isOn: Binding(get: { configuration.isDirect }, set: { store.setConnectsDirectly($0) }))
-            }
-
-            if configuration.isDirect {
-                accounts
-                    .padding(12)
-                if configuration.canChooseRouting {
+            // One row of the card, for its other parts to open and close with their line.
+            VStack(alignment: .leading, spacing: 0) {
+                SettingsRow("Direct mode") {
+                    Toggle("Direct mode", isOn: Binding(get: { configuration.isDirect }, set: { store.setConnectsDirectly($0) }))
+                }
+                ProviderReveal(isShown: configuration.isDirect, isDivided: true) {
+                    accounts
+                        .padding(12)
+                }
+                ProviderReveal(isShown: configuration.canChooseRouting, isDivided: true) {
                     strategy
                 }
-            } else {
-                APIProfileRunnerRow(store: store)
+                ProviderReveal(isShown: configuration.canChooseRouting && configuration.effectiveRoutingStrategy == .fixed, isDivided: true) {
+                    fixedAccount
+                }
+                ProviderReveal(isShown: !configuration.isDirect, isDivided: true) {
+                    APIProfileRunnerRow(store: store)
+                }
             }
         }
         .sheet(item: $edit) { CLIProxyAccountSheet(store: store, account: $0.account) }
@@ -76,7 +82,6 @@ struct CLIProxyRoutingSection: View {
         .providerPanel()
     }
 
-    @ViewBuilder
     private var strategy: some View {
         SettingsRow("Share chats by") {
             Picker(
@@ -89,24 +94,24 @@ struct CLIProxyRoutingSection: View {
             .fixedSize()
         }
         .help(configuration.effectiveRoutingStrategy.detail)
+    }
 
-        if configuration.effectiveRoutingStrategy == .fixed {
-            let enabled = configuration.effectiveAccounts.filter(\.isEnabled)
+    private var fixedAccount: some View {
+        let enabled = configuration.effectiveAccounts.filter(\.isEnabled)
 
-            SettingsRow("Always use") {
-                Picker(
-                    "Always use",
-                    // Without a choice it is the first, as it is for the chats.
-                    selection: Binding(
-                        get: { configuration.fixedAccountID ?? enabled.first?.id ?? "" },
-                        set: { store.setFixedAccountID($0) }
-                    )
-                ) {
-                    ForEach(enabled) { Text($0.label).tag($0.id) }
-                }
-                .pickerStyle(.menu)
-                .fixedSize()
+        return SettingsRow("Always use") {
+            Picker(
+                "Always use",
+                // Without a choice it is the first, as it is for the chats.
+                selection: Binding(
+                    get: { configuration.fixedAccountID ?? enabled.first?.id ?? "" },
+                    set: { store.setFixedAccountID($0) }
+                )
+            ) {
+                ForEach(enabled) { Text($0.label).tag($0.id) }
             }
+            .pickerStyle(.menu)
+            .fixedSize()
         }
     }
 

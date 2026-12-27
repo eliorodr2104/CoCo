@@ -43,7 +43,7 @@ struct ProviderAdapterBlock: View {
                             .font(.system(size: 14, weight: .semibold))
                             .fixedSize()
                             .accessibilityAddTraits(.isHeader)
-                        StatusPill(title: state.title, color: state.color ?? .secondary)
+                        ProviderPanelPill(title: state.title, color: state.color ?? .secondary)
                         if let version = state == .inUse ? agent.version : agent.adapterVersion {
                             Text(version)
                                 .font(.system(size: 11.5, weight: .medium).monospacedDigit())
@@ -65,14 +65,7 @@ struct ProviderAdapterBlock: View {
 
             switch state {
             case .inUse, .installed:
-                ProviderDetailRow(title: "Package") {
-                    Text(adapter.packageName)
-                        .font(.system(size: 12, design: .monospaced))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .textSelection(.enabled)
-                        .help(agent.adapterPath ?? adapter.packageName)
-                }
+                ProviderPackageRow(name: adapter.packageName, path: agent.adapterPath)
             case .missing, .notInstalled:
                 if !isOffered {
                     ProviderCommandBox(command: adapter.installCommand)

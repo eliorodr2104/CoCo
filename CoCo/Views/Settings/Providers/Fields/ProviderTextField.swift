@@ -12,6 +12,8 @@ struct ProviderTextField<Accessory: View>: View {
     var text: String
 
     var error: String?
+    /// Whose line it is. Once it is another's, nobody is typing in it any more.
+    var owner: APIProfileKind?
 
     @ViewBuilder
     var accessory: Accessory
@@ -30,6 +32,7 @@ struct ProviderTextField<Accessory: View>: View {
         } accessory: {
             accessory
         }
+        .onChange(of: owner) { isFocused = false }
     }
 }
 #endif

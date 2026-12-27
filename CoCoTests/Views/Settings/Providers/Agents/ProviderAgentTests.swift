@@ -43,7 +43,6 @@ struct ProviderAgentTests {
         #expect(!agent(adapter).isCustomized)
         #expect(agent(adapter).isUsingAdapter)
         #expect(agent(changed).isCustomized)
-        #expect(agent(changed).commandLine == "codex --verbose")
         #expect(agent(changed).place == "codex")
     }
 }

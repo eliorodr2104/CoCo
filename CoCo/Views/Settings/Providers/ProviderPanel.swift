@@ -1,14 +1,14 @@
 #if os(macOS)
 import SwiftUI
 
-/// A surface set into a card, on the ground of the pane, with room around what is in it.
+/// A surface set into a card, a tone above it, with room around what is in it.
 struct ProviderPanel: ViewModifier {
 
     /// Nil for one that asks for no more notice than the others.
     let tint: Color?
 
-    @Environment(\.cocoTheme)
-    private var theme
+    @Environment(\.colorScheme)
+    private var colorScheme
 
     func body(content: Content) -> some View {
         let shape = CoCoRadii.shape(CoCoRadii.control)
@@ -16,11 +16,11 @@ struct ProviderPanel: ViewModifier {
         content
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background((tint ?? .clear).opacity(0.07), in: shape)
-            .background(Color(theme.groundColorName), in: shape)
+            .background((tint ?? .clear).opacity(ProviderSurface.tint), in: shape)
+            .background(ProviderSurface.panel(in: colorScheme), in: shape)
             .overlay {
                 shape
-                    .strokeBorder((tint ?? .primary).opacity(tint == nil ? SettingsInk.hairline : 0.4))
+                    .strokeBorder((tint ?? .primary).opacity(tint == nil ? ProviderSurface.hairline : ProviderSurface.tintHairline))
                     .allowsHitTesting(false)
             }
     }

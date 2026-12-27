@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import SwiftUI
 
 /// What came of a test, or what to do first: a symbol and one line. What does not fit is in its tooltip, and VoiceOver
@@ -45,14 +46,16 @@ struct ProviderStatusLine: View {
             .frame(width: 18, height: 18)
             .accessibilityHidden(true)
 
-            Text(line)
-                .font(.system(size: 12.5, weight: ink == nil ? .regular : .medium))
-                .foregroundStyle(ink ?? .primary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .contentTransition(.opacity)
-                .textSelection(.enabled)
+            ProviderMorphText(text: line, size: 12.5, weight: ink == nil ? .regular : .medium, color: ink ?? .primary)
+                .contentShape(Rectangle())
                 .help([line, note].compactMap(\.self).joined(separator: "\n"))
+                // Its letters are drawn, and cannot be selected.
+                .contextMenu {
+                    Button("Copy") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(line, forType: .string)
+                    }
+                }
                 .layoutPriority(1)
 
             if let detail {

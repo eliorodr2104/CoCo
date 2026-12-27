@@ -30,11 +30,13 @@ struct ProviderBadgeView: View {
                 SettingsStatusDot(color: badge.color)
                     .transition(.opacity)
             }
-            Text(badge.title)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(badge.color?.legible(in: colorScheme, on: theme, tint: Self.tint) ?? SettingsInk.quiet)
-                .contentTransition(.opacity)
-                .fixedSize()
+            ProviderMorphText(
+                text  : badge.title,
+                size  : 11,
+                weight: .medium,
+                color : badge.color?.legible(in: colorScheme, on: theme, tint: Self.tint) ?? SettingsInk.quiet
+            )
+            .fixedSize()
         }
         .padding(.leading, 7)
         .padding(.trailing, 9)

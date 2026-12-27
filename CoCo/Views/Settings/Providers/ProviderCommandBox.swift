@@ -21,6 +21,9 @@ struct ProviderCommandBox: View {
     @Environment(\.cocoTheme)
     private var theme
 
+    @Environment(\.colorScheme)
+    private var colorScheme
+
     @Environment(\.accessibilityReduceMotion)
     private var reducesMotion
 
@@ -38,10 +41,14 @@ struct ProviderCommandBox: View {
                 },
                 onRun         : start
             )
+            // The system's second and third ranks are too faint on these grounds.
+            .foregroundStyle(.primary, SettingsInk.quiet, SettingsInk.quiet)
             // Its own corners are round: the terminal goes on right under them.
             .background(Color(theme.surfaceColorName))
+            // It brings the surface of a card with it. On a light panel that is a well already, and a dark one is lifted
+            // to the tone of the others.
             .overlay {
-                Color.primary.opacity(SettingsInk.field)
+                Color.white.opacity(colorScheme == .dark ? 0.075 : 0)
                     .allowsHitTesting(false)
             }
 
@@ -53,7 +60,7 @@ struct ProviderCommandBox: View {
         .clipShape(CoCoRadii.shape(CoCoRadii.codeBox))
         .overlay {
             CoCoRadii.shape(CoCoRadii.codeBox)
-                .strokeBorder(Color.primary.opacity(SettingsInk.hairline))
+                .strokeBorder(Color.primary.opacity(ProviderSurface.hairline))
                 .allowsHitTesting(false)
         }
         .animation(reducesMotion ? nil : .smooth(duration: 0.25), value: run.session?.id)
