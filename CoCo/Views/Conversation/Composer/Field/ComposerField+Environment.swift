@@ -3,11 +3,14 @@ import SwiftUI
 
 extension ComposerField {
 
-    /// Link exposes the underlying `ComposerScrollView` weakly once SwiftUI builds the field.
+    /// Link keeps the underlying `ComposerScrollView` once SwiftUI builds the field.
+    ///
+    /// The next field built with the same link takes it as it is, with its caret, its undo and a composition that is not
+    /// over yet. So a composer that is shown in another place of the window is the same one there.
     @MainActor
     final class Link {
 
-        weak var view: ComposerScrollView?
+        var view: ComposerScrollView?
     }
 }
 

@@ -23,6 +23,13 @@ struct ChatInspector: View {
     let isInUse : (URL) -> Bool
     /// Links the project to its folder; nil when there is no project.
     let onChooseFolder: (() -> Void)?
+    /// Opens a changed file in the app's own editor. Nil offers none.
+    var onOpenInEditor: ((URL) -> Void)?
+
+    /// What the middle of the window has beside it, in a tab before the others. Nil when that is nothing.
+    var beside     : InspectorBeside?
+    /// Whether it is what is looked at. Another tab that is chosen takes it back.
+    var showsBeside: Binding<Bool> = .constant(true)
 
     /// Whether the column is there. Only its part of the toolbar follows it.
     var isPresented: Binding<Bool> = .constant(true)
@@ -83,7 +90,13 @@ struct ChatInspector: View {
 
     var body: some View {
         let docked = dockedTerminals.map(\.id)
-        let chosen = InspectorTab.chosen(section: changes.section, terminal: terminalID.wrappedValue, among: docked)
+        let chosen = InspectorTab.chosen(
+            beside     : beside?.tab,
+            showsBeside: showsBeside.wrappedValue,
+            section    : changes.section,
+            terminal   : terminalID.wrappedValue,
+            among      : docked
+        )
 
         // The column says how wide it goes. Asked for its smallest size too, as the window does at every change, it would
         // lay out its sections as narrow as they go for the answer.
@@ -97,6 +110,7 @@ struct ChatInspector: View {
     private func toolbar(_ chosen: InspectorTab?) -> InspectorToolbar {
         InspectorToolbar(
             strip: InspectorTabStrip(
+                beside   : beside,
                 sections : changes.openSections,
                 terminals: dockedTerminals,
                 scope    : terminalScope,
@@ -117,10 +131,24 @@ struct ChatInspector: View {
         if case .section = tab { .section(.changes) } else { tab }
     }
 
+    /// In the colours it has in the middle of the window. On the glass of this column text is paler, and the chat's code
+    /// would not look like the same code in the editor beside it.
+    private var besideContent: some View {
+        beside?.content.environment(\.backgroundMaterial, nil)
+    }
+
     private func content(_ chosen: InspectorTab?, docked: [UUID]) -> some View {
         ZStack(alignment: .top) {
             // They only fade into each other: `SectionPager`'s way would have a terminal out of focus and moving.
             switch chosen {
+            case .chat:
+                // The middle of the window takes what it shows at once, which leaves nothing here to fade, nor to come back
+                // to if it is asked for again meanwhile.
+                besideContent
+                    .transition(.asymmetric(insertion: .opacity, removal: .identity))
+            case .file:
+                besideContent
+                    .transition(.opacity)
             case .section(let section):
                 project(section)
                     .transition(.opacity)
@@ -166,17 +194,24 @@ struct ChatInspector: View {
 
     private func choose(_ tab: InspectorTab) {
         switch tab {
+        case .chat, .file:
+            showsBeside.wrappedValue = true
         case .section(let section):
-            terminalID.wrappedValue = nil
+            showsBeside.wrappedValue = false
+            terminalID.wrappedValue  = nil
             changes.select(section)
         case .terminal(let id):
-            terminalID.wrappedValue = id
+            showsBeside.wrappedValue = false
+            terminalID.wrappedValue  = id
         }
     }
 
-    /// What closes a tab; nil for a terminal that can not be closed from here.
+    /// What closes a tab; nil for a terminal that can not be closed from here, and for the chat, which stays beside the
+    /// files.
     private func closing(_ tab: InspectorTab) -> (() -> Void)? {
         switch tab {
+        case .chat, .file:
+            return beside?.onClose
         case .section(let section):
             return { changes.close(section) }
         case .terminal(let id):
@@ -240,6 +275,7 @@ struct ChatInspector: View {
                     comparison: comparison,
                     card      : card,
                     onOpen    : onOpen,
+                    onEdit    : onOpenInEditor,
                     onReveal  : onReveal,
                     folded    : $folded
                 )

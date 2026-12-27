@@ -41,6 +41,20 @@ struct ShortcutBindingsStoreTests {
         #expect(await store.bindings() == ShortcutBindingsStore.defaults)
     }
 
+    @Test("No two actions have the same default, and none has a key of the File menu, which nobody can take either")
+    func keepsDefaultsApart() async {
+        let defaults = ShortcutAction.allCases.map(\.defaultBinding)
+        #expect(Set(defaults).count == defaults.count)
+        #expect(ShortcutBinding.reserved.isDisjoint(with: defaults))
+
+        let store = ShortcutBindingsStore(fileURL: nil)
+        for binding in [ShortcutBinding(key: "s", modifiers: .command), ShortcutBinding(key: "w", modifiers: [.command, .shift])] {
+            await #expect(throws: ShortcutBindingError.reserved) {
+                try await store.set(binding, for: .newChat)
+            }
+        }
+    }
+
     @Test("Resets one action, and refuses when its default was taken")
     func resetsSingleAction() async throws {
         let store = ShortcutBindingsStore(fileURL: nil)

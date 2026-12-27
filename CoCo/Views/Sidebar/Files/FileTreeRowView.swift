@@ -1,0 +1,138 @@
+#if os(macOS)
+import SwiftUI
+
+/// A file or a folder in the sidebar, behind the lines of the folders it is in. The one that is open in the editor has
+/// the fill of an open chat, and all of the line is a button.
+struct FileTreeRowView: View {
+
+    nonisolated static let height: CGFloat = 28
+
+    /// How much further in each folder is than the one it is in.
+    private static let step: CGFloat = 18
+    /// Between the edge of the fill and the icon.
+    private static let inset: CGFloat = 5
+    private static let shape = CoCoRadii.shape(CoCoRadii.control)
+
+    let row       : FileTreeRow
+    /// The folder it is in, where the lines do not tell: for a file that was searched for.
+    var folder    : String?
+    let isSelected: Bool
+    /// Opens the file, or folds the folder.
+    let onPress   : () -> Void
+    let onReveal  : () -> Void
+    let onCopyPath: () -> Void
+
+    @State
+    private var isHovered = false
+
+    @Environment(\.appearsActive)
+    private var appearsActive
+
+    @Environment(\.accessibilityReduceMotion)
+    private var reducesMotion
+
+    private var node: FileTreeNode { row.node }
+
+    private var fillOpacity: Double {
+        if isSelected { return appearsActive ? SidebarInk.selectedFill : 0.07 }
+
+        return isHovered ? 0.05 : 0
+    }
+
+    var body: some View {
+        Button(action: onPress) {
+            HStack(spacing: 0) {
+                icon
+                    .frame(width: SidebarMetrics.rail)
+                    .padding(.trailing, SidebarMetrics.railGap - 1)
+                Text(node.name)
+                    .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                    .foregroundStyle(node.isHidden ? AnyShapeStyle(SidebarInk.quiet) : AnyShapeStyle(.primary))
+                    .truncationMode(.middle)
+                    .layoutPriority(1)
+                Spacer(minLength: 6)
+                if let folder, !folder.isEmpty {
+                    Text(folder)
+                        .font(.system(size: 11))
+                        .foregroundStyle(SidebarInk.quiet)
+                        .truncationMode(.head)
+                }
+                if node.isFolder {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(row.isExpanded ? 90 : 0))
+                        .animation(reducesMotion ? nil : .easeInOut(duration: 0.2), value: row.isExpanded)
+                        .frame(width: SidebarMetrics.rail)
+                }
+            }
+            .lineLimit(1)
+            .padding(.leading, Self.inset)
+            .padding(.trailing, SidebarMetrics.rowPadding)
+            .frame(maxHeight: .infinity)
+            .background(Color.primary.opacity(fillOpacity), in: Self.shape)
+            .overlay {
+                if isSelected {
+                    Self.shape.strokeBorder(Color.primary.opacity(0.08))
+                }
+            }
+            .contentShape(.focusEffect, Self.shape)
+            .padding(.vertical, 1)
+            .padding(.leading, SidebarMetrics.rowPadding + CGFloat(row.depth) * Self.step - Self.inset)
+            .frame(height: Self.height)
+            .background(alignment: .leading) { rails }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .help(folder.map { $0.isEmpty ? node.name : "\($0)/\(node.name)" } ?? node.name)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(node.name)
+        .accessibilityValue(node.isFolder ? (row.isExpanded ? "Expanded" : "Collapsed") : folder ?? "")
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction(.default, onPress)
+        .accessibilityActions { menu }
+        .contextMenu { menu }
+    }
+
+    /// The lines of the folders it is in, each under the icon of its folder.
+    private var rails: some View {
+        HStack(spacing: 0) {
+            ForEach(row.trunks.indices, id: \.self) { level in
+                Group {
+                    if level == row.trunks.count - 1 {
+                        TreeRail(kind: .leaf(isLast: !row.trunks[level]))
+                    } else if row.trunks[level] {
+                        TreeRail(kind: .trunk)
+                    } else {
+                        Color.clear
+                    }
+                }
+                // Up to the icon, and not under it.
+                .frame(width: Self.step - 1, alignment: .leading)
+                .clipped()
+                .padding(.trailing, 1)
+            }
+        }
+        .padding(.leading, SidebarMetrics.rowPadding)
+    }
+
+    private var icon: some View {
+        let spec = FileExtensionIcon.spec(forExtension: (node.name as NSString).pathExtension)
+
+        return Image(systemName: node.isFolder ? "folder" : spec.symbolName)
+            .font(.system(size: 11.5, weight: .medium))
+            .foregroundStyle(Color(nsColor: FileExtensionIcon.color(named: node.isFolder ? "LangFolder" : spec.colorName)))
+            .opacity(node.isHidden ? 0.7 : 1)
+    }
+
+    @ViewBuilder
+    private var menu: some View {
+        if !node.isFolder {
+            Button("Open in Editor", systemImage: "square.and.pencil", action: onPress)
+        }
+        Button("Reveal in Finder", systemImage: "folder", action: onReveal)
+        Button("Copy Relative Path", systemImage: "document.on.document", action: onCopyPath)
+    }
+}
+#endif

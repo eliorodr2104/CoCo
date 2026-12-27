@@ -1,0 +1,44 @@
+#if os(macOS)
+import SwiftUI
+
+/// The project's files in the middle of the window: a tab for each that is open, and the text of one of them.
+struct EditorPane: View {
+
+    let editor: EditorWorkspace
+    /// Links the project to its folder, or adds the first project.
+    let onChooseFolder: () -> Void
+    /// Opens a file in the app the system has for it.
+    let onOpen        : (URL) -> Void
+    let onReveal      : (URL) -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let session = editor.session {
+                if !session.tabs.isEmpty {
+                    EditorTabBar(session: session, onReveal: onReveal)
+                }
+                if let document = session.active {
+                    EditorDocumentView(document: document, onOpen: onOpen)
+                        .id(document.id)
+                } else if session.tree.phase == .missing {
+                    noFolder(title: "Project folder not found", message: "It was moved, renamed or deleted")
+                } else {
+                    InspectorNote(
+                        symbol : "doc.text",
+                        title  : "No file open",
+                        message: "Choose one in the sidebar, or a link to one in the chat"
+                    )
+                }
+            } else {
+                noFolder(title: "No project folder", message: "Choose one to see its files and to edit them")
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .modifier(EditorLeavingAlert(session: editor.session))
+    }
+
+    private func noFolder(title: String, message: String) -> some View {
+        InspectorNote(symbol: "folder", title: title, message: message, action: ("Choose Folder…", onChooseFolder))
+    }
+}
+#endif

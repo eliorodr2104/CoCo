@@ -3,7 +3,7 @@ import Foundation
 
 /// Has the system tell when a file or a folder changes, for as long as this is kept. The file is opened for its events
 /// only, which leaves no way to read what is in it.
-nonisolated final class FileWatch {
+nonisolated final class FileWatch: Sendable {
 
     private let source: any DispatchSourceFileSystemObject
 

@@ -19,6 +19,9 @@ struct SidebarToolbarButton: View {
     @Environment(\.colorScheme)
     private var colorScheme
 
+    @Environment(\.accessibilityReduceMotion)
+    private var reducesMotion
+
     var body: some View {
         let accent = Color(theme.accentColorName)
 
@@ -26,6 +29,8 @@ struct SidebarToolbarButton: View {
             HStack(spacing: 4) {
                 Image(systemName: symbol)
                     .font(.system(size: 13, weight: .medium))
+                    .contentTransition(reducesMotion ? .identity : .symbolEffect(.replace))
+                    .animation(.smooth(duration: 0.28), value: symbol)
                 if count > 0 {
                     Text("\(count)")
                         .font(.system(size: 11, weight: .semibold).monospacedDigit())

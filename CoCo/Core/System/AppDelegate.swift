@@ -1,12 +1,16 @@
 #if os(macOS)
 import AppKit
 
-/// Keeps the app open for as long as quitting needs to save and to end the agents, and no longer than `timeout`.
+/// Keeps the app open for as long as quitting needs to save and to end the agents, neither for longer than `timeout`.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Whether the person still wants to quit, told of what it would end. Set once by `MyApp`.
     var confirmsQuit: () -> Bool = { true }
+    /// Writes what is in the editor and not on disk yet, before anything is ended. Set once by `MyApp`.
+    var saveFiles: (() async -> Void)?
+    /// Whether to go on, once that is done, although some of it could not be written. Set once by `MyApp`.
+    var leavesFiles: () -> Bool = { true }
     /// What is to be done before the app goes, set once by `MyApp`.
     var beforeQuit: (() async -> Void)?
     /// What waits for the app to be up, set once by `MyApp`.
@@ -25,38 +29,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Saves and ends the agents as quitting does, in no more time, for a restart that is about to ask to quit. Quitting
     /// does it once more, with little left to do.
     func prepareToRestart() async {
-        guard let beforeQuit else { return }
-
-        await withCheckedContinuation { continuation in
-            var waiting: CheckedContinuation<Void, Never>? = continuation
-            func goOn() {
-                waiting?.resume()
-                waiting = nil
-            }
-            Task {
-                await beforeQuit()
-                goOn()
-            }
-            Task {
-                try? await Task.sleep(for: timeout)
-                goOn()
-            }
-        }
+        await wait(for: saveFiles)
+        await wait(for: beforeQuit)
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !isQuitting else { return .terminateLater }
         guard confirmsQuit() else { return .terminateCancel }
-        guard let beforeQuit else { return .terminateNow }
+        guard saveFiles != nil || beforeQuit != nil else { return .terminateNow }
 
         isQuitting = true
         Task {
-            await beforeQuit()
-            confirmQuit()
-        }
-        Task {
-            try? await Task.sleep(for: timeout)
-            confirmQuit()
+            await wait(for: saveFiles)
+            let goesOn = leavesFiles()
+            if goesOn { await wait(for: beforeQuit) }
+            isQuitting = false
+            reply(goesOn)
         }
         return .terminateLater
     }
@@ -66,11 +54,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
-    private func confirmQuit() {
-        guard isQuitting else { return }
+    /// Until it is done, or has taken too long.
+    private func wait(for work: (() async -> Void)?) async {
+        guard let work else { return }
 
-        isQuitting = false
-        reply(true)
+        await withCheckedContinuation { continuation in
+            var waiting: CheckedContinuation<Void, Never>? = continuation
+            func goOn() {
+                waiting?.resume()
+                waiting = nil
+            }
+            Task {
+                await work()
+                goOn()
+            }
+            Task {
+                try? await Task.sleep(for: timeout)
+                goOn()
+            }
+        }
     }
 }
 #endif

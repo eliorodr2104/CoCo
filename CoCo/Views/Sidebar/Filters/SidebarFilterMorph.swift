@@ -7,6 +7,8 @@ nonisolated struct SidebarFilterMorph: Equatable, Sendable {
     struct Pose: Equatable, Sendable {
 
         var newChat: CGRect
+        /// How far inside the new chat's button its glass is: all of it once the pill has its place.
+        var drowned: CGFloat
         /// The search, from the new chat's button to the edge, or to the filters' button once that is out.
         var pill   : CGRect
         /// The filters' button, swollen or not.
@@ -28,10 +30,11 @@ nonisolated struct SidebarFilterMorph: Equatable, Sendable {
     let filterWidth: CGFloat
     let panel      : CGRect
 
-    /// `progress` is 0 with everything in the button and 1 with the panel open. It may go a little past.
-    func pose(at progress: CGFloat) -> Pose {
+    /// `progress` is 0 with everything in the button and 1 with the panel open. It may go a little past. `files` is 0 over
+    /// the chats and 1 over the project's files, where nothing is begun: the pill takes the new chat's button in.
+    func pose(at progress: CGFloat, files: CGFloat = 0) -> Pose {
         let button = CGRect(x: slot.maxX - filterWidth, y: slot.minY, width: filterWidth, height: slot.height)
-        let start  = slot.minX + slot.height + SidebarToolbar.gap
+        let start  = slot.minX + (slot.height + SidebarToolbar.gap) * (1 - min(max(files, 0), 1))
         // The button's glass is up at the edge before the pill leaves it there.
         let rise   = Self.ramp(progress, 0, 0.08)
         let apart  = Self.ramp(progress, 0.06, 0.36) * (filterWidth + SidebarToolbar.gap)
@@ -64,6 +67,7 @@ nonisolated struct SidebarFilterMorph: Equatable, Sendable {
         let round  = min(size.width, size.height) / 2
         return Pose(
             newChat: CGRect(x: slot.minX, y: slot.minY, width: slot.height, height: slot.height),
+            drowned: slot.height / 2 * Self.ramp(files, 0.4, 0.95),
             pill   : CGRect(x: start, y: slot.minY, width: max(slot.maxX - start - apart, 0), height: slot.height),
             filter : button.insetBy(dx: -3 * swell, dy: -2 * swell).offsetBy(dx: 2 * swell, dy: 0),
             sunk   : slot.height / 2 * (1 - rise),

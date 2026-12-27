@@ -46,15 +46,32 @@ struct ComposerField: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> ComposerScrollView {
-        let view                         = ComposerScrollView()
+        let view                         = link?.view ?? ComposerScrollView()
         view.lineLimit                   = maximumLines
         view.textView.delegate           = context.coordinator
-        view.textView.replaceText(with: text, pieces: pieces.wrappedValue)
-        context.coordinator.agreedText   = text
-        context.coordinator.agreedPieces = pieces.wrappedValue
+        view.textView.keepsFocus         = link != nil
+        // What it has already is only replaced, in the update that follows, where the draft says something else.
+        context.coordinator.agreedText   = view.textView.hasMarkedText() ? text : view.textView.string
+        context.coordinator.agreedPieces = view.textView.pieces
         context.coordinator.focusRequest = focusRequest
         link?.view                       = view
         return view
+    }
+
+    /// Lets a field that is kept hold on to nothing of the place it is not shown in any more.
+    static func dismantleNSView(
+        _ view     : ComposerScrollView,
+        coordinator: Coordinator
+    ) {
+        // Another place has it by now.
+        guard view.textView.delegate === coordinator else { return }
+
+        view.textView.delegate   = nil
+        view.textView.onSubmit   = nil
+        view.textView.onEscape   = nil
+        view.textView.onPopupKey = nil
+        view.textView.onAttach   = nil
+        view.textView.onFocus    = nil
     }
 
     func updateNSView(

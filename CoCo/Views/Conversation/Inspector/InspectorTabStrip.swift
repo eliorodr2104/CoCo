@@ -9,6 +9,8 @@ struct InspectorTabStrip: View {
     /// Before the first tab and after the last, and over which those that go on out of sight fade.
     private static let edge: CGFloat = 14
 
+    /// What is beside the middle of the window, first of all.
+    var beside   : InspectorBeside?
     let sections : [GitSection]
     let terminals: [any TerminalSessionProtocol]
     /// Whose terminals they are.
@@ -33,7 +35,7 @@ struct InspectorTabStrip: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 // The place of an × is most of the way to the next tab already.
                 LazyHStack(spacing: 10) {
-                    ForEach(InspectorTab.all(sections: sections, terminals: terminals.map(\.id)), id: \.self) { tab in
+                    ForEach(InspectorTab.all(beside: beside?.tab, sections: sections, terminals: terminals.map(\.id)), id: \.self) { tab in
                         item(tab)
                             .frame(height: Self.height)
                             .overlay(alignment: .bottom) {
@@ -41,6 +43,8 @@ struct InspectorTabStrip: View {
                                     InspectorTabLight().matchedGeometryEffect(id: "mark", in: marks)
                                 }
                             }
+                            // One without an × is as far from the next as the others.
+                            .padding(.trailing, onClose(tab) == nil ? InspectorTabItem.closeWidth : 0)
                     }
                 }
                 .animation(reducesMotion ? nil : .smooth(duration: 0.28), value: chosen)
@@ -73,6 +77,17 @@ struct InspectorTabStrip: View {
     @ViewBuilder
     private func item(_ tab: InspectorTab) -> some View {
         switch tab {
+        case .chat, .file:
+            if let beside {
+                InspectorTabItem(
+                    name         : beside.name,
+                    help         : beside.help,
+                    fileExtension: beside.fileExtension,
+                    isChosen     : tab == chosen,
+                    onChoose     : { onChoose(tab) },
+                    onClose      : onClose(tab)
+                )
+            }
         case .section(let section):
             InspectorTabItem(
                 name    : section.title,

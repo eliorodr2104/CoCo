@@ -37,6 +37,9 @@ struct ConversationComposer: View {
     /// Carries pieces of the chat into the composer, when set.
     var pieces: PieceFlight?
 
+    /// Keeps the text field for the next place the chat is shown in, when set.
+    var field: ComposerField.Link?
+
     /// Optional scroll-to-end pill rendered inside the composer's glass container as a droplet.
     var scrollPill      : TranscriptController.ScrollPill?
     var onScrollToBottom: () -> Void = {}
@@ -47,7 +50,7 @@ struct ConversationComposer: View {
     #endif
 
     @State
-    private var fieldLink = ComposerField.Link()
+    private var ownField = ComposerField.Link()
 
     @State
     private var isFocused = false
@@ -81,6 +84,8 @@ struct ConversationComposer: View {
     /// The same rows from the composer's own corner, which stay as they are while its pane moves.
     @State
     private var ownShelf: CGRect = .zero
+
+    private var fieldLink: ComposerField.Link { field ?? ownField }
 
     private static let space = "composer"
 

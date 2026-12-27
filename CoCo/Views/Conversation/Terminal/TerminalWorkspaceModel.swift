@@ -98,15 +98,18 @@ final class TerminalWorkspaceModel {
         workspaces[scope.threadID]?.selectedID
     }
 
-    /// Those that go on out of sight. The docked ones are among them while `Details` are closed.
+    /// Those that go on out of sight. The docked ones are among them while `Details` are closed, and the one on the card
+    /// while the chat is not on screen.
     func backgroundSessions(
         in scope    : TerminalScope,
-        showsDetails: Bool = true
+        showsDetails: Bool = true,
+        showsCard   : Bool = true
     ) -> [any TerminalSessionProtocol] {
         guard let workspace = workspaces[scope.threadID] else { return [] }
 
         return workspace.sessions.filter { session in
-            let isSeen = showsDetails ? workspace.isSeen(session.id) : workspace.card == .session(session.id)
+            let isSeen = showsCard && workspace.card == .session(session.id)
+                || showsDetails && workspace.dockedIDs.contains(session.id)
             return !isSeen && !session.hasExited
         }
     }

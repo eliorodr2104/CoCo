@@ -1,9 +1,12 @@
 import SwiftUI
 
 /// The projects and their chats, as a tree. Only the rows on screen exist, each at the place it was given with the list.
+/// The files of a project can lie over them, in the same column and under the same toolbar.
 struct SidebarView: View {
 
-    private static let band: CGFloat = 240
+    private static let band : CGFloat = 240
+    /// How far the chats and the files go aside for each other.
+    private static let shift: CGFloat = 14
 
     @Bindable
     var viewModel: SidebarViewModel
@@ -13,6 +16,8 @@ struct SidebarView: View {
     var onDeleteThread: ((UUID) -> Void)? = nil
     /// How many terminals of a chat still run, which end with it.
     var runningTerminals: (UUID) -> Int = { _ in 0 }
+    /// What is there in place of the chats, which stay as they are meanwhile.
+    var files: AnyView?
 
     @State
     private var threadToDelete: SidebarThread?
@@ -43,9 +48,44 @@ struct SidebarView: View {
     #endif
 
     /// Light moves only where it is looked at, and where things may move.
-    private var isAlive: Bool { appearsActive && !reducesMotion }
+    private var isAlive: Bool { appearsActive && !reducesMotion && files == nil }
 
     var body: some View {
+        chats
+            .opacity(files == nil ? 1 : 0)
+            .offset(x: files == nil || reducesMotion ? 0 : -Self.shift)
+            // Neither the pointer nor the keyboard finds them under the files.
+            .allowsHitTesting(files == nil)
+            .disabled(files != nil)
+            .accessibilityHidden(files != nil)
+            .overlay {
+                if let files {
+                    files.transition(reducesMotion ? .opacity : .opacity.combined(with: .offset(x: Self.shift)))
+                }
+            }
+            .animation(reducesMotion ? .easeOut(duration: 0.12) : .smooth(duration: 0.28), value: files == nil)
+            .safeAreaInset(edge: .top, spacing: 0) { top }
+            // Over the system's own sidebar glass, so the column takes the theme and stays a material.
+            .background(Color(theme.surfaceColorName).opacity(0.5).ignoresSafeArea())
+            .onChange(of: isAlive, initial: true) { viewModel.takeLight(isAlive) }
+            .onDisappear {
+                viewModel.takeLight(false)
+                viewModel.toolbarSlot = .zero
+            }
+            .task {
+                // What was today is not any more.
+                for await _ in NotificationCenter.default.notifications(named: .NSCalendarDayChanged).map({ _ in () }) {
+                    viewModel.list()
+                }
+            }
+            #if DEBUG && os(macOS)
+            .onChange(of: debugPreview?.sheens) {
+                debugPreview?.flashReply(in: viewModel)
+            }
+            #endif
+    }
+
+    private var chats: some View {
         ScrollView {
             VStack(spacing: 0) {
                 list
@@ -83,7 +123,6 @@ struct SidebarView: View {
                 }
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) { top }
         .confirmationDialog(
             "Delete “\(threadToDelete?.title ?? "")”?",
             isPresented: Binding(get: { threadToDelete != nil }, set: { if !$0 { threadToDelete = nil } }),
@@ -96,24 +135,6 @@ struct SidebarView: View {
         } message: { thread in
             Text(deleteMessage(for: thread))
         }
-        // Over the system's own sidebar glass, so the column takes the theme and stays a material.
-        .background(Color(theme.surfaceColorName).opacity(0.5).ignoresSafeArea())
-        .onChange(of: isAlive, initial: true) { viewModel.takeLight(isAlive) }
-        .onDisappear {
-            viewModel.takeLight(false)
-            viewModel.toolbarSlot = .zero
-        }
-        .task {
-            // What was today is not any more.
-            for await _ in NotificationCenter.default.notifications(named: .NSCalendarDayChanged).map({ _ in () }) {
-                viewModel.list()
-            }
-        }
-        #if DEBUG && os(macOS)
-        .onChange(of: debugPreview?.sheens) {
-            debugPreview?.flashReply(in: viewModel)
-        }
-        #endif
     }
 
     private func deleteAction(for thread: SidebarThread) -> String {
@@ -235,7 +256,7 @@ struct SidebarView: View {
     /// The toolbar itself is over the split view: see `SidebarToolbarLayer`.
     private var top: some View {
         // The panel says it while it is open.
-        let showsWaiting = !viewModel.hiddenWaiting.isEmpty && !viewModel.showsFilters
+        let showsWaiting = !viewModel.hiddenWaiting.isEmpty && !viewModel.showsFilters && files == nil
 
         return VStack(spacing: 8) {
             Color.clear

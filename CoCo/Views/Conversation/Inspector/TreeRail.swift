@@ -16,6 +16,8 @@ struct TreeRail: View {
         /// A knot others grow from, as a folder.
         case fork(hasMore: Bool)
         case leaf(isLast: Bool)
+        /// Only goes by, to what comes under the row.
+        case trunk
     }
 
     let kind  : Kind
@@ -43,7 +45,7 @@ struct TreeRail: View {
         switch kind {
         case .head: TreePath.head
         case .fork: TreePath.knot
-        case .leaf: nil
+        case .leaf, .trunk: nil
         }
     }
 
@@ -65,6 +67,8 @@ struct TreeRail: View {
                 path.addBranch(from: rect.minY, to: middle)
                 // On from where the branch leaves it, and not over it again.
                 if !isLast { path.addTrunk(from: middle - TreePath.bend, to: rect.maxY) }
+            case .trunk:
+                path.addTrunk(from: rect.minY, to: rect.maxY)
             }
             return path
         }

@@ -59,7 +59,8 @@ struct ShellView: View {
     @Environment(\.openSettings)
     private var openSettings
 
-    private let workspace = SystemWorkspaceOpening()
+    @Environment(\.accessibilityReduceMotion)
+    private var reducesMotion
 
     #else
     @State
@@ -127,6 +128,7 @@ struct ShellView: View {
                 lineSpacing: services.activeEditorLineSpacingPts
             )
         )
+        .environment(\.editorGrammars, BundledGrammars())
         .tint(Color(services.activeTheme.accentColorName))
         .onChange(of: services.isOnboardingPresented) { _, isPresented in
             if isPresented {
@@ -190,7 +192,8 @@ struct ShellView: View {
                     viewModel       : sidebar,
                     onNewChat       : startNewThread,
                     onDeleteThread  : model.deleteThread,
-                    runningTerminals: { terminals.runningSessions(of: $0).count }
+                    runningTerminals: { terminals.runningSessions(of: $0).count },
+                    files           : model.editor.mode == .files ? AnyView(projectFiles) : nil
                 )
             }
             .toolbar(removing: .sidebarToggle)
@@ -209,29 +212,32 @@ struct ShellView: View {
             #endif
         } detail: {
             #if os(macOS)
-            conversationPane
+            workspacePane
                 .navigationTitle(sidebar.windowTitle)
                 .toolbar(removing: .title)
                 .toolbar {
-                    if let heading {
-                        ToolbarItem(placement: .navigation) {
-                            ChatTitle(
-                                title         : heading.title,
-                                project       : heading.project,
-                                git           : heading.git,
-                                toolbar       : toolbar,
-                                onRename      : heading.onRename,
-                                onChooseFolder: heading.onChooseFolder,
-                                onOpenGit     : { words in
-                                    shownChanges.selectComparison(.uncommitted)
-                                    diffCard.toggle(from: words)
-                                }
-                            )
-                            // A name half written belongs to its own chat.
-                            .id(heading.id)
+                    ToolbarItem(placement: .navigation) {
+                        HStack(spacing: 0) {
+                            WorkspaceModePicker(model: model)
+                            if let heading {
+                                ChatTitle(
+                                    title         : heading.title,
+                                    project       : heading.project,
+                                    git           : heading.git,
+                                    toolbar       : toolbar,
+                                    onRename      : heading.onRename,
+                                    onChooseFolder: heading.onChooseFolder,
+                                    onOpenGit     : { words in
+                                        shownChanges.selectComparison(.uncommitted)
+                                        diffCard.toggle(from: words)
+                                    }
+                                )
+                                // A name half written belongs to its own chat.
+                                .id(heading.id)
+                            }
                         }
-                        .sharedBackgroundVisibility(.hidden)
                     }
+                    .sharedBackgroundVisibility(.hidden)
 
                     ToolbarSpacer(.flexible)
 
@@ -250,13 +256,18 @@ struct ShellView: View {
                     }
                 }
                 .inspector(isPresented: $model.showsDetails) {
-                    inspector
-                        .inspectorColumnWidth(
-                            min  : ChatInspector.minimumWidth,
-                            ideal: ChatInspector.width,
-                            // Wide enough for a terminal's 80 columns.
-                            max  : 680
-                        )
+                    DetailsColumn(
+                        model         : model,
+                        chat          : AnyView(chatPane),
+                        onChooseFolder: chooseFolder,
+                        onOpenWorktree: openWorktree
+                    )
+                    .inspectorColumnWidth(
+                        min  : ChatInspector.minimumWidth,
+                        ideal: ChatInspector.width,
+                        // Wide enough for a terminal's 80 columns.
+                        max  : 680
+                    )
                 }
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     proxy.frame(in: .global).maxX
@@ -299,8 +310,14 @@ struct ShellView: View {
             // It would stay over the chat when the sidebar is put away.
             Group {
                 if columns != .detailOnly {
-                    SidebarToolbarLayer(model: sidebar, onNewChat: startNewThread)
-                        .transition(.opacity)
+                    SidebarToolbarLayer(
+                        model     : sidebar,
+                        showsFiles: model.editor.mode == .files,
+                        tree      : model.editor.session?.tree,
+                        onSubmit  : model.openFoundFile,
+                        onNewChat : startNewThread
+                    )
+                    .transition(.opacity)
                 }
             }
             .animation(.easeOut(duration: 0.14), value: columns == .detailOnly)
@@ -311,6 +328,7 @@ struct ShellView: View {
                 .id(ObjectIdentifier(shownConversation))
         }
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        .focusedSceneValue(\.editorSession, model.editor.mode == .files ? model.editor.session : nil)
         .environment(\.stopShortcut, services.shortcut(for: .stopTurn).keyboardShortcut)
         .background { shortcutButtons }
         #if DEBUG
@@ -342,20 +360,12 @@ struct ShellView: View {
     }
 
     /// The chat on screen: the open one, or the Debug menu's sample in its place.
-    private var shownConversation: ConversationViewModel {
-        #if DEBUG
-        services.debugPreview.showcase ?? conversation
-        #else
-        conversation
-        #endif
-    }
+    private var shownConversation: ConversationViewModel { model.shownConversation }
 
     /// The changes on screen, its own.
     private var shownChanges: GitChangesViewModel { model.shownChanges }
 
-    private var activeProject: SidebarProject? {
-        sidebar.selectedContext?.project ?? sidebar.draftProject
-    }
+    private var activeProject: SidebarProject? { model.activeProject }
 
     /// What the toolbar says of the chat on screen; nil only when there is no project to have one in.
     private var heading: ChatHeading? {
@@ -381,27 +391,6 @@ struct ShellView: View {
             git           : toolbar.git,
             onRename      : thread.map { thread in { sidebar.renameThread(thread.id, to: $0) } },
             onChooseFolder: project.folderURL == nil ? { chooseFolder(for: project.id) } : nil
-        )
-    }
-
-    /// `Details`, apart from the toolbar and the rest: together they are too much for the compiler.
-    private var inspector: some View {
-        ChatInspector(
-            changes           : shownChanges,
-            card              : diffCard,
-            onOpen            : { workspace.open($0) },
-            onReveal          : { workspace.reveal($0) },
-            onOpenWorktree    : openWorktree,
-            isInUse           : model.isInUse,
-            onChooseFolder    : activeProject.map { project in { chooseFolder(for: project.id) } },
-            isPresented       : $model.showsDetails,
-            shownWidth        : { [toolbar] in toolbar.detailsWidth },
-            dockedTerminals   : showsSample ? [] : terminals.dockedSessions(in: model.terminalScope),
-            selectedTerminalID: $model.selectedTerminalID,
-            terminals         : terminals,
-            terminalScope     : model.terminalScope,
-            onNewTerminal     : showsSample ? nil : { model.openNewTerminal() },
-            onCloseTerminal   : { id in Task { await terminals.terminateSession(id) } }
         )
     }
 
@@ -481,13 +470,6 @@ struct ShellView: View {
         #endif
     }
 
-    /// Nothing to show, rather than nothing yet: a restored chat is empty until its rows are ready.
-    private var isChatEmpty: Bool {
-        !showsSample && conversation.transcript.isEmpty && model.isRestored
-            && (sidebar.selectedThreadID == nil
-                || sidebar.selectedThreadID == conversation.transcript.shownConversationID)
-    }
-
     private var activeProjectFolderURL: URL? {
         activeProject?.folderURL
     }
@@ -500,135 +482,59 @@ struct ShellView: View {
         )
     }
 
-    private var conversationPane: some View {
-        let activeProjectID = sidebar.selectedContext?.project.id ?? sidebar.draftProjectID
-        let effectivePreferences = services.effectivePreferences(for: activeProjectID)
-        let editorTypography = EditorTypography(
-            family     : services.activeEditorFontFamily,
-            size       : services.activeEditorFontSize,
-            lineSpacing: services.activeEditorLineSpacingPts
+    private var chatPane: some View {
+        ChatPane(
+            model                     : model,
+            conversation              : shownConversation,
+            dismissedMissingProjectIDs: $dismissedMissingProjectIDs,
+            onChooseFolder            : chooseFolder,
+            onAddFolder               : chooseFolderForDraft
         )
+        .id(ObjectIdentifier(shownConversation))
+    }
 
-        let conversation  = shownConversation
-        let terminalScope = model.terminalScope
-        let hasTerminal   = !showsSample && terminals.card(in: terminalScope) != nil
+    /// The middle of the window: the chat, or the project's files while the chat is in `Details` beside them.
+    private var workspacePane: some View {
+        let conversation = shownConversation
+        let mode         = model.editor.mode
 
-        return ZStack(alignment: .bottom) {
+        return ZStack {
             Color(services.activeTheme.groundColorName)
                 .ignoresSafeArea()
 
-            VStack(spacing: 0) {
-                statusBanners(for: activeProjectID)
-
-                // The rows go on under the toolbar, unless a banner is between them.
-                GeometryReader { pane in
-                    let toolbarHeight = pane.safeAreaInsets.top
-
-                    ComposerHeightReader(composer: conversation.composer) { height in
-                        TranscriptHost(
-                            controller      : conversation.transcript,
-                            topInset        : toolbarHeight,
-                            bottomInset     : height,
-                            preferences     : effectivePreferences,
-                            editorTypography: editorTypography,
-                            theme           : services.activeTheme
-                        )
-                    }
-                    .overlay(alignment: .top) {
-                        ToolbarFade(toolbarHeight: toolbarHeight)
-                    }
-                    .ignoresSafeArea(edges: .top)
-                }
-            }
-
-            ZStack {
-                if isChatEmpty {
-                    OnboardingDeparturePart(stage: .home) {
-                        ComposerHeightReader(composer: conversation.composer) { height in
-                            NewChatHomeView(
-                                services   : services,
-                                projectName: sidebar.draftProject?.name
-                            )
-                            .padding(
-                                .bottom,
-                                height + 24
-                            )
-                        }
-                    }
-                    .transition(
-                        .asymmetric(
-                            insertion: .identity,
-                            removal  : .opacity
-                        )
-                    )
-                }
-            }
-            // A chat that starts lets go of it at once.
-            .animation(.easeOut(duration: 0.16), value: isChatEmpty)
-
-            // Under the composer, whose panels open over it.
-            if !showsSample {
-                TerminalCardOverlay(
-                    terminals     : terminals,
-                    scope         : terminalScope,
-                    composer      : conversation.composer,
-                    quoteCard     : conversation.quoteCard,
-                    diffCard      : diffCard,
-                    onDocked      : { model.showsDetails = true },
-                    onChooseFolder: activeProject.map { project in { chooseFolder(for: project.id) } }
+            switch mode {
+            case .chat:
+                // What it shows goes to its other place at once, which leaves nothing here to fade.
+                chatPane
+                    .transition(.identity)
+            case .files:
+                EditorPane(
+                    editor        : model.editor,
+                    onChooseFolder: chooseFolderForFiles,
+                    onOpen        : { model.workspace.open($0) },
+                    onReveal      : { model.workspace.reveal($0) }
                 )
+                .transition(.opacity)
             }
-
-            ConversationComposer(
-                viewModel             : conversation.composer,
-                sendsWithCommandReturn: effectivePreferences.sendsWithCommandReturn,
-                controls              : emptyComposerControls,
-                onSend                : {
-                    conversation.sendOrQueue()
-                },
-                onStop                : {
-                    conversation.stop()
-                },
-                onAttach              : { sources in
-                    conversation.attach(sources)
-                },
-                onSendNow             : { itemID in
-                    conversation.sendNow(itemID)
-                },
-                onRevealQuote         : { messageID in
-                    conversation.revealQuote(messageID)
-                },
-                quoteCard             : conversation.quoteCard,
-                diff                  : (diffCard, shownChanges),
-                onSteer               : {
-                    conversation.steer()
-                },
-                projects              : sidebar.projects,
-                selectedProjectID     : sidebar.draftProjectID,
-                onSelectProject       : { projectID in
-                    sidebar.draftProjectID = projectID
-                },
-                onChooseFolder        : chooseFolderForDraft,
-                flight                : conversation.flight,
-                pieces                : conversation.pieces,
-                // The terminal is where it would be.
-                scrollPill            : hasTerminal ? nil : conversation.transcript.scrollPill,
-                onScrollToBottom      : {
-                    conversation.transcript.scrollToBottom(animated: true)
-                }
-            )
         }
+        .animation(reducesMotion ? .easeOut(duration: 0.12) : .smooth(duration: 0.28), value: mode)
         .modifier(TitleRoom(model: model))
         .task(id: [conversation.conversationID.uuidString, conversation.composer.modelSelection.provider.rawValue]) {
             await conversation.offerPermissionModes()
         }
-        .id(ObjectIdentifier(conversation))
+        .onChange(of: activeProjectFolderURL, initial: true) { _, folder in
+            model.editor.show(folder)
+        }
+        .onChange(of: diffCard.isOpen) { _, isOpen in
+            model.followDiffCard(isOpen: isOpen)
+        }
         .onChange(of: sidebar.projects) { _, updated in
             services.knownProjects = updated
         }
         .onChange(of: sidebar.selectedThreadID) {
             closeSample()
             diffCard.close()
+            model.closePreview()
             model.openSelectedThread()
         }
         .fileImporter(
@@ -653,92 +559,31 @@ struct ShellView: View {
         }
     }
 
+    /// The project's files in the sidebar, in place of the chats.
+    @ViewBuilder
+    private var projectFiles: some View {
+        if let session = model.editor.session, let project = activeProject {
+            FileTreeView(
+                session       : session,
+                project       : project.name,
+                toolbar       : toolbar,
+                onOpen        : { model.openInEditor($0) },
+                onReveal      : { model.workspace.reveal($0) },
+                onChooseFolder: chooseFolderForFiles
+            )
+            .id(ObjectIdentifier(session))
+        } else {
+            SidebarFolderNote(words: "No project folder", onChooseFolder: chooseFolderForFiles)
+        }
+    }
+
+    private func chooseFolderForFiles() {
+        if let activeProject { chooseFolder(for: activeProject.id) } else { chooseFolderForDraft() }
+    }
+
     private func syncPreferencesToServices() {
         onboarding.applyToServices()
         services.applyAppearance()
-    }
-
-    @ViewBuilder
-    private func statusBanners(for activeProjectID: UUID?) -> some View {
-        if services.didRecoverConversationsFromFile {
-            ShellStatusBanner(
-                tone       : .warning,
-                title      : "History file recovered",
-                message    : "The previous conversations file was unreadable and backed up safely in Application Support.",
-                actionTitle: "OK",
-                onAction   : {
-                    services.didRecoverConversationsFromFile = false
-                }
-            )
-        }
-
-        if let errorMessage = services.conversationPersistenceError {
-            ShellStatusBanner(
-                tone     : .error,
-                title    : "Could not save conversations",
-                message  : errorMessage,
-                onDismiss: {
-                    services.conversationPersistenceError = nil
-                }
-            )
-        }
-
-        if let activeProjectID,
-           !dismissedMissingProjectIDs.contains(activeProjectID),
-           let status = toolbar.folderStatus {
-            switch status {
-            case .available:
-                EmptyView()
-            case .missing(let url):
-                ShellStatusBanner(
-                    tone       : .warning,
-                    title      : "Project folder missing",
-                    message    : "Could not find \(url.path). Locate the folder before sending.",
-                    actionTitle: "Locate…",
-                    onAction   : {
-                        chooseFolder(for: activeProjectID)
-                    },
-                    onDismiss  : {
-                        dismissedMissingProjectIDs.insert(activeProjectID)
-                    }
-                )
-            case .notDirectory(let url):
-                ShellStatusBanner(
-                    tone       : .warning,
-                    title      : "Project path is not a folder",
-                    message    : "\(url.path) is not a directory. Choose a valid folder before sending.",
-                    actionTitle: "Locate…",
-                    onAction   : {
-                        chooseFolder(for: activeProjectID)
-                    },
-                    onDismiss  : {
-                        dismissedMissingProjectIDs.insert(activeProjectID)
-                    }
-                )
-            }
-        }
-    }
-
-    private var emptyComposerControls: ComposerBox.Controls {
-        guard !showsSample, conversation.transcript.isEmpty else {
-            return ComposerBox.Controls()
-        }
-        let composer = conversation.composer
-        return ComposerBox.Controls(
-            mode: AnyView(
-                ComposerProjectPicker(
-                    projectName: sidebar.draftProject?.name,
-                    isPresented: Binding(
-                        get: { composer.isBrowsingProjects },
-                        set: { composer.isBrowsingProjects = $0 }
-                    ),
-                    anchorFrame: Binding(
-                        get: { composer.projectButtonFrame },
-                        set: { composer.projectButtonFrame = $0 }
-                    )
-                )
-            )
-        )
     }
 
     /// Links a project to its folder, or to another one.
@@ -772,16 +617,19 @@ struct ShellView: View {
     private var shortcutButtons: some View {
         Group {
             shortcutButton(.newChat, action: startNewThread)
-            shortcutButton(.focusComposer) {
-                conversation.composer.requestFocus()
-            }
+            shortcutButton(.focusComposer, action: model.focusComposer)
             shortcutButton(.modelPicker) {
+                model.revealChat()
                 conversation.composer.isBrowsingModels.toggle()
             }
             shortcutButton(.projectPicker) {
                 if conversation.transcript.isEmpty {
+                    model.revealChat()
                     conversation.composer.isBrowsingProjects.toggle()
                 }
+            }
+            shortcutButton(.switchFiles) {
+                model.go(to: model.editor.mode == .chat ? .files : .chat)
             }
             shortcutButton(.searchSidebar) {
                 sidebar.searchFocusRequest += 1
@@ -842,7 +690,9 @@ private struct TitleRoom: ViewModifier {
     private var pane = CGRect.zero
 
     private var taken: CGFloat {
-        (model.services.updates.showsBadge ? UpdateBadge.width : 0) + (model.hiddenTerminals.isEmpty ? 0 : ActiveTerminalsBadge.width)
+        WorkspaceModePicker.width
+            + (model.services.updates.showsBadge ? UpdateBadge.width : 0)
+            + (model.hiddenTerminals.isEmpty ? 0 : ActiveTerminalsBadge.width)
     }
 
     func body(content: Content) -> some View {

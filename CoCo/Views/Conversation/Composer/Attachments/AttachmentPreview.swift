@@ -47,10 +47,7 @@ nonisolated struct AttachmentPreview: Sendable {
 
     static func type(ofFileNamed name: String) -> String {
         let ext = (name as NSString).pathExtension
-        guard !ext.isEmpty else { return "File" }
-
-        let known = CodeLanguageStyle.spec(for: ext).displayName
-        return known.lowercased() == ext.lowercased() && known.count <= 4 && known != "Go" ? known.uppercased() : known
+        return ext.isEmpty ? "File" : CodeLanguageStyle.name(forExtension: ext)
     }
 
     static func size(ofBytes count: Int) -> String? {

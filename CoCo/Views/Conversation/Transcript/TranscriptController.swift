@@ -83,6 +83,10 @@ final class TranscriptController: NSObject {
     @ObservationIgnored
     var onOpenAppLink: ((String) -> Bool)?
 
+    /// Shows a file an agent links to, on a line and a column counted from 1. False leaves it to its own app.
+    @ObservationIgnored
+    var onOpenFile: ((_ file: URL, _ line: Int?, _ column: Int?) -> Bool)?
+
     /// The folder the files an agent names without one are in.
     @ObservationIgnored
     var workingDirectory: (() -> URL?)?

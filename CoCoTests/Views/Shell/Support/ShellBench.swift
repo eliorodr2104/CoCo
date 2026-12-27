@@ -17,11 +17,13 @@ final class ShellBench {
     let model : ShellModel
     let window: NSWindow
 
+    /// `client` is the agent of every chat in it, if there is one.
     init(
         engine: any TerminalEngine,
+        client: (any ProviderClientProtocol)? = nil,
         size  : CGSize = CGSize(width: 1300, height: 760)
     ) {
-        model  = Self.makeModel(terminals: TerminalRegistry(engine: engine))
+        model  = Self.makeModel(terminals: TerminalRegistry(engine: engine), client: client)
         window = FarWindow(
             contentRect: CGRect(x: -6000, y: -6000, width: size.width, height: size.height),
             styleMask  : [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -36,10 +38,22 @@ final class ShellBench {
         window.setFrame(CGRect(x: -6000, y: -6000, width: size.width, height: size.height), display: true)
     }
 
-    static func makeModel(terminals: TerminalRegistry) -> ShellModel {
-        let model = ShellModel(
+    static func makeModel(
+        terminals: TerminalRegistry,
+        client   : (any ProviderClientProtocol)? = nil
+    ) -> ShellModel {
+        let bridge = ProviderPermissionBridge()
+        let model  = ShellModel(
             services: AppServices(
                 permissionPolicy : ProviderPermissionPolicy(storageURL: nil),
+                permissionBridge : bridge,
+                acpRegistry      : client.map { client in
+                    ProviderRegistry(
+                        profiles         : [client.provider: ProviderProfile(provider: client.provider, bridge: .acp, executable: "agent")],
+                        permissionHandler: bridge,
+                        clientFactory    : { _, _, _ in client }
+                    )
+                },
                 profileStore     : ProviderProfileStore(fileURL: nil),
                 mcpStore         : MCPServerStore(fileURL: nil),
                 preferencesStore : PreferencesStore(fileURL: nil),

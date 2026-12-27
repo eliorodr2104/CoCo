@@ -8,7 +8,13 @@ struct SidebarToolbarLayer: View {
     @Bindable
     var model: SidebarViewModel
 
-    let onNewChat: () -> Void
+    /// Whether the project's files are under it, and not the chats.
+    var showsFiles = false
+    /// Those files; nil when the project has no folder.
+    var tree      : FileTreeModel?
+    /// Opens the first file that was found.
+    var onSubmit  : () -> Void = {}
+    let onNewChat : () -> Void
 
     /// Between the button and the panel, across the edge of the sidebar.
     private static let reach: CGFloat = 26
@@ -45,10 +51,11 @@ struct SidebarToolbarLayer: View {
                 }
 
                 SidebarToolbar(
-                    progress: model.isFilterOpen ? 1 : 0,
-                    morph   : SidebarFilterMorph(
+                    progress  : model.isFilterOpen ? 1 : 0,
+                    files     : showsFiles ? 1 : 0,
+                    morph     : SidebarFilterMorph(
                         slot       : slot,
-                        filterWidth: model.filter.count > 0 ? 46 : slot.height,
+                        filterWidth: model.filter.count > 0 && !showsFiles ? 46 : slot.height,
                         panel      : CGRect(
                             // Over the sidebar in a window too narrow for both.
                             x     : max(min(slot.maxX + Self.reach, proxy.size.width - SidebarFilterPanel.width - 12), 12),
@@ -57,15 +64,19 @@ struct SidebarToolbarLayer: View {
                             height: SidebarFilterPanel.height(of: model.filterGroups)
                         )
                     ),
-                    isStill : reducesMotion,
-                    onNewChat: {
+                    isStill   : reducesMotion,
+                    showsFiles: showsFiles,
+                    tree      : tree,
+                    onNewChat : {
                         close()
                         onNewChat()
                     },
-                    onOpen  : open,
-                    onClose : close,
-                    model   : model
+                    onSubmit  : onSubmit,
+                    onOpen    : open,
+                    onClose   : close,
+                    model     : model
                 )
+                .animation(reducesMotion ? nil : .smooth(duration: 0.42), value: showsFiles)
                 // Its search field is a view of AppKit's, and one of those hides the pointers of all that is behind it:
                 // over the whole window it would take the one that resizes the columns. So it has that room only while
                 // the panel needs it.
@@ -77,6 +88,8 @@ struct SidebarToolbarLayer: View {
             }
         }
         .ignoresSafeArea()
+        // They are of the chats.
+        .onChange(of: showsFiles, close)
         .onDisappear {
             // Put away with the sidebar, or its window, they are shut the next time.
             model.highlight(nil)

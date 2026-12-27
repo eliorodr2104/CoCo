@@ -62,6 +62,25 @@ struct SidebarFilterMotionTests {
         #expect(open.content == 1)
     }
 
+    @Test("Over the files the pill takes in the new chat's button, which has no glass left once it has")
+    func files() {
+        let slot  = CGRect(x: 10, y: 50, width: 252, height: 32)
+        let morph = SidebarFilterMorph(slot: slot, filterWidth: 32, panel: CGRect(x: 288, y: 46, width: 356, height: 288))
+        let chats = morph.pose(at: 0)
+        let files = morph.pose(at: 0, files: 1)
+        #expect(files.pill == slot && files.drowned == slot.height / 2)
+        #expect(chats.drowned == 0 && chats.pill.minX - chats.newChat.maxX == SidebarToolbar.gap)
+        #expect(files.filter == chats.filter && files.newChat == chats.newChat)
+
+        var last = chats
+        for share in stride(from: 0, through: 1.05, by: 0.01) {
+            let pose = morph.pose(at: 0, files: share)
+            #expect(pose.pill.minX <= last.pill.minX && pose.pill.minX >= slot.minX && pose.pill.maxX == slot.maxX)
+            #expect(pose.drowned >= last.drowned)
+            last = pose
+        }
+    }
+
     @Test("In the pill the button has no glass of its own, and has all of it before the pill leaves it")
     func seam() {
         let slot  = CGRect(x: 10, y: 50, width: 252, height: 32)

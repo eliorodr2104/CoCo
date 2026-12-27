@@ -65,6 +65,9 @@ extension TranscriptController {
             if let file = FileReference(destination) {
                 if let url = url(of: file) {
                     add("Open File") { [weak self] in self?.perform(link, in: id) }
+                    if onOpenFile != nil {
+                        add("Open in Default App") { [weak self] in self?.workspace.open(url, line: file.line) }
+                    }
                     add("Reveal in Finder") { [weak self] in self?.workspace.reveal(url) }
                 }
                 add("Copy Path") { [weak self] in self?.put(self?.url(of: file)?.path ?? file.path) }

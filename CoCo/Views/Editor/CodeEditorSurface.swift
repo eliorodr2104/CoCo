@@ -1,0 +1,629 @@
+#if os(macOS)
+import AppKit
+import CodeEditTextView
+
+/// Shows a document with CodeEditTextView, which nothing of CoCo outside this folder knows of.
+///
+/// It is made once for a document and goes wherever that is shown, so the caret, the undo and what is in sight stay as
+/// they were. `frame(of:)` tells where some lines are in `canvas`, for what is to be drawn over them.
+@MainActor
+final class CodeEditorSurface: EditorSurface {
+
+    /// How much of a text is looked at for the way it is indented.
+    private static let sampleLength = 20_000
+    private static let tabColumns   = 4
+    /// Over the first line, under the last, and after the longest.
+    private static let margin: CGFloat = 8
+
+    var view: NSView { scroll }
+
+    private let scroll      = NSScrollView()
+    private let rows        = EditorRows()
+    private let textView   : CodeTextView
+    private let numbers    : LineNumbers
+    private let cards      : ConflictCards
+    private let highlighter: CodeHighlighter
+    private let language   : EditorLanguage
+    private let isPreview  : Bool
+    /// One step of indentation, as the text has it.
+    private let step       : (text: String, width: Int)
+    private lazy var marks = SearchMarks(textView)
+
+    private weak var search: EditorSearch?
+
+    private var style: EditorStyle
+    /// A line to go to once there is a place to show it in.
+    private var awaited: (line: Int, column: Int?)?
+    /// It was given the keyboard before it was in a window.
+    private var awaitsKeyboard = false
+    /// The text changed since a key was pressed.
+    private var isEdited = false
+    /// Something was selected when it was.
+    private var wasSelecting = false
+    /// How far the next edit may reach. Several at once are made from the last to the first.
+    private var limit = 0
+    /// What was changed by an edit that is taken back, or done again.
+    private var change: NSRange?
+    /// The text has a character more at its end, for as long as an edit there takes.
+    private var isPadded = false
+
+    private var monitor  : Any?
+    private var observers: [any NSObjectProtocol] = []
+
+    init(
+        document: EditorDocument,
+        style   : EditorStyle,
+        grammars: (any EditorGrammarRegistry)?
+    ) {
+        let language = document.language
+        let textView = CodeTextView(
+            string              : "",
+            font                : style.font,
+            lineHeightMultiplier: style.lineHeightMultiple,
+            // Code is hard to follow in a narrow place with its lines broken; words are not.
+            wrapLines           : !document.isPreview || !language.isCode,
+            isEditable          : document.isWritable && !document.isPreview
+        )
+        self.textView = textView
+        self.language = language
+        self.style    = style
+        numbers     = LineNumbers(textView)
+        cards       = ConflictCards(document, over: textView, in: scroll)
+        highlighter = CodeHighlighter(storage: document.storage, language: language, grammars: grammars)
+        isPreview   = document.isPreview
+        step        = Self.step(of: document.storage.mutableString)
+        search      = document.search
+
+        numbers.barred = { [weak document] in document?.conflicts.map(\.range) ?? [] }
+        rows.tokens    = { [weak self] in self?.highlighter.tokens(in: $0) ?? [] }
+        rows.room      = { [weak self] in self?.cards.room(under: $0) ?? 0 }
+        rows.onLayout  = { [weak self] in self?.noteLayout() }
+        rows.height    = style.lineHeight
+        rows.layout    = textView.layoutManager
+        textView.takeGrowth = { [weak rows] in rows?.takeGrowth() ?? 0 }
+        textView.typingAttributes = [.font: style.font]
+        textView.layoutManager.renderDelegate = rows
+        textView.setTextStorage(document.storage)
+        textView.delegate         = self
+        textView.overscrollAmount = 0
+
+        scroll.documentView          = textView
+        scroll.hasVerticalScroller   = true
+        scroll.hasHorizontalScroller = !textView.wrapLines
+        scroll.autohidesScrollers    = true
+        // The search is at the very top, and the text a little under it.
+        scroll.automaticallyAdjustsContentInsets = false
+        scroll.contentInsets = NSEdgeInsets(top: Self.margin, left: 0, bottom: Self.margin, right: 0)
+        scroll.addFloatingSubview(numbers, for: .horizontal)
+        dress()
+
+        if !isPreview { textView.selectionManager.setSelectedRange(NSRange(location: 0, length: 0)) }
+        highlighter.onChange = { [weak self] in self?.color($0) }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { [weak self] event in
+            MainActor.assumeIsolated { self?.takes(event) == true } ? nil : event
+        }
+        observe(NSTextStorage.didProcessEditingNotification, of: document.storage) { $0.follow() }
+        observe(NSView.frameDidChangeNotification, of: textView) {
+            $0.placeNumbers()
+            $0.staysInPlace()
+        }
+        observe(TextView.textWillChangeNotification, of: textView) { $0.limit = $0.textView.textStorage.length }
+        observe(TextSelectionManager.selectionChangedNotification, of: textView.selectionManager) {
+            $0.showBrackets()
+            $0.numbers.needsDisplay = true
+        }
+        for name in [Notification.Name.NSUndoManagerWillUndoChange, .NSUndoManagerWillRedoChange] {
+            observe(name, of: textView.undoManager) { $0.willTakeBack() }
+        }
+        for name in [Notification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
+            observe(name, of: textView.undoManager) { $0.didTakeBack() }
+        }
+    }
+
+    isolated deinit {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        observers.forEach(NotificationCenter.default.removeObserver)
+        // The system may keep the text view for a while. It goes on hearing of any scroll view that is made at the address of
+        // its own, and without one takes all of its lines to be in sight: the next file would wait until they are laid out.
+        textView.layoutManager.delegate = nil
+    }
+
+    /// What the text is drawn on, as long as the text is.
+    var canvas: NSView { textView }
+
+    func show(_ style: EditorStyle, isEditable: Bool) {
+        let isEditable = isEditable && !isPreview
+        // It lets go of the keyboard at this, whatever it was before.
+        if textView.isEditable != isEditable { textView.isEditable = isEditable }
+        guard style != self.style else { return }
+
+        let isOtherSize = style.typography != self.style.typography
+        self.style = style
+        keepTop {
+            dress()
+            guard isOtherSize else { return }
+
+            // Only this has it guess again how tall the lines out of sight are.
+            textView.layoutManager.renderDelegate = rows
+            textView.layoutManager.layoutLines()
+        }
+        showConflicts()
+    }
+
+    /// Where some lines are in `canvas`, counted from 0. Nil when there are none of them.
+    func frame(of lines: Range<Int>) -> CGRect? {
+        guard !lines.isEmpty,
+              let first = textView.layoutManager.textLineForIndex(lines.lowerBound),
+              let last  = textView.layoutManager.textLineForIndex(lines.upperBound - 1) else { return nil }
+
+        return CGRect(x: 0, y: first.yPos, width: textView.bounds.width, height: last.yPos + last.height - first.yPos)
+    }
+
+    // MARK: EditorSurface
+
+    var selection: NSRange {
+        textView.selectionManager.textSelections.first?.range ?? NSRange(location: 0, length: 0)
+    }
+
+    /// Not once the keyboard is elsewhere: the word is not gone on with then.
+    var isComposing: Bool {
+        textView.hasMarkedText() && view.window?.isKeyWindow == true && view.window?.firstResponder === textView
+    }
+
+    func line(at offset: Int) -> Int? {
+        textView.layoutManager.textLineForOffset(offset)?.index
+    }
+
+    func apply(_ edits: [TextEdit]) {
+        guard !edits.isEmpty else { return }
+
+        endWord()
+        let selections = selections
+        keepTop(over: edits) {
+            // With a caret, each edit would have the text scroll to it.
+            textView.selectionManager.setSelectedRanges([])
+            replace(edits)
+            textView.selectionManager.setSelectedRanges(selections.map { $0.moved(over: edits) })
+        }
+    }
+
+    func reveal(line: Int, column: Int?) {
+        guard view.window != nil, textView.visibleRect.height > 0 else {
+            awaited = (line, column)
+            return
+        }
+
+        awaited = nil
+        let layout = textView.layoutManager!
+        guard let place = layout.textLineForIndex(min(max(line, 1), layout.lineCount) - 1) else { return }
+
+        // Its break is not something to select, nor to put the caret behind.
+        let text  = textView.textStorage.mutableString
+        var end   = 0
+        text.getLineStart(nil, end: nil, contentsEnd: &end, for: NSRange(location: place.range.location, length: 0))
+        let start = min(place.range.location + max((column ?? 1) - 1, 0), end)
+        let whole = NSRange(location: place.range.location, length: end - place.range.location)
+        textView.selectionManager.setSelectedRanges([isPreview ? whole : NSRange(location: start, length: 0)])
+        scroll(toCharacter: start)
+    }
+
+    func select(_ range: NSRange) {
+        // For one alone, and with the keyboard elsewhere, the line of the caret would not be drawn again.
+        textView.selectionManager.setSelectedRanges([range])
+        scroll(toCharacter: range.location)
+    }
+
+    func mark(_ places: [NSRange], current: NSRange?) {
+        marks.show(places, current: current)
+    }
+
+    func showConflicts() {
+        let hadKeyboard = hasKeyboard
+        numbers.needsDisplay = true
+        cards.update(style)
+        keepTop { cards.arrange() }
+        // It was on a button that is gone now.
+        if hadKeyboard, !hasKeyboard { takeKeyboard() }
+    }
+
+    func reveal(_ conflict: EditorConflict) {
+        let place = NSRange(location: conflict.range.location, length: 0)
+        select(place)
+        let lines = NSRange(location: ConflictCards.anchor(of: conflict.range), length: 0).union(place)
+        guard let first = line(at: lines.location), let last = line(at: lines.upperBound), let frame = frame(of: first..<(last + 1)) else { return }
+
+        textView.scrollToVisible(frame)
+    }
+
+    var hasKeyboard: Bool {
+        (view.window?.firstResponder as? NSView)?.isDescendant(of: view) == true
+    }
+
+    func takeKeyboard() {
+        awaitsKeyboard = view.window == nil
+        view.window?.makeFirstResponder(textView)
+    }
+
+    // MARK: Its place on screen
+
+    func arrive() {
+        if awaitsKeyboard { takeKeyboard() }
+    }
+
+    /// The view has a place on screen now, or another one, or its lines have.
+    func settle() {
+        if let awaited {
+            // Its parts have no size before this. Then what is above the line is measured, for the line to be where it is
+            // said to be.
+            view.layoutSubtreeIfNeeded()
+            textView.updateFrameIfNeeded()
+            textView.layoutManager.layoutLines()
+            reveal(line: awaited.line, column: awaited.column)
+        }
+        // Whoever asks for a layout in the middle of one is not heard. To stay in place may bring other lines into sight, and
+        // with them other cards.
+        for _ in 0..<3 {
+            if !cards.isEmpty {
+                if cards.isFitting { cards.arrange() } else { showConflicts() }
+            }
+            guard staysInPlace() else { break }
+        }
+    }
+
+    private func noteLayout() {
+        numbers.needsDisplay = true
+        if !cards.isEmpty || rows.growth != 0 { view.superview?.needsLayout = true }
+    }
+
+    /// Has what is in sight not move as the lines above it turn out to be higher than they were taken for. Returns whether
+    /// they did.
+    @discardableResult
+    private func staysInPlace() -> Bool {
+        let growth = rows.takeGrowth()
+        if growth != 0 { scroll(to: scroll.contentView.bounds.minY + growth) }
+        return growth != 0
+    }
+
+    // MARK: Keys
+
+    /// Whether an event is for nobody else.
+    private func takes(_ event: NSEvent) -> Bool {
+        guard let window = view.window, event.window === window else { return false }
+
+        guard event.type == .keyDown else {
+            meets(event)
+            return false
+        }
+        // A keyboard of other letters than Latin ones has those while ⌘ is held.
+        let typed = [event.charactersIgnoringModifiers, event.characters].compactMap(\.self)
+        let key   = (typed.first { $0.allSatisfy(\.isASCII) } ?? "").lowercased()
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        let isInText  = window.firstResponder === textView
+        if searches(modifiers, key, isInText: isInText) { return true }
+        guard isInText, !isComposing else { return false }
+
+        // It goes on selecting from where the caret was before the text changed, or before ← left what was selected.
+        let selections  = selections
+        let isSelecting = selections.contains { $0.length > 0 }
+        if isEdited || wasSelecting && !isSelecting || selections != textView.selectionManager.textSelections.map(\.range) {
+            textView.selectionManager.setSelectedRanges(selections)
+        }
+        isEdited     = false
+        wasSelecting = isSelecting
+        // One step to undo: what a key does at all the carets, and an accent with its letter, which begins with no character.
+        textView._undoManager?.endUndoGrouping()
+        if selections.count > 1 || event.characters?.isEmpty == true { textView._undoManager?.beginUndoGrouping() }
+        return textView.isEditable && (
+            changesLines(modifiers, key)
+                || crossesWords(modifiers, event.specialKey)
+                || passesCards(event)
+                || helps(with: event.characters ?? "", modifiers)
+        )
+    }
+
+    /// A click on the text, before the text has it.
+    private func meets(_ click: NSEvent) {
+        let point  = textView.convert(click.locationInWindow, from: nil)
+        let layout = textView.layoutManager!
+        guard let place = scroll.superview?.convert(click.locationInWindow, from: nil), scroll.hitTest(place) === textView else { return }
+
+        if textView.hasMarkedText() {
+            endWord()
+            // The click finds nothing in a line that was not laid out again.
+            layout.layoutLines()
+        }
+        // A word is looked for at the caret, which a click does not move where nothing can be typed.
+        if !textView.isEditable, click.clickCount > 1, let place = layout.textOffsetAtPoint(point) {
+            textView.selectionManager.setSelectedRanges([NSRange(location: place, length: 0)])
+        }
+    }
+
+    private func searches(_ modifiers: NSEvent.ModifierFlags, _ key: String, isInText: Bool) -> Bool {
+        guard let search, isInText || search.hasKeyboard else { return false }
+
+        switch (modifiers, key) {
+        case (.command, "f"):
+            search.open()
+        case ([.command, .option], "f") where search.canReplace:
+            search.replaces = true
+            search.open()
+        case (.command, "g") where search.isOpen:
+            search.next()
+        case ([.command, .shift], "g") where search.isOpen:
+            search.previous()
+        case ([], "\u{1b}") where search.isOpen && isInText && !isComposing:
+            search.close()
+        default:
+            return false
+        }
+        return true
+    }
+
+    private func changesLines(_ modifiers: NSEvent.ModifierFlags, _ key: String) -> Bool {
+        switch (modifiers, key) {
+        case (.command, "]"),
+             ([], "\t") where selections.contains { line(at: $0.location) != line(at: $0.upperBound) }:
+            apply(selectedLines.movedIn(by: step.text))
+        case (.command, "["), (.shift, "\u{19}"):
+            apply(selectedLines.movedOut(by: step.width))
+        // Above the 7 on many keyboards.
+        case (.command, "/"), ([.command, .shift], "/"):
+            apply(selectedLines.commented(from: language.commentMarks.open, to: language.commentMarks.close))
+        default:
+            return false
+        }
+        return true
+    }
+
+    private func crossesWords(_ modifiers: NSEvent.ModifierFlags, _ key: NSEvent.SpecialKey?) -> Bool {
+        guard modifiers == .option, let key, [.leftArrow, .rightArrow, .delete, .deleteForward].contains(key) else { return false }
+
+        let isForward = [.rightArrow, .deleteForward].contains(key)
+        let text      = textView.textStorage.mutableString
+        let words     = selections.map { text.word(from: isForward ? $0.upperBound : $0.location, isForward: isForward) }
+        if [.leftArrow, .rightArrow].contains(key) {
+            let carets = words.map { NSRange(location: isForward ? $0.upperBound : $0.location, length: 0) }
+            textView.selectionManager.setSelectedRanges(carets)
+        } else {
+            let gone = zip(selections, words).map { $0.length > 0 ? $0 : $1 }
+            apply(gone.merged.map { TextEdit(range: $0, text: "") })
+        }
+        textView.scrollSelectionToVisible()
+        return true
+    }
+
+    /// ↑ and ↓ look for the next line half a line away. That is where a card is, and there they would stay.
+    private func passesCards(_ event: NSEvent) -> Bool {
+        // As they are, and with ⌃ as in any text on the Mac.
+        guard !cards.isEmpty, [.upArrow, .downArrow].contains(event.specialKey) || ["\u{10}", "\u{e}"].contains(event.characters) else { return false }
+
+        let place = scroll.contentView.bounds.minY
+        cards.fold { textView.keyDown(with: event) }
+        scroll(to: place)
+        textView.scrollSelectionToVisible()
+        return true
+    }
+
+    private func helps(with typed: String, _ modifiers: NSEvent.ModifierFlags) -> Bool {
+        guard selections.count == 1, modifiers.isDisjoint(with: [.command, .control]) else { return false }
+
+        let aid = TypingAid(
+            text               : textView.textStorage.mutableString,
+            selection          : selection,
+            step               : step.text,
+            width              : step.width,
+            hasBlocksAfterColon: language.opensBlocksWithColon
+        )
+        let change = switch typed {
+        case "\r", "\u{3}": aid.newLine()
+        case "\t" where modifiers.isEmpty: aid.tab()
+        case "\u{7f}" where modifiers.isEmpty: aid.backspace()
+        // An input method may have another character for it.
+        default: language.isCode && textView.inputContext?.selectedKeyboardInputSource?.contains("inputmethod") != true ? aid.bracket(typed) : nil
+        }
+        guard let change else { return false }
+
+        apply(change.edits)
+        textView.selectionManager.setSelectedRanges([change.selection])
+        textView.scrollSelectionToVisible()
+        return true
+    }
+
+    /// Each once, and in the text. It keeps several carets that came to one place, and may have one within an emoji.
+    private var selections: [NSRange] {
+        let text = textView.textStorage.mutableString
+        return textView.selectionManager.textSelections.map { text.whole($0.range) }.merged
+    }
+
+    private var selectedLines: LineBlock { LineBlock(selections, in: textView.textStorage.mutableString) }
+
+    // MARK: Edits
+
+    private func replace(_ edits: [TextEdit]) {
+        // It copies the whole text for each, which took a minute for every comma of a large file.
+        let edits = edits.count > 1_000 ? [edits.joined(in: textView.textStorage.mutableString)] : edits
+        guard textView.isEditable else {
+            // Nobody types here, so there is nothing to undo either.
+            let storage = textView.textStorage!
+            for edit in edits.reversed() {
+                storage.replaceCharacters(in: edit.range, with: NSAttributedString(string: edit.text, attributes: textView.typingAttributes))
+            }
+            return
+        }
+
+        textView._undoManager?.endUndoGrouping()
+        textView._undoManager?.beginUndoGrouping()
+        for edit in edits.reversed() {
+            textView.replaceCharacters(in: edit.range, with: edit.text, skipUpdateSelection: true)
+        }
+        textView._undoManager?.endUndoGrouping()
+    }
+
+    /// Leaves a word that is being composed as it is. The text view would take it away.
+    private func endWord() {
+        guard textView.hasMarkedText() else { return }
+
+        let word = textView.textStorage.mutableString.substring(with: textView.markedRange())
+        textView.insertText(word, replacementRange: NSRange(location: NSNotFound, length: 0))
+    }
+
+    /// What has a colour goes along with the text, before any of it is laid out again.
+    private func follow() {
+        let storage = textView.textStorage!
+        guard storage.editedMask.contains(.editedCharacters) else { return }
+
+        highlighter.follow(over: storage.editedRange, by: storage.changeInLength)
+    }
+
+    private func observe(_ name: Notification.Name, of object: AnyObject?, _ act: @escaping @MainActor (CodeEditorSurface) -> Void) {
+        observers.append(NotificationCenter.default.addObserver(forName: name, object: object, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated {
+                if let self { act(self) }
+            }
+        })
+    }
+
+    /// The text view goes to a caret that is out of sight in the middle of taking an edit back, and fails there: the text is
+    /// left half edited, and nobody hears of its edits again.
+    private func willTakeBack() {
+        change = nil
+        textView.selectionManager.setSelectedRanges([])
+    }
+
+    /// The text view selects what came back, and after an edit in several places what is at others by now, or nothing. What
+    /// was done again it selects as well, for the next letter to take its place.
+    private func didTakeBack() {
+        guard let change, selections != [change] || textView.undoManager?.isRedoing == true else { return }
+
+        select(NSRange(location: change.upperBound, length: 0))
+    }
+
+    // MARK: Looks
+
+    /// Shows for a moment which bracket goes with the one before a caret, as Xcode does.
+    private func showBrackets() {
+        guard let sight = textView.visibleTextRange else { return }
+
+        let text   = textView.textStorage.mutableString
+        let places = textView.selectionManager.textSelections.filter(\.range.isEmpty).compactMap {
+            text.bracket(matching: $0.range.location - 1, in: sight)
+        }
+        textView.emphasisManager?.replaceEmphases(
+            places.map { Emphasis(range: NSRange(location: $0, length: 1), flash: true) },
+            for: "brackets"
+        )
+    }
+
+    /// Puts the style on, all of it.
+    private func dress() {
+        let palette   = style.palette
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.tabStops           = []
+        paragraph.defaultTabInterval = CGFloat(Self.tabColumns) * (" " as NSString).size(withAttributes: [.font: style.font]).width
+        rows.attributes = [.font: style.font, .foregroundColor: NSColor(palette.text), .paragraphStyle: paragraph]
+        rows.colors     = palette.syntax.mapValues { NSColor($0) }
+        rows.height     = style.lineHeight
+
+        let selection = textView.selectionManager!
+        selection.insertionPointColor         = NSColor(palette.caret)
+        selection.selectedLineBackgroundColor = NSColor(palette.currentLine)
+        selection.selectionBackgroundColor    = NSColor(palette.selection)
+        scroll.backgroundColor = NSColor(palette.ground)
+        numbers.codeFont       = style.font
+        numbers.ground         = textView.wrapLines ? nil : scroll.backgroundColor
+        numbers.barColor       = NSColor(palette.caret)
+        marks.paint(palette)
+        // All in sight is laid out again after this.
+        textView.typingAttributes = [.font: style.font]
+        textView.lineHeight       = style.lineHeightMultiple
+        placeNumbers()
+    }
+
+    /// Lays out again what has other colours now. That is only ever a matter of the lines in sight, and those around them.
+    private func color(_ range: NSRange) {
+        for line in textView.madeLines where line.range.location < range.upperBound && range.location < line.range.upperBound {
+            line.data.setNeedsLayout()
+        }
+        // At once: until then they have no rows, and a click there would find nothing.
+        textView.layoutManager.layoutLines()
+    }
+
+    /// Beside all of the text, with as much room as the last of them needs.
+    private func placeNumbers() {
+        let width = numbers.width(for: textView.layoutManager.lineCount)
+        numbers.frame = CGRect(x: 0, y: -scroll.contentInsets.top, width: width, height: textView.frame.height)
+        if textView.textInsets.left != width { textView.textInsets = HorizontalEdgeInsets(left: width, right: Self.margin) }
+    }
+
+    /// Leaves the line at the top where it is, whatever happens to those above it.
+    private func keepTop(over edits: [TextEdit] = [], _ change: () -> Void) {
+        staysInPlace()
+        let layout = textView.layoutManager!
+        let place  = scroll.contentView.bounds.minY
+        let top    = layout.textLineForPosition(max(textView.visibleRect.minY, 0))
+        change()
+        // It is as high as the text is by now, for that to be the end of the way.
+        textView.updateFrameIfNeeded()
+        guard let top, let line = layout.textLineForOffset(NSRange(location: top.range.location, length: 0).moved(over: edits).location) else { return }
+
+        // What the lines above grew by is in this.
+        _ = rows.takeGrowth()
+        scroll(to: place + line.yPos - top.yPos)
+    }
+
+    /// What is beside the text goes along, which the text view does not see to.
+    private func scroll(toCharacter place: Int) {
+        textView.scrollToRange(NSRange(location: place, length: 0))
+        scroll(to: scroll.contentView.bounds.minY)
+    }
+
+    /// No further than the text goes.
+    private func scroll(to place: CGFloat) {
+        let clip = scroll.contentView
+        let goal = CGRect(origin: CGPoint(x: clip.bounds.minX, y: place), size: clip.bounds.size)
+        clip.scroll(to: clip.constrainBoundsRect(goal).origin)
+        scroll.reflectScrolledClipView(clip)
+    }
+
+    /// One step of indentation, as the first line that has any does it.
+    private static func step(of text: NSString) -> (text: String, width: Int) {
+        let sample = NSRange(location: 0, length: min(text.length, sampleLength))
+        let first  = text.range(of: "(?m)^(\\t| {2,8})(?=[^\\s*])", options: .regularExpression, range: sample)
+        guard first.location != NSNotFound else { return (String(repeating: " ", count: tabColumns), tabColumns) }
+
+        return text.character(at: first.location) == 0x09
+            ? ("\t", tabColumns)
+            : (String(repeating: " ", count: first.length), first.length)
+    }
+}
+
+extension CodeEditorSurface: TextViewDelegate {
+
+    /// It would end the app over a place that is not in the text, and with two carets in a line take away what is after it.
+    func textView(_ textView: TextView, shouldReplaceContentsIn range: NSRange, with string: String) -> Bool {
+        range.location >= 0 && range.length >= 0 && range.upperBound <= limit
+    }
+
+    /// What it keeps for an edit to be taken back shares its characters with the text, as `NSTextStorage.snapshot` says. Only
+    /// where that reaches to the end are they changed there, so for this moment it does not.
+    func textView(_ textView: TextView, willReplaceContentsIn range: NSRange, with string: String) {
+        isPadded = range.upperBound == textView.textStorage.length
+        if isPadded { textView.textStorage.append(NSAttributedString(string: " ")) }
+    }
+
+    func textView(_ textView: TextView, didReplaceContentsIn range: NSRange, with string: String) {
+        if isPadded { textView.textStorage.deleteCharacters(in: NSRange(location: textView.textStorage.length - 1, length: 1)) }
+        let length = (string as NSString).length
+        let new    = NSRange(location: range.location, length: length)
+        isEdited = true
+        limit    = range.location
+        change   = change.map { $0.moved(over: new, by: length - range.length).union(new) } ?? new
+        // Carets after something that was written over were moved as if that had been nothing. They would be behind the text.
+        if length > 0, range.length > 0 {
+            for caret in textView.selectionManager.textSelections where caret.range.location > range.upperBound + length {
+                caret.range.location -= range.length
+            }
+        }
+    }
+}
+#endif

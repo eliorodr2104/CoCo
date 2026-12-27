@@ -33,7 +33,24 @@ final class TranscriptCollectionView: NSCollectionView {
     /// Called before any key is handled, so the focus outline shows for the keyboard and not after a click.
     var onKeyboard     : (() -> Void)?
 
+    /// It had the keyboard as it was taken out of its window.
+    private var hadFocus = false
+
     override var acceptsFirstResponder: Bool { true }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if let window { hadFocus = newWindow == nil && window.firstResponder === self }
+    }
+
+    /// In another place of the window it goes on having it, unless something else took it meanwhile.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard let window else { return }
+
+        if hadFocus, window.firstResponder === window { window.makeFirstResponder(self) }
+        hadFocus = false
+    }
 
     override func keyDown(with event: NSEvent) {
         onKeyboard?()

@@ -1,0 +1,181 @@
+#if os(macOS)
+import SwiftUI
+
+/// The project's files in the sidebar, in the place of the chats. Only the rows on screen exist, each at the place it was
+/// given with the list, as the chats' do.
+struct FileTreeView: View {
+
+    private static let band: CGFloat = 240
+
+    let session       : EditorSession
+    let project       : String
+    let toolbar       : ChatToolbarModel
+    let onOpen        : (URL) -> Void
+    let onReveal      : (URL) -> Void
+    /// Links the project to its folder, once it is not where it was.
+    let onChooseFolder: () -> Void
+
+    @State
+    private var position: ScrollPosition
+
+    /// The part of the list that is drawn, in bands so that scrolling does not ask for it at each step.
+    @State
+    private var bands = 0 ... 4
+
+    /// How much of the list can be seen. Nothing before it is laid out.
+    @State
+    private var viewport: CGFloat = 0
+
+    @Environment(\.accessibilityReduceMotion)
+    private var reducesMotion
+
+    private var tree: FileTreeModel { session.tree }
+
+    init(
+        session       : EditorSession,
+        project       : String,
+        toolbar       : ChatToolbarModel,
+        onOpen        : @escaping (URL) -> Void,
+        onReveal      : @escaping (URL) -> Void,
+        onChooseFolder: @escaping () -> Void
+    ) {
+        self.session        = session
+        self.project        = project
+        self.toolbar        = toolbar
+        self.onOpen         = onOpen
+        self.onReveal       = onReveal
+        self.onChooseFolder = onChooseFolder
+        _position           = State(initialValue: ScrollPosition(y: session.tree.offset))
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                FileTreeHeader(project: project, toolbar: toolbar)
+                list
+            }
+            .padding(.horizontal, SidebarMetrics.margin)
+            .padding(.bottom, SidebarMetrics.margin)
+        }
+        .scrollPosition($position)
+        .scrollBounceBehavior(.basedOnSize)
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            geometry.contentOffset.y + geometry.contentInsets.top
+        } action: { _, offset in
+            tree.offset = max(offset, 0)
+        }
+        .onScrollGeometryChange(for: ClosedRange<Int>.self) { geometry in
+            let top    = max(geometry.visibleRect.minY, 0)
+            let bottom = max(geometry.visibleRect.maxY, top)
+            return Int(top / Self.band) ... Int(bottom / Self.band)
+        } action: { _, shown in
+            bands = max(shown.lowerBound - 1, 0) ... shown.upperBound + 1
+        }
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom
+        } action: { _, height in
+            viewport = height
+        }
+        .overlay { note }
+        .onChange(of: viewport > 0 && tree.results == nil ? tree.revealed : nil, initial: true) { _, path in
+            if let path { bringIntoSight(path) }
+        }
+        .task { await tree.load() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await tree.load() }
+        }
+        .onDisappear(perform: tree.rest)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Files of \(project)")
+    }
+
+    // MARK: The list
+
+    /// A line of the tree, or a file that was found.
+    private struct Line: Identifiable {
+
+        let index : Int
+        let row   : FileTreeRow
+        let folder: String?
+
+        var id: String { row.id }
+    }
+
+    private var count: Int { tree.results?.count ?? tree.rows.count }
+
+    private var lines: [Line] {
+        let first = min(max(Int((CGFloat(bands.lowerBound) * Self.band - SidebarRow.headerHeight) / FileTreeRowView.height), 0), count)
+        let last  = min(Int(CGFloat(bands.upperBound + 1) * Self.band / FileTreeRowView.height), count)
+        return (first ..< max(last, first)).map { index in
+            if let results = tree.results {
+                let row = FileTreeRow(node: results[index].node, trunks: [], isExpanded: false)
+                return Line(index: index, row: row, folder: results[index].folder)
+            }
+            return Line(index: index, row: tree.rows[index], folder: nil)
+        }
+    }
+
+    private var list: some View {
+        let height   = CGFloat(count) * FileTreeRowView.height
+        let selected = session.active?.path
+
+        return ZStack(alignment: .topLeading) {
+            ForEach(lines) { line in
+                FileTreeRowView(
+                    row       : line.row,
+                    folder    : line.folder,
+                    isSelected: line.row.node.path == selected,
+                    onPress   : { press(line.row.node) },
+                    onReveal  : { onReveal(URL(filePath: line.row.node.path)) },
+                    onCopyPath: { copyPath(of: line.row.node) }
+                )
+                .offset(y: CGFloat(line.index) * FileTreeRowView.height)
+                .transition(.opacity.animation(.easeOut(duration: 0.12)))
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: height, maxHeight: height, alignment: .topLeading)
+        .animation(reducesMotion ? nil : .smooth(duration: 0.26), value: tree.rows.count)
+    }
+
+    private func press(_ node: FileTreeNode) {
+        if node.isFolder { tree.toggle(node) } else { onOpen(URL(filePath: node.path)) }
+    }
+
+    private func copyPath(of node: FileTreeNode) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(String(node.path.dropFirst(tree.root.count + 1)), forType: .string)
+    }
+
+    /// Goes to a file that is out of sight, and leaves the list alone for one that is not.
+    private func bringIntoSight(_ path: String) {
+        tree.finishReveal()
+        guard let index = tree.rows.firstIndex(where: { $0.node.path == path }) else { return }
+
+        let middle = SidebarRow.headerHeight + (CGFloat(index) + 0.5) * FileTreeRowView.height
+        guard middle < tree.offset || middle > tree.offset + viewport else { return }
+
+        withAnimation(reducesMotion ? nil : .smooth(duration: 0.3)) {
+            position.scrollTo(y: max(middle - viewport / 2, 0))
+        }
+    }
+
+    // MARK: Where there is no list
+
+    @ViewBuilder
+    private var note: some View {
+        if tree.phase == .missing {
+            SidebarFolderNote(words: "Project folder not found", onChooseFolder: onChooseFolder)
+        } else if let results = tree.results, results.isEmpty {
+            words("No matching files")
+        } else if tree.phase == .ready, tree.results == nil, tree.rows.isEmpty {
+            words("No files yet")
+        }
+    }
+
+    private func words(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 12))
+            .foregroundStyle(SidebarInk.quiet)
+    }
+}
+#endif

@@ -21,9 +21,14 @@ import SwiftUI
             await shell.prepareToQuit()
             await terminals
         }
+        delegate.saveFiles      = { await shell.editor.save() }
+        delegate.leavesFiles    = { UnsavedFilesWarning.quit.isAccepted(shell.editor.unsaved.map(\.name)) }
         // Without a terminal that runs neither asks. A restart ends them before it quits, which has nothing left to ask.
         delegate.confirmsQuit   = { TerminalsWarning.quit.isAccepted(running: shell.terminals.runningSessions().count) }
-        updates.confirmsRestart = { TerminalsWarning.restart.isAccepted(running: shell.terminals.runningSessions().count) }
+        updates.confirmsRestart = {
+            UnsavedFilesWarning.restart.isAccepted(shell.editor.unsaved.filter(\.isStopped).map(\.name))
+                && TerminalsWarning.restart.isAccepted(running: shell.terminals.runningSessions().count)
+        }
         updates.noteLaunch(isNewInstall: !shell.onboarding.isCompleted)
         updates.hasRunningTurn   = { shell.hasRunningTurn }
         updates.prepareToRestart = { [delegate] in await delegate.prepareToRestart() }
@@ -65,12 +70,8 @@ import SwiftUI
                     shell.services.isOnboardingPresented = true
                 }
             }
-            // An app of one window is given no File menu, and with it no ⌘W.
             CommandGroup(replacing: .saveItem) {
-                Button("Close") {
-                    NSApplication.shared.sendAction(#selector(NSWindow.performClose(_:)), to: nil, from: nil)
-                }
-                .keyboardShortcut("w")
+                EditorCommands()
             }
             #if DEBUG
             DebugCommands(state: shell.services.debugPreview, updates: shell.services.updates, shell: shell)

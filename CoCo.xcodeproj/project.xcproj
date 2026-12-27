@@ -25,6 +25,41 @@
         "up-to-next-minor-version": "1.21.0",
       },
     },
+    {
+      "kind": "remote",
+      "repository": "https://github.com/CodeEditApp/CodeEditTextView.git",
+      "version": {
+        "up-to-next-minor-version": "0.12.1",
+      },
+    },
+    {
+      "kind": "remote",
+      "repository": "https://github.com/tree-sitter/swift-tree-sitter.git",
+      "version": {
+        "up-to-next-minor-version": "0.10.0",
+      },
+    },
+    {
+      "kind": "remote",
+      "repository": "https://github.com/alex-pinkus/tree-sitter-swift.git",
+      "version": {
+        "version": "0.7.4-with-generated-files",
+      },
+    },
+    {
+      "kind": "remote",
+      "repository": "https://github.com/tree-sitter/tree-sitter-c.git",
+      "version": {
+        "up-to-next-minor-version": "0.24.2",
+      },
+    },
+    {
+      "kind": "remote",
+      "repository": "https://github.com/tree-sitter/tree-sitter-json.git",
+      "version": {
+        "up-to-next-minor-version": "0.24.8",
+      },
+    },
   ],
   "files": [
     { "kind": "folder", "path": "CoCo", "target-membership": [ "CoCo" ] },
@@ -60,6 +95,31 @@
         {
           "package": "SwiftTerm",
           "product-name": "SwiftTerm",
+          "build-phase": { "build-phase": "frameworks" },
+        },
+        {
+          "package": "CodeEditTextView",
+          "product-name": "CodeEditTextView",
+          "build-phase": { "build-phase": "frameworks" },
+        },
+        {
+          "package": "swift-tree-sitter",
+          "product-name": "SwiftTreeSitter",
+          "build-phase": { "build-phase": "frameworks" },
+        },
+        {
+          "package": "tree-sitter-swift",
+          "product-name": "TreeSitterSwift",
+          "build-phase": { "build-phase": "frameworks" },
+        },
+        {
+          "package": "tree-sitter-c",
+          "product-name": "TreeSitterC",
+          "build-phase": { "build-phase": "frameworks" },
+        },
+        {
+          "package": "tree-sitter-json",
+          "product-name": "TreeSitterJSON",
           "build-phase": { "build-phase": "frameworks" },
         },
       ],

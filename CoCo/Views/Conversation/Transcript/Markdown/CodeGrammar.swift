@@ -5,18 +5,21 @@ import Foundation
 ///
 /// ponytail: a lexical table, not a grammar. It colours comments, strings,
 /// numbers, keywords and type-like names by their first characters, with no
-/// nesting, interpolation, regex literals or context beyond one token; a
-/// language that needs more gets a real lexer, never a longer table.
+/// nesting, interpolation, regex literals or context beyond the tokens beside
+/// one; a language that needs more gets a real lexer, never a longer table.
 nonisolated struct CodeGrammar: Sendable {
 
     /// How the scanner treats characters outside comments and strings.
     enum Style: Sendable {
         case code
+        /// Code in which most keywords are names as well, by where they stand.
+        case swift
         case markup
         case stylesheet
         case yaml
         case json
         case shell
+        case prose
     }
 
     var style         = Style.code
@@ -47,6 +50,9 @@ nonisolated struct CodeGrammar: Sendable {
     /// `$name` is a variable, coloured as a type.
     var dollarVariables = false
 
+    /// Whether nothing is known of the language but what most have in common.
+    var isNeutral: Bool { style == .code && keywords.isEmpty }
+
     /// The neutral grammar an unknown or missing language gets: strings, comments and numbers only.
     static let neutral = CodeGrammar(lineComments: ["//", "#"], commentNeedsSpace: true,
                                      blockComment: ("/*", "*/"), quotes: [.quote, .apostrophe],
@@ -57,7 +63,7 @@ nonisolated struct CodeGrammar: Sendable {
         guard let tag = language?.lowercased() else { return neutral }
         switch tag {
         case "swift":
-            return CodeGrammar(lineComments: ["//"], blockComment: ("/*", "*/"), tripleQuotes: true,
+            return CodeGrammar(style: .swift, lineComments: ["//"], blockComment: ("/*", "*/"), tripleQuotes: true,
                                keywords: swiftKeywords, capitalIsType: true, markers: [.at, .hash])
         case "python", "py", "python3":
             return CodeGrammar(lineComments: ["#"], quotes: [.quote, .apostrophe], tripleQuotes: true,
@@ -81,7 +87,7 @@ nonisolated struct CodeGrammar: Sendable {
                                guardsApostrophe: true, apostropheIsCharacter: true, keywords: rustKeywords,
                                types: rustTypes,
                                capitalIsType: true, markers: [.hash])
-        case "c", "h", "cpp", "c++", "cc", "cxx", "hpp", "hh", "objc", "objective-c", "objectivec", "m", "mm":
+        case "c", "h", "cpp", "c++", "cc", "cxx", "hpp", "hh", "objc", "objective-c", "objectivec", "m", "mm", "metal":
             return CodeGrammar(lineComments: ["//"], blockComment: ("/*", "*/"), quotes: [.quote, .apostrophe],
                                keywords: cKeywords, types: cTypes, capitalIsType: true, markers: [.hash, .at])
         case "html", "htm", "xml", "xhtml", "svg", "plist", "xaml":
@@ -94,6 +100,8 @@ nonisolated struct CodeGrammar: Sendable {
             return CodeGrammar(style: .yaml, lineComments: ["#"], commentNeedsSpace: true,
                                quotes: [.quote, .apostrophe], guardsApostrophe: true,
                                keywords: ["true", "false", "null", "yes", "no", "on", "off", "True", "False"])
+        case "markdown", "md", "mdx":
+            return CodeGrammar(style: .prose, blockComment: ("<!--", "-->"))
         default:
             return neutral
         }
@@ -103,11 +111,22 @@ nonisolated struct CodeGrammar: Sendable {
 
     private static let swiftKeywords: Set<String> = [
         "actor", "any", "as", "associatedtype", "async", "await", "break", "case", "catch", "class", "continue",
-        "default", "defer", "deinit", "do", "else", "enum", "extension", "fallthrough", "false", "fileprivate",
-        "final", "for", "func", "guard", "if", "import", "in", "init", "inout", "internal", "is", "let", "mutating",
-        "nil", "nonisolated", "open", "operator", "override", "package", "private", "protocol", "public",
-        "repeat", "rethrows", "return", "self", "Self", "some", "static", "struct", "subscript", "super",
-        "switch", "throw", "throws", "true", "try", "typealias", "var", "weak", "where", "while",
+        "convenience", "default", "defer", "deinit", "didSet", "do", "else", "enum", "extension", "fallthrough",
+        "false", "fileprivate", "final", "for", "func", "guard", "if", "import", "in", "indirect", "init", "inout",
+        "internal", "is", "isolated", "lazy", "let", "mutating", "nil", "nonisolated", "nonmutating", "open",
+        "operator", "override", "package", "private", "protocol", "public", "repeat", "required", "rethrows",
+        "return", "self", "Self", "some", "static", "struct", "subscript", "super", "switch", "throw", "throws",
+        "true", "try", "typealias", "unowned", "var", "weak", "where", "while", "willSet",
+    ]
+
+    /// Those that never name anything.
+    static let strictSwiftKeywords: Set<String> = [
+        "false", "init", "is", "let", "nil", "self", "Self", "super", "true", "var",
+    ]
+
+    /// Those that do unless another word follows, as in `open func`.
+    static let swiftModifiers: Set<String> = [
+        "actor", "any", "convenience", "final", "indirect", "lazy", "open", "override", "package", "required", "some",
     ]
 
     private static let pythonKeywords: Set<String> = [

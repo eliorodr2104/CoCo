@@ -19,18 +19,38 @@ final class ShellModel {
     let diffCard    = DiffCardModel()
     let toolbar     : ChatToolbarModel
     let terminals   : TerminalWorkspaceModel
+    /// The project's files, and whether the window is for them or for the chat.
+    let editor      = EditorWorkspace(files: EditorFileStore())
+    let workspace   : any WorkspaceOpening
 
     /// Whether `Details` are there. Read only by what follows it in a body of its own: in the window's, each opening
     /// would build the sidebar, the chat and the composer again.
     var showsDetails = false {
         didSet {
-            guard showsDetails, !oldValue, diffCard.isOpen else { return }
+            guard showsDetails != oldValue else { return }
+
+            if !showsDetails { areDetailsForBeside = false }
+            // Over the files' chat it is already beside them.
+            guard showsDetails, diffCard.isOpen, editor.mode == .chat else { return }
 
             // Beside a diff that is open they show the files it is of.
+            showsBeside        = false
             selectedTerminalID = nil
             shownChanges.select(.changes)
         }
     }
+
+    /// `Details` were opened only for what is beside the chat or the files, and go when it does.
+    @ObservationIgnored
+    var areDetailsForBeside = false
+
+    /// The composer had the keyboard as a file was opened beside the chat, and gets it back.
+    @ObservationIgnored
+    var returnsToComposer = false
+
+    /// The changes were on screen as one of them was opened over the chat beside the files, and are again after it.
+    @ObservationIgnored
+    var returnsToChanges = false
 
     #if DEBUG
     /// The Debug menu opened `Details` for its sample, and they go when it does.
@@ -66,11 +86,16 @@ final class ShellModel {
         await self?.save()
     }
 
-    init(services: AppServices) {
+    init(
+        services : AppServices,
+        workspace: (any WorkspaceOpening)? = nil
+    ) {
+        let workspace      = workspace ?? SystemWorkspaceOpening()
         let isPreview      = services.conversationStore.storageURL == nil
         let conversationID = UUID()
         let git            = GitWorkspaceService()
         self.services     = services
+        self.workspace    = workspace
         self.newChatID    = conversationID
         let sidebar        = SidebarViewModel(
             projects: isPreview
@@ -89,7 +114,7 @@ final class ShellModel {
             conversationID  : conversationID,
             assistantName   : "CoCo",
             source          : source,
-            workspace       : SystemWorkspaceOpening(),
+            workspace       : workspace,
             acpRegistry     : services.acpRegistry,
             permissionBridge: services.permissionBridge,
             permissionPolicy: services.permissionPolicy,
@@ -110,6 +135,10 @@ final class ShellModel {
         conversation.onRunTerminalCommand = { [weak self] suggestion in
             self?.runTerminalCommand(suggestion)
         }
+        conversation.transcript.onOpenFile = { [weak self] file, line, column in
+            self?.openLink(to: file, line: line, column: column) ?? false
+        }
+        editor.activeAgent = { [weak self] in self?.agent(in: $0) }
         wireSidebar()
         followProviders()
     }
@@ -145,12 +174,14 @@ final class ShellModel {
                 of: origin
             )
         }
-        conversation.onTurnStarted = { [weak sidebar] id, provider in
+        conversation.onTurnStarted = { [weak sidebar, weak editor] id, provider in
             sidebar?.updateStatus(
                 .working,
                 for     : id,
                 provider: provider
             )
+            // The agent is to read what the person sees.
+            Task { await editor?.save() }
         }
         conversation.onTurnFinished = { [weak sidebar] id in
             sidebar?.updateStatus(
@@ -199,6 +230,20 @@ final class ShellModel {
         #endif
     }
 
+    /// The chat on screen: the open one, or the Debug menu's sample in its place.
+    var shownConversation: ConversationViewModel {
+        #if DEBUG
+        services.debugPreview.showcase ?? conversation
+        #else
+        conversation
+        #endif
+    }
+
+    /// The project of the open chat, or the one a new chat is to be in.
+    var activeProject: SidebarProject? {
+        sidebar.selectedContext?.project ?? sidebar.draftProject
+    }
+
     /// The changes on screen: the project's, or the sample's own.
     var shownChanges: GitChangesViewModel {
         #if DEBUG
@@ -215,7 +260,7 @@ final class ShellModel {
         let isResuming = conversation.draft(for: newChatID)?.hasContent == true
         sidebar.beginNewThread(resuming: isResuming)
         conversation.openConversation(newChatID)
-        conversation.composer.requestFocus()
+        focusComposer()
         // What is being written keeps the model it was written for.
         if !isResuming {
             applyPreferredProvider()

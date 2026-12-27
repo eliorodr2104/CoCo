@@ -21,6 +21,12 @@ nonisolated enum CodeLanguageStyle {
     static let codeVerticalPadding   : CGFloat = 9
     static let copyPillSize          = CGSize(width: 62, height: 20)
 
+    /// Of languages that are not called what their files end in.
+    private static let names = [
+        "m": "Objective-C", "objc": "Objective-C", "mm": "Objective-C++", "java": "Java", "kt": "Kotlin", "kts": "Kotlin",
+        "rb": "Ruby", "cs": "C#", "dart": "Dart", "lua": "Lua", "zig": "Zig", "pl": "Perl", "make": "Makefile", "dockerfile": "Dockerfile",
+    ]
+
     static func spec(for rawLanguage: String?) -> Spec {
         let normalized = rawLanguage?
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -64,12 +70,18 @@ nonisolated enum CodeLanguageStyle {
         default:
             let fallback = FileExtensionIcon.spec(forExtension: normalized)
             return Spec(
-                displayName: rawLanguage?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "Code",
+                displayName: names[normalized] ?? rawLanguage?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "Code",
                 symbolName : fallback.symbolName,
                 colorName  : fallback.colorName,
                 isShell    : false
             )
         }
+    }
+
+    /// The language of files that end in this. One without a name of its own is written large, as TOML is.
+    static func name(forExtension ext: String) -> String {
+        let name = spec(for: ext).displayName
+        return name == ext && name.count <= 4 ? name.uppercased() : name
     }
 
     static func iconColor(for rawLanguage: String?) -> NSColor {

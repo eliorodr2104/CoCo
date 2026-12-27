@@ -32,11 +32,11 @@ Roadmap and active milestone tracking for CoCo. Dependencies and acceptance deta
 | --- | --- | --- | --- | --- | ---: |
 | — | Promote M2 living glass tree, node-aligned selection capsule, pill search bar, compact filter boxes, and Pinned/Archived sections into real `SidebarView` | Done | P1 | sidebar, design | 5 |
 
-## M3 · File Inspector & In-App Terminal
+## M3 · File Inspector & In-App Terminal *(in progress)*
 
 | Issue | Outcome | Status | Priority | Labels | Points |
 | --- | --- | --- | --- | --- | ---: |
-| [COCO-016](COCO-016-file-inspector.md) | Native file reader and editor drawer with syntax highlighting and jump-to-line | Backlog | P1 | editor, transcript, permissions | 5 |
+| [COCO-016](COCO-016-file-inspector.md) | `Chat \| Files` workspace: native tabbed editor with auto-save and line-by-line merging, project file tree, and quick preview of file links | In Progress | P1 | editor, transcript, permissions | 5 |
 | — | Native in-app PTY terminal enabling the Run action in error command boxes | Backlog | P1 | terminal, transcript | 5 |
 
 ## M4 · Settings UI/UX Rework *(done)*

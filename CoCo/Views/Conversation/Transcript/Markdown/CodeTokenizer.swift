@@ -5,14 +5,19 @@ import Foundation
 ///
 /// Linear by construction: every step consumes at least one unit, and the
 /// look ahead at a position is bounded by the longest delimiter, or re-reads
-/// only the blanks a key lookup skips, which the pass then consumes. Tokens
-/// never overlap and come in order. Pure: any thread, no state between calls.
+/// only the blanks a key lookup skips and the one name after a label, which
+/// the pass then consumes. Tokens never overlap and come in order. Pure: any
+/// thread, no state between calls.
 nonisolated enum CodeTokenizer {
 
     /// The tokens of `source` in `language`, and how many units the pass
     /// inspected, which a test compares with the source's length.
     static func scan(_ source: String, language: String?) -> (tokens: [CodeToken], inspected: Int) {
-        var scanner = Scanner(units: Array(source.utf16), grammar: CodeGrammar.named(language))
+        scan(Array(source.utf16), language: language)
+    }
+
+    static func scan(_ units: [UInt16], language: String?) -> (tokens: [CodeToken], inspected: Int) {
+        var scanner = Scanner(units: units, grammar: CodeGrammar.named(language))
         scanner.run()
         return (scanner.tokens, scanner.inspected)
     }
@@ -28,10 +33,16 @@ nonisolated enum CodeTokenizer {
         var tokens : [CodeToken] = []
         var inspected = 0
 
+        private static let get          = Array("get".utf16)
+        private static let setter       = Array("(set)".utf16)
+        private static let accessorEnds = [" {", " }", " set", " async", " throws"].map { Array($0.utf16) }
+
         private let lineComments: [[UInt16]]
         private let blockOpen   : [UInt16]?
         private let blockClose  : [UInt16]?
         private var index      = 0
+        /// Where the last thing read ends, but for blanks and comments.
+        private var lastEnd    = 0
         private var isInTag    = false
         private var braceDepth = 0
         /// In a shell, whether the next word is the name of a command.
@@ -67,15 +78,21 @@ nonisolated enum CodeTokenizer {
                 add(index, lineEnd(from: index), .comment)
                 return
             }
+            defer { if !isBlank(unit) { lastEnd = index } }
+
             if grammar.style == .markup, !isInTag {
                 markupText(unit)
+                return
+            }
+            if grammar.style == .prose {
+                prose(unit)
                 return
             }
             if grammar.quotes.contains(unit), opensString(unit, at: index) {
                 string(unit)
                 return
             }
-            if isDigit(unit), !isWordCharacter(at: index - 1) {
+            if isDigit(unit), !isWordCharacter(at: index - 1), grammar.style != .swift || !matches([0x24], at: index - 1) {
                 number()
                 return
             }
@@ -164,6 +181,8 @@ nonisolated enum CodeTokenizer {
             let text  = String(decoding: units[start..<index], as: UTF16.self)
             let first = units[start]
             if grammar.keywords.contains(text) {
+                if grammar.style != .swift || !isName(text, from: start) { add(start, index, .keyword) }
+            } else if grammar.style == .swift, text == "get" || text == "set", isAccessor(from: start) {
                 add(start, index, .keyword)
             } else if grammar.types.contains(text) || (grammar.capitalIsType && first >= 0x41 && first <= 0x5A) {
                 add(start, index, .type)
@@ -173,6 +192,47 @@ nonisolated enum CodeTokenizer {
                 add(start, index, .type)
             } else if grammar.style == .markup, isInTag {
                 add(start, index, .type)
+            }
+        }
+
+        /// Whether the `get` or `set` from `start` to `index` is an accessor of a property, or that of `private(set)`.
+        private func isAccessor(from start: Int) -> Bool {
+            guard lastEnd > 0 else { return false }
+
+            if matches(Self.setter, at: start - 1) {
+                return tokens.last?.kind == .keyword && tokens.last?.range.upperBound == start - 1
+            }
+            // The first in its braces is `get`. Another one comes after it, or after its code.
+            let isNext = units[lastEnd - 1] == 0x7D || matches(Self.get, at: lastEnd - 3)
+            return (isNext || units[lastEnd - 1] == 0x7B && matches(Self.get, at: start))
+                && Self.accessorEnds.contains { matches($0, at: index) }
+        }
+
+        /// Whether a keyword of Swift, from `start` to `index`, only names something where it is.
+        private mutating func isName(_ keyword: String, from start: Int) -> Bool {
+            guard lastEnd > 0, !CodeGrammar.strictSwiftKeywords.contains(keyword) else { return false }
+
+            if CodeGrammar.swiftModifiers.contains(keyword), !matches([0x20], at: index) || !isIdentifierStart(at: index + 1) {
+                return true
+            }
+            switch units[lastEnd - 1] {
+            case .backtick:
+                return lastEnd == start && matches([.backtick], at: index)
+            case 0x2E:
+                // A member's, unless that is the end of a range.
+                return lastEnd < 2 || units[lastEnd - 2] != 0x2E
+            case 0x28, 0x2C, 0x5B:
+                // Behind ( , or [ it is a label before a colon, or before the name of a parameter and its colon.
+                let next = index
+                defer { index = next }
+                if nextIsColon() { return true }
+                while index < units.count, isBlank(units[index]) { index += 1 }
+                guard index > next, isIdentifierStart(at: index) else { return false }
+
+                identifierEnd()
+                return nextIsColon()
+            default:
+                return false
             }
         }
 
@@ -192,6 +252,55 @@ nonisolated enum CodeTokenizer {
                 add(start + 1, index, .keyword)
                 isInTag = true
             }
+        }
+
+        /// Words to be read: only headings and code stand out.
+        private mutating func prose(_ unit: UInt16) {
+            guard unit == .hash || unit == .backtick else {
+                index += 1
+                return
+            }
+            let start = index
+            while index < units.count, units[index] == unit { index += 1 }
+            let marks = Array(units[start..<index])
+            if unit == .hash {
+                if index < units.count, isBlank(units[index]), isLineStart(before: start) { add(start, lineEnd(from: index), .keyword) }
+            } else if marks.count > 2, isLineStart(before: start) {
+                codeBlock(marks)
+            } else {
+                var end = index
+                while end < units.count, units[end] != 0x0A, !matches(marks, at: end) {
+                    inspected += 1
+                    end += 1
+                }
+                // Without a second one, no other on the line has its own either, or they are shorter and hardly meant.
+                if matches(marks, at: end) { add(start, end + marks.count, .string) } else { index = end }
+            }
+        }
+
+        /// Code within words, up to the next line that begins with `fence`: in the colours of its own language.
+        private mutating func codeBlock(_ fence: [UInt16]) {
+            let info  = index
+            add(index - fence.count, lineEnd(from: info), .comment)
+            let start = index
+            // Markdown within it has a shorter fence again, so it only ever goes a few deep.
+            let named = fence.count < 8 ? CodeFenceInfo(String(decoding: units[info..<start], as: UTF16.self)).language : nil
+            var end   = units.count
+            while index < units.count {
+                index += 1
+                while index < units.count, units[index] == 0x20 || units[index] == 0x09 { index += 1 }
+                if matches(fence, at: index) {
+                    end = index
+                    break
+                }
+                index = lineEnd(from: index)
+            }
+            let code = CodeTokenizer.scan(Array(units[start..<end]), language: named)
+            inspected += code.inspected
+            tokens    += code.tokens.map {
+                CodeToken(range: NSRange(location: start + $0.range.location, length: $0.range.length), kind: $0.kind)
+            }
+            add(end, lineEnd(from: end), .comment)
         }
 
         private mutating func punctuation(_ unit: UInt16) {

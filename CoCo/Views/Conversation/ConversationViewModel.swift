@@ -97,6 +97,9 @@ final class ConversationViewModel {
     /// Carries pieces of the chat into the composer.
     let pieces = PieceFlight()
 
+    /// The field the message is written in, the same one wherever the window shows the chat.
+    let field = ComposerField.Link()
+
     var preferences: ConversationPreferences
 
     private let source          : any ConversationStore

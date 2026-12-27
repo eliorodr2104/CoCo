@@ -25,6 +25,17 @@ struct InspectorTabTests {
         #expect(InspectorTab.chosen(section: nil, terminal: first, among: []) == nil)
     }
 
+    @Test("What is beside the middle of the window comes first, and is chosen when it is asked for or nothing else is there")
+    func beside() {
+        #expect(InspectorTab.all(beside: .chat, sections: [.commits], terminals: [first]) == [.chat, .section(.commits), .terminal(first)])
+        #expect(InspectorTab.chosen(beside: .chat, showsBeside: true, section: .commits, terminal: first, among: [first]) == .chat)
+        #expect(InspectorTab.chosen(beside: .chat, showsBeside: false, section: .commits, terminal: first, among: [first]) == .terminal(first))
+        #expect(InspectorTab.chosen(beside: .file, showsBeside: false, section: .commits, terminal: nil, among: [first]) == .section(.commits))
+        #expect(InspectorTab.chosen(beside: .chat, showsBeside: false, section: nil, terminal: nil, among: [first]) == .chat)
+        // Asked for, and gone meanwhile.
+        #expect(InspectorTab.chosen(beside: nil, showsBeside: true, section: .commits, terminal: nil, among: []) == .section(.commits))
+    }
+
     @Test("A terminal is gone once it was docked and is not, not before it is docked nor for another one")
     func gone() {
         #expect(InspectorTab.isGone(first, from: [first, second], to: [second]))

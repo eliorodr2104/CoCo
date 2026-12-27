@@ -1,15 +1,23 @@
 #if os(macOS)
 import SwiftUI
 
-/// A tab of `Details`: a part of the project, or a docked terminal with how its shell stands. Each has what closes it.
+/// A tab of `Details`: a part of the project, a docked terminal with how its shell stands, a file, or the chat. Each has
+/// what closes it, if it can be.
 struct InspectorTabItem: View {
 
     private static let nameWidth: CGFloat = 120
+    private static let gap      : CGFloat = 2
+    private static let cross    : CGFloat = 16
+
+    /// What the × takes behind the name.
+    static let closeWidth = gap + cross
 
     let name    : String
     let help    : String
-    /// Of a terminal; nil for a part of the project.
+    /// Of a terminal; nil for anything else.
     var state   : TerminalSessionState?
+    /// Of a file, for its icon.
+    var fileExtension: String?
     /// The folder a terminal was started in, when its chat is in another one now.
     var origin  : URL?
     let isChosen: Bool
@@ -31,10 +39,14 @@ struct InspectorTabItem: View {
     }
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: Self.gap) {
             Button(action: onChoose) {
                 HStack(spacing: 5) {
                     if let state { TerminalStatusMark(state: state) }
+                    if let fileExtension, let icon = FileExtensionIcon.image(forExtension: fileExtension, pointSize: 13) {
+                        Image(nsImage: icon)
+                            .accessibilityHidden(true)
+                    }
                     Text(name)
                         .fontWeight(.medium)
                         .foregroundStyle(isChosen ? .primary : .secondary)
@@ -60,7 +72,7 @@ struct InspectorTabItem: View {
                         .font(.system(size: 8, weight: .bold))
                         // Clear, not gone: its place is kept, and the keyboard and VoiceOver always find it.
                         .foregroundStyle(isChosen || isHovered || isCloseFocused ? AnyShapeStyle(.secondary) : AnyShapeStyle(.clear))
-                        .frame(width: 16, height: 16)
+                        .frame(width: Self.cross, height: Self.cross)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

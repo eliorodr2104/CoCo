@@ -91,6 +91,7 @@ The table shows unique frames per second **while recording** the built-in displa
 - **Quotes.** Select several passages, add a note to each, and bring them into the composer. Metal animates the selections as they move from the transcript into the draft.
 - **Chat toolbar.** Rename the thread or click the context ring to open usage charts in `Context & Usage`. Track cost and limits as the provider reports them. An empty chat shows a usage dashboard. The transcript blurs as it scrolls under the toolbar. A divider marks agent changes. When you switch models, the chat shows both names in a pill.
 - **Git review.** The diff card opens over the composer. Compare uncommitted or staged changes, or diff against `main`. Review individual hunks and quote selected code. The `Details` tree on the right groups `Changes`, `Commits`, and `Worktrees` with nested guides and status marks.
+- **Chat and Files.** Press `⌘⇧E` to go from `Chat` to `Files`. The sidebar turns into the project’s file tree, the middle into a native editor with tabs, and the chat moves to `Details` with its draft and running turn. Edits save half a second after you stop typing. When an agent writes the file you’re editing, CoCo merges both sides line by line and asks only about lines you both changed. In `Chat`, a file link opens a read-only preview at its line, and `Open in Editor` takes you to the same line in `Files`.
 - **Living Glass Sidebar.** The sidebar groups threads by project and flags chats that need a reply. Search the tree or filter by `Status`, `Provider`, or `Last active`. Pinned and archived chats have their own sections. Hovering highlights a branch, and the selection follows the tree indentation. Only the active window animates the lights, with a limit on how many can run at once.
 - **Settings (`COCO-008`).** Search the `NavigationSplitView` sidebar with `⌘F`. Use the sliding segmented controls to set defaults for `This Mac` or override them per project. `Reset` clears an override in one click. Provider setup keeps `Advanced` options collapsed. MCP settings warn when a secret's destination changes. Permissions use plain language, and diagnostics redact sensitive values.
 - **Onboarding and themes.** CoCo finds local CLIs and walks you through sign-in, workspace folders, and MCP setup. Preview all six themes in light or dark mode (`Graphite`, `Tokyo Night`, `Nord`, `Monokai`, `Gruvbox`, and `Solarized`). A glass droplet animation leads into the first chat.
@@ -107,7 +108,7 @@ CoCo is written in Swift with SwiftUI, AppKit, and Metal. AppKit handles text la
 
 Your existing CLI logins work in CoCo. You can switch providers mid-conversation without a separate CoCo account or a markup on tokens.
 
-The Git inspector, commit graph, and worktree views are available now. The full file drawer and in-app PTY terminal are planned for M3.
+The Git inspector, commit graph, worktree views, and file editor are available now. M3 also tracks the in-app PTY terminal.
 
 ## Philosophy
 
@@ -144,10 +145,10 @@ The app has a fixed set of source directories under `CoCo/`.
 
 ```text
 CoCo/
-  Core/            Protocols, transport contracts, layout & motion utilities
-  Engine/          ACP/CLI clients, CLIProxyAPI, Git, persistence, onboarding & settings services
+  Core/            Protocols, transport contracts, line merge, layout & motion utilities
+  Engine/          ACP/CLI clients, CLIProxyAPI, Git, file editing, persistence, onboarding & settings services
   Models/          Sendable value types and domain models
-  Views/           SwiftUI shells, AppKit transcript, composer, inspector, sidebar, onboarding, settings
+  Views/           SwiftUI shells, AppKit transcript, composer, editor, inspector, sidebar, onboarding, settings
   Components/      Reusable native surfaces, Metal shaders, icons, motion views
   Assets.xcassets/ Themes, syntax palettes, provider marks
   AppIcon.icon/    Native Icon Composer bundle (frameless editor, concentric continuous curves)
@@ -193,7 +194,7 @@ docs/
 
 1. **M1 · Foundations, Toolbar & Provider Hub** *(in progress)* covers test targets, MCP management, onboarding, durable storage, workspace identity, attachments, toolbar usage charts, `CLIProxyAPI` discovery, the app icon, DMG packaging, and signed updates.
 2. **M2 · Sidebar UI/UX Rework** *(done)* added the Living Glass tree, a selection capsule aligned with each node, a pill-shaped search field, compact filters, alerts for waiting chats, and `Pinned` and `Archived` sections.
-3. **M3 · File Inspector & In-App Terminal** *(backlog)* includes a native file drawer for reading and editing (`COCO-016`) and a PTY terminal.
+3. **M3 · File Inspector & In-App Terminal** *(in progress)* covers the `Chat | Files` workspace with its native editor and file tree (`COCO-016`) and a PTY terminal.
 4. **M4 · Settings UI/UX Rework** *(done)* added native macOS settings, sliding segmented controls, scope and override badges, guided provider and MCP setup, and clearer permissions and diagnostics (`COCO-008`).
 5. **M5 · Real Provider Chat, Direct APIs & Proxy** *(in progress)* routes API profiles through Claude Code and Codex. Live server verification and direct `OpenAI API` and `Anthropic API` support remain open.
 6. **M6 · Multi-Agent UI/UX & Orchestration** *(backlog)* covers monitoring parallel agents, tracking delegated tasks, routing permissions, comparing providers, and handing off work (`COCO-021`).
@@ -209,7 +210,7 @@ See [docs/roadmap/ARCHITECTURE_AUDIT.md](docs/roadmap/ARCHITECTURE_AUDIT.md) for
 
 CoCo targets **macOS 26.0+**. The project uses Xcode 27's `project.xcproj` format.
 
-1. Clone the repository and open `CoCo.xcodeproj` in **Xcode 27+**.
+1. Clone the repository and open `CoCo.xcodeproj` in **Xcode 27+**. The first time, Xcode fetches the packages, about 300 MB. It may also ask whether you trust the SwiftLint plug-in that comes with CodeEditTextView.
 2. If the Metal toolchain is missing, run `xcodebuild -downloadComponent MetalToolchain`.
 3. Select the `CoCo` scheme and run the app. Automatic signing is enabled. Set `DEVELOPMENT_TEAM` to your team in Xcode if needed.
 4. On first launch, CoCo checks which CLIs are ready (`claude`, `codex`, `agy`, `gemini`) and guides you through workspace folders, permissions, MCP servers, and theme selection.
@@ -233,4 +234,9 @@ Read [AGENTS.md](AGENTS.md) and [docs/issues/README.md](docs/issues/README.md) f
 
 [GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE), Copyright © 2026 Eliomar Rodriguez.
 
-Third-party packages: [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (MIT) and [Sparkle](https://github.com/sparkle-project/Sparkle) (MIT).
+Third-party packages in the app, with their notices under `Settings > About`:
+
+- MIT: [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm), [Sparkle](https://github.com/sparkle-project/Sparkle), [CodeEditTextView](https://github.com/CodeEditApp/CodeEditTextView), and [tree-sitter](https://github.com/tree-sitter/tree-sitter) with its grammars for [Swift](https://github.com/alex-pinkus/tree-sitter-swift), [C](https://github.com/tree-sitter/tree-sitter-c), and [JSON](https://github.com/tree-sitter/tree-sitter-json).
+- BSD 3-Clause: [SwiftTreeSitter](https://github.com/tree-sitter/swift-tree-sitter), [TextStory](https://github.com/ChimeHQ/TextStory), and [Rearrange](https://github.com/ChimeHQ/Rearrange).
+- Apache 2.0: [swift-collections](https://github.com/apple/swift-collections).
+- Unicode License: the [ICU](https://github.com/unicode-org/icu) headers inside tree-sitter.

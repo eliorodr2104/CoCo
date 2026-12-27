@@ -52,6 +52,31 @@ struct AppDelegateTests {
         #expect(isSaved == ends)
     }
 
+    @Test("The files are saved before anything is ended, and with one that could not be the app goes only if it is let", arguments: [true, false])
+    func savesFiles(leaves: Bool) async throws {
+        let delegate = AppDelegate()
+        var steps  : [String] = []
+        var replies: [Bool] = []
+        delegate.reply       = { replies.append($0) }
+        delegate.saveFiles   = {
+            try? await Task.sleep(for: .milliseconds(30))
+            steps.append("saved")
+        }
+        delegate.leavesFiles = {
+            steps.append("asked")
+            return leaves
+        }
+        delegate.beforeQuit  = { steps.append("ended") }
+        for _ in 0..<2 {
+            (steps, replies) = ([], [])
+            #expect(delegate.applicationShouldTerminate(.shared) == .terminateLater)
+            let deadline = ContinuousClock.now + .seconds(3)
+            while replies.isEmpty, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(replies == [leaves])
+            #expect(steps == ["saved", "asked"] + (leaves ? ["ended"] : []))
+        }
+    }
+
     @Test("The app's menu checks for updates")
     func updateCommand() {
         let titles = NSApplication.shared.mainMenu?.items.first?.submenu?.items.map(\.title) ?? []

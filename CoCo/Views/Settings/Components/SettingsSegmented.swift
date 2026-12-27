@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// A few choices side by side, with a capsule that slides under the chosen one. As tall as the system's small controls.
+/// A few choices side by side, with a capsule that slides under the chosen one. As tall as the system's small controls,
+/// unless it is told to be taller.
 struct SettingsSegmented<Value: Hashable>: View {
 
     let title : String
@@ -9,6 +10,12 @@ struct SettingsSegmented<Value: Hashable>: View {
 
     @Binding
     var selection: Value
+
+    /// Of the capsule.
+    var height  : CGFloat = 20
+    var textSize: CGFloat = 12
+    /// Whether they lie in a well of their own. Not on glass, which is one already.
+    var hasTrack: Bool = true
 
     /// The one under the pointer, chosen or not.
     @State
@@ -35,11 +42,11 @@ struct SettingsSegmented<Value: Hashable>: View {
                     selection = value
                 } label: {
                     Text(label(value))
-                        .font(.system(size: 12))
+                        .font(.system(size: textSize))
                         .foregroundStyle(value == selection || isLit ? Color.primary : SettingsInk.quiet)
                         .lineLimit(1)
                         .padding(.horizontal, 11)
-                        .frame(height: 20)
+                        .frame(height: height)
                         .background {
                             Capsule()
                                 .fill(Color.primary.opacity(isLit ? SettingsInk.hover : 0))
@@ -64,7 +71,7 @@ struct SettingsSegmented<Value: Hashable>: View {
             }
         }
         .padding(2)
-        .background(Color.primary.opacity(SettingsInk.track), in: Capsule())
+        .background(Color.primary.opacity(hasTrack ? SettingsInk.track : 0), in: Capsule())
         .fixedSize()
         .opacity(isEnabled ? 1 : 0.5)
         .animation(reducesMotion ? nil : .spring(duration: 0.28, bounce: 0.12), value: selection)

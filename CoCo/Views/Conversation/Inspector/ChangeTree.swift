@@ -12,6 +12,8 @@ struct ChangeTree: View {
     let comparison: GitComparison
     let card      : DiffCardModel
     let onOpen    : (URL) -> Void
+    /// Opens a file in the app's own editor. Nil offers none.
+    var onEdit    : ((URL) -> Void)?
     let onReveal  : (URL) -> Void
 
     /// Folders whose files are put away.
@@ -245,6 +247,10 @@ struct ChangeTree: View {
         .disabled(!changes.canReview(change))
         if let file = changes.url(of: change) {
             Divider()
+            if let onEdit {
+                Button("Open in Editor") { onEdit(file) }
+                    .disabled(change.status == .deleted)
+            }
             Button("Open") { onOpen(file) }
                 .disabled(change.status == .deleted)
             Button("Reveal in Finder") { onReveal(file) }

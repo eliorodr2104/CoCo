@@ -23,11 +23,11 @@ nonisolated struct ShortcutBinding: Sendable, Hashable, Codable {
         "down"  : "↓",
     ]
 
-    /// Combinations owned by macOS, text editing, or the composer's send, queue, and steer keys.
+    /// Combinations owned by macOS, text editing, the File menu, or the composer's send, queue, and steer keys.
     static let reserved: Set<ShortcutBinding> = Set(
-        ["q", "w", ",", "h", "c", "v", "x", "a", "z", "return"].map {
+        ["q", "w", "s", ",", "h", "c", "v", "x", "a", "z", "return"].map {
             ShortcutBinding(key: $0, modifiers: .command)
-        } + ["z", "return"].map {
+        } + ["w", "z", "return"].map {
             ShortcutBinding(key: $0, modifiers: [.command, .shift])
         }
     )

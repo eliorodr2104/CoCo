@@ -147,10 +147,10 @@ actor ProviderPermissionPolicy {
 
     /// Whether there are locations and each one, with its links and `..` followed, is in the project.
     private static func areInside(_ locations: [String], _ projectPath: String) -> Bool {
-        guard !locations.isEmpty, let root = existingPath(projectPath) else { return false }
+        guard !locations.isEmpty, let root = RealPath.of(projectPath) else { return false }
 
         return locations.allSatisfy { location in
-            guard let path = existingPath(absolute(location, in: root)) else { return false }
+            guard let path = RealPath.of(absolute(location, in: root)) else { return false }
 
             return path == root || path.hasPrefix(root + "/")
         }
@@ -159,7 +159,7 @@ actor ProviderPermissionPolicy {
     /// What tells this call from another with the same title, in one order whatever the agent's: the command and
     /// its folder, and the files. Empty when that is not known for certain.
     private static func targets(of call: ProviderToolCallUpdate, in projectPath: String) -> [String] {
-        guard let root = existingPath(projectPath) else { return [] }
+        guard let root = RealPath.of(projectPath) else { return [] }
 
         if call.command == nil {
             // Without its command or its arguments, any other tool could be doing anything.
@@ -177,23 +177,14 @@ actor ProviderPermissionPolicy {
         path.isEmpty || path.hasPrefix("/") ? path : "\(root)/\(path)"
     }
 
-    /// Where a path really leads, as the system follows it. Nil when nothing is there.
-    private static func existingPath(_ path: String) -> String? {
-        // C would read only what comes before a NUL.
-        guard !path.isEmpty, !path.contains("\0"), let resolved = realpath(path, nil) else { return nil }
-        defer { free(resolved) }
-
-        return String(cString: resolved)
-    }
-
-    /// As `existingPath`, and for a file yet to be written, where it would be in its folder.
+    /// As `RealPath`, and for a file yet to be written, where it would be in its folder.
     private static func targetPath(_ path: String) -> String? {
-        if let existing = existingPath(path) { return existing }
+        if let existing = RealPath.of(path) { return existing }
 
         let name = (path as NSString).lastPathComponent
         // A link to nowhere has attributes of its own.
         guard ![".", ".."].contains(name), (try? FileManager.default.attributesOfItem(atPath: path)) == nil else { return nil }
 
-        return existingPath((path as NSString).deletingLastPathComponent).map { "\($0)/\(name)" }
+        return RealPath.of((path as NSString).deletingLastPathComponent).map { "\($0)/\(name)" }
     }
 }

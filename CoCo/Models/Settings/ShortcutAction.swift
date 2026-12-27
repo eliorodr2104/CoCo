@@ -9,6 +9,7 @@ nonisolated enum ShortcutAction: String, CaseIterable, Sendable, Hashable, Codab
     case focusComposer
     case modelPicker
     case projectPicker
+    case switchFiles
     case searchSidebar
     case commandPalette
 
@@ -22,6 +23,7 @@ nonisolated enum ShortcutAction: String, CaseIterable, Sendable, Hashable, Codab
         case .focusComposer:  "Focus Composer"
         case .modelPicker:    "Model Picker"
         case .projectPicker:  "Project Picker"
+        case .switchFiles:    "Switch Chat and Files"
         case .searchSidebar:  "Search Sidebar"
         case .commandPalette: "Command Palette"
         }
@@ -40,6 +42,7 @@ nonisolated enum ShortcutAction: String, CaseIterable, Sendable, Hashable, Codab
         case .focusComposer:  ShortcutBinding(key: "l", modifiers: .command)
         case .modelPicker:    ShortcutBinding(key: "m", modifiers: .command)
         case .projectPicker:  ShortcutBinding(key: "p", modifiers: .command)
+        case .switchFiles:    ShortcutBinding(key: "e", modifiers: [.command, .shift])
         case .searchSidebar:  ShortcutBinding(key: "f", modifiers: .command)
         case .commandPalette: ShortcutBinding(key: "k", modifiers: .command)
         }

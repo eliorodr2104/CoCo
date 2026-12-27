@@ -32,7 +32,13 @@ final class ComposerTextView: NSTextView {
     var onPopupKey     : ((PopupKey) -> Bool)?
     var onFocus        : ((Bool) -> Void)?
 
+    /// For a field that is shown in one place after another: in the next one it goes on with the keyboard.
+    var keepsFocus = false
+
     private var awaitsFocus = false
+
+    /// It had the keyboard as it was taken out of its window.
+    private var hadFocus = false
 
     var placeholder: String = "" {
         didSet {
@@ -95,6 +101,8 @@ final class ComposerTextView: NSTextView {
     /// Vibrancy would wash the text out into the glass behind it.
     override var allowsVibrancy: Bool { false }
 
+    var hasFocus: Bool { window?.firstResponder === self }
+
     /// Takes the keyboard, as soon as it is in a window if it is not yet: a field that has only just
     /// appeared can be asked before that.
     func takeFocus() {
@@ -102,11 +110,22 @@ final class ComposerTextView: NSTextView {
         window?.makeFirstResponder(self)
     }
 
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if window != nil {
+            hadFocus = newWindow == nil && keepsFocus && hasFocus
+        }
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if awaitsFocus, window != nil {
+        guard let window else { return }
+
+        // Unless the keyboard went to something else meanwhile.
+        if awaitsFocus || hadFocus && window.firstResponder === window {
             takeFocus()
         }
+        hadFocus = false
     }
 
     override func becomeFirstResponder() -> Bool {

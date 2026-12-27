@@ -46,6 +46,7 @@ struct ShortcutsSettingsView: View {
             }
 
             SettingsSection(title: "Navigation", footer: "Shortcuts work while a CoCo window is focused.") {
+                row(.switchFiles)
                 row(.searchSidebar)
                 SettingsRow(.shortcut(.commandPalette)) {
                     HStack(spacing: 8) {
