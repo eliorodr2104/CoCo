@@ -123,7 +123,22 @@ struct UsageHomeCenteringTests {
 
     @Test("With the charts, all of it together is in the middle and the words start where the charts do")
     func full() async throws {
-        let digest = try #require(DebugSamples.usageDigest())
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .gmt
+        let saturday = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 26, hour: 12)))
+        var days     = DebugSamples.usageDays(now: saturday, calendar: calendar)
+        // Pin week 0's first day active so the pixel scanner sees column 0 instead of an alpha 0.07 empty cell.
+        let thisWeek = try #require(calendar.dateInterval(of: .weekOfYear, for: calendar.startOfDay(for: saturday))?.start)
+        let start    = try #require(calendar.date(byAdding: .weekOfYear, value: 1 - UsageDigest.weeks, to: thisWeek))
+        for offset in 0 ..< 7 {
+            if let day = calendar.date(byAdding: .day, value: offset, to: start) {
+                var entry = UsageDay(day: UsageLedger.day(of: day, in: calendar.timeZone), provider: .codex, model: "gpt-5.4")
+                entry.turns = 4
+                entry.inputTokens = 1_000
+                days.append(entry)
+            }
+        }
+        let digest = try #require(UsageDigest(days: days, now: saturday, calendar: calendar))
         let view   = UsageHomeView(greeting: greeting, tally: UsageTally(digest), digest: digest)
         let sizes  = [CGSize(width: 520, height: 600), CGSize(width: 1_000, height: 600)]
         for (lines, size) in zip(try await lines(of: view, in: sizes), sizes) {
