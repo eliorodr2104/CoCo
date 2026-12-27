@@ -7,12 +7,11 @@ import SwiftUI
 /// is: nothing here takes the keyboard, and a press on the field does not close it.
 struct DiffCardSurface: View {
 
-    private static let opening = Animation.spring(response: 0.34, dampingFraction: 0.84)
+    static let flight          = Spring(response: 0.34, dampingRatio: 0.84)
     private static let closing = Animation.spring(response: 0.28, dampingFraction: 0.95)
     private static let reduced = Animation.easeOut(duration: 0.11)
     /// Taller than this it would only be further to read across.
     private static let maximumHeight: CGFloat = 640
-    private static let minimumHeight: CGFloat = 260
     private static let wordsRadius  : CGFloat = 6
 
     let model  : DiffCardModel
@@ -39,12 +38,12 @@ struct DiffCardSurface: View {
     @State
     private var showsContent = false
 
-    /// How far around the glass its light has run, and whether it is still seen.
+    /// How far around the glass its light has run, once it is at rest.
     @State
     private var glint: CGFloat = 0
 
     @State
-    private var showsGlint = false
+    private var fadesGlint = false
 
     @Environment(\.cocoTheme)
     private var theme
@@ -78,13 +77,13 @@ struct DiffCardSurface: View {
         _isVisible   = State(initialValue: origin != nil && !MotionPreferences.reducesMotion)
     }
 
-    /// Where it is once open: with room for the list and the longest of its files, and not only for the one shown, so
-    /// that it stays as it is from one to the next. What is longer than the window scrolls in it.
-    private var place: CGRect {
-        let area   = QuoteCardPlacement.area(above: shelf, top: top)
-        let lines  = CGFloat(changes.longestPatch ?? 0) * DiffTextView.lineHeight + CGFloat(changes.files.count) * DiffFileSection.headHeight
-        let notes  = changes.notes.isEmpty ? 0 : DiffCardContent.notesHeight + CGFloat(changes.notesShown.count) * DiffTextView.lineHeight * 2
-        let height = min(area.height, Self.maximumHeight, max(Self.minimumHeight, DiffCardContent.headHeight + lines + notes + 34))
+    /// Where it is once open.
+    private var place: CGRect { Self.place(in: QuoteCardPlacement.area(above: shelf, top: top)) }
+
+    /// As high as there is room for, up to a limit, and never after what is in it: that is read again and again, and
+    /// each comparison has its own, so the glass would jump from one to the next. What is longer scrolls in it.
+    static func place(in area: CGRect) -> CGRect {
+        let height = min(area.height, maximumHeight)
         return CGRect(x: area.minX, y: area.maxY - height, width: area.width, height: height).integral
     }
 
@@ -118,7 +117,7 @@ struct DiffCardSurface: View {
         .contentShape(shape)
         .modifier(QuoteCardGlass(shape: shape, hasEdge: true, isVisible: isVisible))
         .overlay {
-            if showsGlint { light(around: QuoteCardShape(outline: shape.outline, isTraced: true)) }
+            if model.isLit { light(around: shape) }
         }
         // Over the glass and not in it, which would cut them.
         .overlay(alignment: .topLeading) {
@@ -135,12 +134,9 @@ struct DiffCardSurface: View {
         .offset(x: stage.minX, y: stage.minY)
         .allowsHitTesting(model.phase == .open)
         .onAppear(perform: open)
-        .onChange(of: place) { old, new in
-            guard model.phase == .open else { return }
-
-            // With the composer it goes at once; for other lines it opens on.
-            let isResized = old.width == new.width && old.maxY == new.maxY
-            withAnimation(isResized && !reducesMotion ? Self.opening : nil) { outline = Self.outline(of: new) }
+        // Only with the window and the composer, which it goes along with at once.
+        .onChange(of: place) {
+            if model.phase == .open { outline = Self.outline(of: place) }
         }
         .onChange(of: model.phase) {
             if model.phase == .returning { goBack() }
@@ -172,23 +168,24 @@ struct DiffCardSurface: View {
         return around.contains { $0 is TranscriptCollectionView } && !around.contains { $0 is ChangesLink }
     }
 
-    /// The light that runs around the glass as it opens, both ways from the corner over `Details`, and goes out.
+    /// The light that runs around the glass once it is in its place, both ways from the corner over `Details`, and goes
+    /// out. Its line is the inner half of one twice as wide, as the glass's own edge under it.
     private func light(around shape: QuoteCardShape) -> some View {
         let accent = Color(theme.accentColorName)
+        let edge   = DiffCardEdge(outline: shape.outline, run: glint)
 
         return ZStack {
-            ForEach([3.5, 1.25], id: \.self) { width in
-                ZStack {
-                    shape.trim(from: 0, to: glint / 2)
-                        .stroke(accent, style: StrokeStyle(lineWidth: width, lineCap: .round))
-                    shape.trim(from: 1 - glint / 2, to: 1)
-                        .stroke(accent, style: StrokeStyle(lineWidth: width, lineCap: .round))
-                }
-                .blur(radius: width > 2 ? 5 : 0)
-                .opacity(width > 2 ? 0.8 : 1)
-            }
+            edge.stroke(accent, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+                .blur(radius: 5)
+                .opacity(0.8)
+            edge.stroke(accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .clipShape(shape)
         }
-        .transition(.asymmetric(insertion: .identity, removal: .opacity))
+        .opacity(fadesGlint ? 0 : 1)
+        // Glass of its own that shows none, or it would be under the card's: only what is past the edge would be seen.
+        .glassEffect(.identity, in: Rectangle())
+        .glassEffectTransition(.identity)
+        .transition(.identity)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -207,18 +204,37 @@ struct DiffCardSurface: View {
         }
 
         withAnimation(.easeOut(duration: 0.14)) { showsWords = false }
-        withAnimation(Self.opening) { outline = Self.outline(of: place) }
-        // The light goes ahead, and what is on the glass comes together behind it: the words over the files, the files
-        // one by one, the lines of the one that is open.
-        showsGlint = true
-        withAnimation(.smooth(duration: 0.62), completionCriteria: .logicallyComplete) {
-            glint = 1
-        } completion: {
-            withAnimation(.easeOut(duration: 0.35)) { showsGlint = false }
-        }
+        withAnimation(.spring(Self.flight)) { outline = Self.outline(of: place) }
+        // What is on the glass comes together on the way: the words over the files, the files one by one, the lines of
+        // the one that is open.
         Task {
             try? await Task.sleep(for: .milliseconds(90))
             if model.phase == .open { showsContent = true }
+        }
+        // No edge of the glass goes further than its stage is long.
+        let rest = Self.flight.rest(over: max(stage.width, stage.height))
+        Task {
+            try? await Task.sleep(for: rest)
+            shine()
+        }
+    }
+
+    /// Not on glass that is on its way back already.
+    private func shine() {
+        guard !reducesMotion else { return }
+
+        model.light(card.id)
+        guard model.isLit else { return }
+
+        // Not a spring, which would still be a little short of the last corner as the light goes out.
+        withAnimation(.easeInOut(duration: 0.62), completionCriteria: .logicallyComplete) {
+            glint = 1
+        } completion: {
+            withAnimation(.easeOut(duration: 0.35), completionCriteria: .logicallyComplete) {
+                fadesGlint = true
+            } completion: {
+                model.putOut(card.id)
+            }
         }
     }
 
@@ -232,8 +248,7 @@ struct DiffCardSurface: View {
             return
         }
 
-        origin     = words
-        showsGlint = false
+        origin = words
         withAnimation(.easeIn(duration: 0.1)) { showsContent = false }
         withAnimation(.easeIn(duration: 0.12).delay(0.12)) { showsWords = true }
         withAnimation(Self.closing, completionCriteria: .logicallyComplete) {

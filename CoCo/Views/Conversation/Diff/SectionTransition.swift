@@ -10,7 +10,8 @@ struct SectionTransition: Transition {
         var isForward = true
     }
 
-    static let animation = Animation.smooth(duration: 0.32)
+    static let spring    = Spring(duration: 0.32, bounce: 0)
+    static let animation = Animation.spring(spring)
     static let reduced   = Animation.easeOut(duration: 0.12)
 
     private static let reach: CGFloat = 26

@@ -170,8 +170,10 @@ final class DiffTextView: NSTextView {
         guard bounds.width > 0 else { return }
 
         let width = DiffTextLayout.textWidth(in: bounds.width, beside: gutter)
-        if textContainer?.size.width != width {
-            textContainer?.size = CGSize(width: width, height: CGFloat.greatestFiniteMagnitude)
+        // Less than a point is not another width: SwiftUI rounds its frame to pixels, one way or the other as it moves.
+        // All of the lines would be laid out again as they are drawn, and with each the text system scrolls the list.
+        if let textContainer, abs(textContainer.size.width - width) >= 1 {
+            textContainer.size = CGSize(width: width, height: CGFloat.greatestFiniteMagnitude)
         }
     }
 

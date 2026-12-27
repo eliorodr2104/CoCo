@@ -24,9 +24,6 @@ struct DiffCardContent: View {
     @State
     private var hasFiles = false
 
-    @Environment(\.accessibilityReduceMotion)
-    private var reducesMotion
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
@@ -53,7 +50,7 @@ struct DiffCardContent: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Changes")
-        .onChange(of: opened) { closed = nil }
+        .onChange(of: changes.selectedPath) { closed = nil }
         .task {
             // For as long as a frame takes, or they would still be made in the first one.
             try? await Task.sleep(for: .milliseconds(16))
@@ -61,14 +58,11 @@ struct DiffCardContent: View {
         }
     }
 
-    /// The file whose lines are there. The one before stays open until they are, so that the list moves only once.
-    private var opened: String? { changes.document?.path ?? changes.selectedPath }
-
     private func list(of comparison: GitComparison) -> some View {
         DiffFileList(
             changes   : changes,
             comparison: comparison,
-            opened    : opened,
+            opened    : changes.selectedPath,
             closed    : closed,
             isShown   : isShown,
             pieces    : pieces,
@@ -80,9 +74,7 @@ struct DiffCardContent: View {
     private func press(_ file: GitFileChange) {
         guard file.path == changes.selectedPath else { return changes.select(file) }
 
-        withAnimation(reducesMotion ? nil : SectionTransition.animation) {
-            closed = closed == nil ? file.path : nil
-        }
+        closed = closed == nil ? file.path : nil
     }
 
     @ViewBuilder

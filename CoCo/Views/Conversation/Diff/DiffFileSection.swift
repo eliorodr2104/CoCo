@@ -1,43 +1,67 @@
 #if os(macOS)
 import SwiftUI
 
-/// A file on the diff's glass: a line that says what happened to it, and under it its changed lines while it is the
-/// one that is open.
-struct DiffFileSection: View {
+/// A file on the diff's glass: a line that says what happened to it, and under it its changed lines, in as much room as
+/// they are given.
+///
+/// Equal to itself as long as it shows the same: the list is drawn again for every few files that it scrolls by, and
+/// would draw all that are in sight with it. What it tells is told to the list, whichever of its closures it has.
+struct DiffFileSection: View, Equatable {
 
-    static let headHeight: CGFloat = 40
+    /// What there is under a file's name.
+    private enum Lines: Equatable {
+
+        case document(DiffDocument)
+        /// Why there are none.
+        case note(String)
+    }
+
     private static let inset = DiffTextView.margin
 
     let changes   : GitChangesViewModel
     let comparison: GitComparison
     let file      : GitFileChange
     let isOpen    : Bool
+    /// The room for its lines, whatever they take; nil while they are not made.
+    let room      : CGFloat?
+    /// Which end of them stays with the room's as it changes.
+    let anchor    : VerticalAlignment
     /// What is on the glass may come, and its lines run down.
     let isShown   : Bool
     let pieces    : PieceFlight
     let onPress   : () -> Void
+    /// Told how high its lines are, once they are there and whenever that changes.
+    let onLines   : (CGFloat) -> Void
 
-    /// Its lines as they last were, for while its part goes out of sight and another one's are read.
+    /// Its lines as they last were, for while they close, or go out of sight with their part, and another one's are
+    /// read.
     @State
-    private var kept: DiffDocument?
+    private var kept: Lines?
 
     @State
     private var isHovered = false
 
-    @Environment(\.accessibilityReduceMotion)
-    private var reducesMotion
+    static func == (left: DiffFileSection, right: DiffFileSection) -> Bool {
+        left.changes === right.changes && left.comparison == right.comparison && left.file == right.file
+            && left.isOpen == right.isOpen && left.room == right.room && left.anchor == right.anchor
+            && left.isShown == right.isShown && left.pieces === right.pieces
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             head
-            if isOpen {
-                lines
+            if let room, let lines = current ?? kept {
+                show(lines)
                     .padding(.bottom, 14)
-                    .transition(.opacity.animation(.easeOut(duration: 0.12)))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height, action: onLines)
+                    .modifier(DiffFold(room: room, anchor: anchor))
+                    .opacity(isOpen ? 1 : 0)
+                    .allowsHitTesting(isOpen)
+                    .accessibilityHidden(!isOpen)
+                    .transition(.identity)
             }
         }
-        // The files under it go down with its foot, and not over its lines.
-        .clipped()
         // Moved by the ones above it as one thing.
         .geometryGroup()
         .onChange(of: current, initial: true) { _, new in
@@ -45,17 +69,20 @@ struct DiffFileSection: View {
         }
     }
 
-    private var current: DiffDocument? {
-        guard isOpen, comparison == changes.comparison, let document = changes.document, document.path == file.path else { return nil }
+    /// What is known of this file now; nil once another one is looked at.
+    private var current: Lines? {
+        guard room != nil, comparison == changes.comparison, changes.selectedPath == file.path else { return nil }
+        if let document = changes.document, document.path == file.path { return .document(document) }
 
-        return document
+        return changes.note.map(Lines.note)
     }
 
     @ViewBuilder
-    private var lines: some View {
-        if let document = current ?? kept {
+    private func show(_ lines: Lines) -> some View {
+        switch lines {
+        case .document(let document):
             DiffCodeView(changes: changes, document: document, pieces: pieces, isShown: isShown)
-        } else if comparison == changes.comparison, let note = changes.note {
+        case .note(let note):
             Text(note)
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
@@ -63,9 +90,6 @@ struct DiffFileSection: View {
                 .padding(.leading, Self.inset + 18)
                 .padding(.trailing, Self.inset)
                 .padding(.vertical, 6)
-        } else {
-            Color.clear
-                .frame(height: 200)
         }
     }
 
@@ -94,7 +118,7 @@ struct DiffFileSection: View {
                     FileFacts(change: file)
                 }
                 .lineLimit(1)
-                .frame(height: Self.headHeight)
+                .frame(height: DiffFileLayout.head)
                 .contentShape(Rectangle())
             }
             .buttonStyle(SteadyButtonStyle())
@@ -105,8 +129,8 @@ struct DiffFileSection: View {
         }
         .padding(.leading, Self.inset)
         .padding(.trailing, Self.inset - 7)
+        .frame(height: DiffFileLayout.head)
         .onHover { isHovered = $0 }
-        .animation(reducesMotion ? nil : .smooth(duration: 0.2), value: isOpen)
         .help(file.path)
     }
 

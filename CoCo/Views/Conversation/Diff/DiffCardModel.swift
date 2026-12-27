@@ -23,11 +23,14 @@ final class DiffCardModel {
 
     private(set) var card : Card?
     private(set) var phase = Phase.open
+    /// Whether a light runs around the glass: once it has come to rest, and never on its way there or back.
+    private(set) var isLit = false
 
     var isOpen: Bool { card != nil && phase == .open }
 
     func open(from words: @escaping () -> QuoteOrigin?) {
         phase = .open
+        isLit = false
         card  = Card(words: words)
     }
 
@@ -45,12 +48,25 @@ final class DiffCardModel {
     }
 
     func cancel() {
+        isLit = false
         if card != nil { phase = .returning }
+    }
+
+    /// Told by the view that the glass is at rest in its place.
+    func light(_ id: Card.ID) {
+        if isOpen, id == card?.id { isLit = true }
+    }
+
+    func putOut(_ id: Card.ID) {
+        if id == card?.id { isLit = false }
     }
 
     /// Gone at once, as when another chat opens, or told by its view that it is back.
     func close(_ id: Card.ID? = nil) {
-        if id == nil || id == card?.id { card = nil }
+        guard id == nil || id == card?.id else { return }
+
+        card  = nil
+        isLit = false
     }
 }
 #endif
