@@ -13,8 +13,6 @@ struct ComposerModelPopover: View {
 
     private static let railWidth: CGFloat = 52
     private static let bandHeight: CGFloat = 56
-    /// The line under the search field that tells the model of the chat from the next one.
-    private static let changeHeight: CGFloat = 20
     private static let scaffoldBleed: CGFloat = 24
 
     /// Height over which a list's bottom edge fades while more of it lies below.
@@ -22,6 +20,16 @@ struct ComposerModelPopover: View {
 
     /// Room left under the last row of a column once it is scrolled to its end.
     static let listBottomInset: CGFloat = 24
+
+    /// The efforts with what is around them and their divider.
+    private static let effortRoom: CGFloat = 1 + 8 + ComposerEffortColumn.width + 8
+
+    /// How far the efforts slide as they come and go.
+    private static let effortSlide: CGFloat = 16
+
+    /// How long the pointer is on a row before the efforts beside it are those of its model. On its way to them it goes
+    /// over other rows.
+    private static let rest: Duration = .milliseconds(100)
 
     let sources      : ComposerModelBrowser.Sources
     let maxWidth     : CGFloat
@@ -67,6 +75,9 @@ struct ComposerModelPopover: View {
 
     @Environment(\.colorScheme)
     private var colorScheme
+
+    @Environment(\.accessibilityReduceMotion)
+    private var reducesMotion
 
     @Environment(\.openSettings)
     private var openSettings
@@ -123,59 +134,9 @@ struct ComposerModelPopover: View {
             searchField
                 .padding(12)
 
-            if let active = changedFrom {
-                HStack(spacing: 6) {
-                    Text("Active: \(active.model.isEmpty ? "Provider default" : active.model)")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Spacer(minLength: 4)
-                    Text("Next: \(sources.selection.model.isEmpty ? "Provider default" : sources.selection.model)")
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                .padding(.horizontal, 12)
-                .frame(
-                    height   : Self.changeHeight,
-                    alignment: .top
-                )
-            }
-
-            HStack(
-                alignment: .top,
-                spacing  : 0
-            ) {
+            Group {
                 if isLoaded {
-                    rail
-                        .mask {
-                            Self.scrollFade(isShown: railHasMore)
-                        }
-
-                    modelList
-                        .padding(
-                            [.leading, .trailing],
-                            8
-                        )
-                        .mask {
-                            Self.scrollFade(isShown: listHasMore)
-                        }
-
-                    if !browser.efforts.isEmpty {
-                        // Gone before the glass runs on into the composer, like the rows on either side.
-                        Divider()
-                            .padding(
-                                .top,
-                                4
-                            )
-                            .mask {
-                                Self.scrollFade(isShown: true)
-                            }
-
-                        effortColumn
-                    }
+                    columns
                 } else if showsSkeleton {
                     skeleton
                 }
@@ -195,7 +156,7 @@ struct ComposerModelPopover: View {
             // Bleeds past the top and sides so the scaffold still fills the glass when the spring
             // overshoots the panel's resting size; the composer's outline clips it.
             ComposerPopupFrame(
-                band       : Self.bandHeight + (changedFrom == nil ? 0 : Self.changeHeight) + Self.scaffoldBleed,
+                band       : Self.bandHeight + Self.scaffoldBleed,
                 rail       : Self.railWidth + Self.scaffoldBleed,
                 innerRadius: CoCoRadii.concentric(outer: Self.cornerRadius, padding: 8)
             )
@@ -230,9 +191,62 @@ struct ComposerModelPopover: View {
         }
     }
 
-    /// What the chat is with, while the next message goes to something else.
-    private var changedFrom: ModelSelection? {
-        browser.isSearching || sources.activeSelection == sources.selection ? nil : sources.activeSelection
+    /// The models have the room beside the efforts at once, and only the efforts themselves come and go in time. A scroll
+    /// view is never as wide as an animation has it.
+    private var columns: some View {
+        let showsEfforts = !browser.efforts.isEmpty
+
+        return HStack(
+            alignment: .top,
+            spacing  : 0
+        ) {
+            rail
+                .mask {
+                    Self.scrollFade(isShown: railHasMore)
+                }
+
+            modelList
+                .padding(
+                    [.leading, .trailing],
+                    8
+                )
+                .mask {
+                    Self.scrollFade(isShown: listHasMore)
+                }
+                .padding(
+                    .trailing,
+                    showsEfforts ? Self.effortRoom : 0
+                )
+        }
+        .overlay(alignment: .topTrailing) {
+            ZStack {
+                if showsEfforts {
+                    HStack(
+                        alignment: .top,
+                        spacing  : 0
+                    ) {
+                        // Gone before the glass runs on into the composer, like the rows on either side.
+                        Divider()
+                            .padding(
+                                .top,
+                                4
+                            )
+                            .mask {
+                                Self.scrollFade(isShown: true)
+                            }
+
+                        effortColumn
+                    }
+                    .transition(.opacity.combined(with: .offset(x: Self.effortSlide)))
+                }
+            }
+            .frame(width: Self.effortRoom)
+            // They leave faster than they come: the models are under them by then.
+            .animation(
+                reducesMotion ? nil : showsEfforts ? .smooth(duration: 0.28) : .easeOut(duration: 0.14),
+                value: showsEfforts
+            )
+        }
     }
 
     /// Whose models are looked at. A search goes over those of every provider.
@@ -245,17 +259,17 @@ struct ComposerModelPopover: View {
     }
 
     private func choose(_ effort: ReasoningEffort) {
-        var next = sources.selection
-        next.effort = effort
+        let next = browser.selection(taking: effort, from: sources.selection)
         choose(next, next == sources.selection)
     }
 
     private var effortColumn: some View {
         ComposerEffortColumn(
             efforts    : browser.efforts,
-            selected   : sources.selection.effort,
+            selected   : browser.browsed == nil ? sources.selection.effort : nil,
             highlighted: browser.region == .efforts ? browser.highlightedEffort : nil,
-            provider   : browser.current,
+            provider   : browser.browsed?.selection.provider ?? browser.current,
+            owner      : browser.browsed?.title,
             highlight  : { browser.highlight($0) },
             choose     : { choose($0) }
         )
@@ -310,124 +324,13 @@ struct ComposerModelPopover: View {
     }
 
     private var skeleton: some View {
-        let tileCount = ComposerModelChoice.providers(
-            offered: sources.offered,
-            current: sources.selection.provider
-        ).count
-        let rowWidths: [CGFloat] = [120, 96, 140, 108, 88, 128]
-
-        return HStack(
-            alignment: .top,
-            spacing  : 0
-        ) {
-            VStack(spacing: 4) {
-                ForEach(0..<tileCount, id: \.self) { _ in
-                    CoCoRadii.shape(CoCoRadii.control)
-                    .fill(.quaternary)
-                    .frame(
-                        width : 36,
-                        height: 36
-                    )
-                }
-            }
-            .frame(width: Self.railWidth)
-
-            VStack(
-                alignment: .leading,
-                spacing  : 2
-            ) {
-                placeholderBar(
-                    width : 64,
-                    height: 8
-                )
-                .frame(
-                    height   : 20,
-                    alignment: .bottom
-                )
-                .padding(
-                    .bottom,
-                    2
-                )
-
-                ForEach(rowWidths, id: \.self) { width in
-                    VStack(
-                        alignment: .leading,
-                        spacing  : 6
-                    ) {
-                        placeholderBar(
-                            width : width,
-                            height: 10
-                        )
-                        placeholderBar(
-                            width : 72,
-                            height: 8
-                        )
-                    }
-                    .frame(
-                        maxWidth : .infinity,
-                        minHeight: 40,
-                        alignment: .leading
-                    )
-                }
-            }
-            .padding(
-                .horizontal,
-                18
-            )
-            .padding(
-                .top,
-                4
-            )
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Loading models")
-    }
-
-    private var waitingRows: some View {
-        VStack(
-            alignment: .leading,
-            spacing  : 2
-        ) {
-            ForEach([120, 96] as [CGFloat], id: \.self) { width in
-                VStack(
-                    alignment: .leading,
-                    spacing  : 6
-                ) {
-                    placeholderBar(
-                        width : width,
-                        height: 10
-                    )
-                    placeholderBar(
-                        width : 72,
-                        height: 8
-                    )
-                }
-                .frame(
-                    maxWidth : .infinity,
-                    minHeight: 40,
-                    alignment: .leading
-                )
-            }
-        }
-        .padding(
-            .horizontal,
-            10
+        ComposerModelSkeleton(
+            tileCount: ComposerModelChoice.providers(
+                offered: sources.offered,
+                current: sources.selection.provider
+            ).count,
+            railWidth: Self.railWidth
         )
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Loading models")
-    }
-
-    private func placeholderBar(
-        width : CGFloat,
-        height: CGFloat
-    ) -> some View {
-        RoundedRectangle(
-            cornerRadius: height / 2,
-            style       : .continuous
-        )
-        .fill(.quaternary)
-        .frame(height: height)
-        .frame(maxWidth: width)
     }
 
     private var searchField: some View {
@@ -691,7 +594,8 @@ struct ComposerModelPopover: View {
     }
 
     private var modelList: some View {
-        let rows = browser.rows
+        let rows    = browser.rows
+        let browsed = browser.browsed
 
         return ScrollViewReader { proxy in
             ScrollView(
@@ -730,7 +634,9 @@ struct ComposerModelPopover: View {
                             subtitle     : item.detail,
                             heading      : provider.title,
                             isSelected   : item.isCurrent,
+                            // The efforts beside it are its own, also while the keys are on them.
                             isHighlighted: browser.region == .list && browser.highlighted == index
+                                || browsed?.hasEfforts == true && browsed?.selection == item.selection
                         ) {
                             choose(item)
                         }
@@ -738,7 +644,6 @@ struct ComposerModelPopover: View {
                         .onHover { isHovering in
                             if isHovering {
                                 hoveredRow = index
-                                browser.highlight(index)
                             } else if hoveredRow == index {
                                 hoveredRow = nil
                             }
@@ -790,6 +695,18 @@ struct ComposerModelPopover: View {
             )
             .onScrollGeometryChange(for: Bool.self, of: Self.hasMoreBelow) { _, hasMore in
                 listHasMore = hasMore
+            }
+            .task(id: hoveredRow) {
+                guard let hoveredRow else { return }
+
+                if browser.provider != browser.home, !browser.isSearching {
+                    do {
+                        try await Task.sleep(for: Self.rest)
+                    } catch {
+                        return
+                    }
+                }
+                browser.highlight(hoveredRow)
             }
             .onChange(of: browser.highlighted) {
                 // The row under the pointer is already in view; scrolling to it would slide the
@@ -899,7 +816,11 @@ struct ComposerModelPopover: View {
     @ViewBuilder
     private func note(on provider: ModelProvider) -> some View {
         if browser.waiting.contains(provider) {
-            waitingRows
+            ComposerModelPlaceholders(widths: [120, 96])
+                .padding(
+                    .horizontal,
+                    10
+                )
         } else {
             switch sources.state(of: provider) {
                 case .loading, .listed:

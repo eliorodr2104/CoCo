@@ -10,8 +10,11 @@ nonisolated enum ComposerModelChoice {
         let selection: ModelSelection
         let isCurrent: Bool
         var detail   : String? = nil
+        /// The levels of effort the model takes.
+        var efforts  : [ReasoningEffort] = []
+
         /// There is an effort left to choose once the model is.
-        var hasEfforts: Bool = false
+        var hasEfforts: Bool { !efforts.isEmpty }
     }
 
     /// Provider groups the selectable models belonging to a secondary provider.
@@ -117,7 +120,7 @@ nonisolated enum ComposerModelChoice {
                     ),
                     isCurrent: model.id == currentID,
                     detail   : detail(of: model),
-                    hasEfforts: !model.efforts.isEmpty
+                    efforts  : model.efforts
                 )
             },
             efforts    : chosen.efforts,
@@ -134,7 +137,7 @@ nonisolated enum ComposerModelChoice {
                             ),
                             isCurrent: false,
                             detail   : detail(of: model),
-                            hasEfforts: !model.efforts.isEmpty
+                            efforts  : model.efforts
                         )
                     }
                 )

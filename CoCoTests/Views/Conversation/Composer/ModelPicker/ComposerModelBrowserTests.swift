@@ -83,7 +83,7 @@ struct ComposerModelBrowserTests {
         }
     }
 
-    @Test("A model without levels has no column of them, nor does another provider or a search")
+    @Test("A model without levels has no column of them, nor does a search")
     func effortsHidden() {
         var plain = listed(ModelSelection(provider: .codex, model: "plain", effort: .high))
         #expect(plain.efforts.isEmpty)
@@ -95,11 +95,82 @@ struct ComposerModelBrowserTests {
         browser.highlight(ReasoningEffort.low)
         #expect(browser.region == .efforts && browser.highlightedEffort == .low)
         browser.show(.claudeCode)
-        #expect(browser.efforts.isEmpty && browser.region == .list)
+        #expect(browser.region == .list)
         browser.show(.codex)
         #expect(browser.efforts == Self.ladder)
         browser.search("gpt")
         #expect(browser.efforts.isEmpty && browser.press(.right) == .ignored)
+    }
+
+    /// Codex, whose model is chosen, and Claude with models that take different levels, one of them none.
+    private func browsing(waiting: [ModelProvider] = [], claude: [ModelInfo]? = nil) -> ComposerModelBrowser {
+        let models = claude ?? [
+            ModelInfo(id: "opus", efforts: [.low, .medium, .high, .max], defaultEffort: .high),
+            ModelInfo(id: "haiku", efforts: []),
+            ModelInfo(id: "sonnet", efforts: [.low, .medium]),
+        ]
+        var browser = ComposerModelBrowser(
+            for      : current,
+            offered  : [.codex, .claudeCode],
+            catalogue: { $0 == .codex ? [ModelInfo(id: "gpt-5.4", efforts: Self.ladder), ModelInfo(id: "plain", efforts: [])] : models }
+        ).waiting(on: waiting)
+        browser.show(.claudeCode)
+        return browser
+    }
+
+    @Test("Beside another provider are the efforts of its first model, and then of the one the highlight is on")
+    func effortsOfTheBrowsed() {
+        var browser = browsing()
+        #expect(browser.browsed?.selection.model == "opus" && browser.efforts == [.low, .medium, .high, .max])
+        #expect(browser.press(.down) == .handled && browser.efforts.isEmpty)
+        // There is no column to go to.
+        #expect(browser.press(.right) == .handled && browser.region == .list)
+        #expect(browser.press(.down) == .handled && browser.efforts == [.low, .medium])
+        browser.highlight(0)
+        #expect(browser.efforts == [.low, .medium, .high, .max])
+
+        // Those of the chosen model stay where it is, wherever the highlight goes.
+        browser.show(.codex)
+        #expect(browser.press(.down) == .handled && browser.highlighted == 1)
+        #expect(browser.browsed == nil && browser.efforts == Self.ladder)
+    }
+
+    @Test("Another provider has no efforts while its models are on their way, in a search, or when it has no models")
+    func browsedWithoutEfforts() {
+        let waiting = browsing(waiting: [.claudeCode])
+        #expect(waiting.efforts.isEmpty && waiting.browsed == nil)
+        let loaded = waiting.relisted(browsing())
+        #expect(loaded.provider == .claudeCode && loaded.efforts == [.low, .medium, .high, .max])
+        #expect(loaded.relisted(waiting).efforts.isEmpty)
+
+        var searching = browsing()
+        searching.search("opus")
+        #expect(searching.efforts.isEmpty && searching.browsed == nil)
+        #expect(browsing(claude: []).efforts.isEmpty)
+    }
+
+    @Test("An effort chosen beside another provider goes with its model, and leaves what is chosen alone")
+    func effortOfTheBrowsed() {
+        var browser = browsing()
+        // On the one the model begins with, not the one of the chosen model.
+        #expect(browser.press(.right) == .handled && browser.highlightedEffort == .high)
+        #expect(browser.press(.down) == .handled && browser.press(.enter) == .setEffort(.max))
+        #expect(browser.selection(taking: .max, from: current) == ModelSelection(provider: .claudeCode, model: "opus", effort: .max))
+
+        browser.highlight(2)
+        let next = browser.selection(taking: .low, from: current)
+        #expect(next == ModelSelection(provider: .claudeCode, model: "sonnet", effort: .low))
+        browser.show(.codex)
+        #expect(browser.selection(taking: .low, from: current) == ModelSelection(provider: .codex, model: "gpt-5.4", effort: .low))
+    }
+
+    @Test("A refreshed list keeps the keys on the efforts of the browsed model")
+    func relistsTheBrowsed() {
+        var browser = browsing()
+        #expect(browser.press(.down) == .handled && browser.press(.down) == .handled && browser.press(.right) == .handled)
+        #expect(browser.region == .efforts && browser.highlightedEffort == .medium)
+        let same = browser.relisted(browsing())
+        #expect(same.region == .efforts && same.highlightedEffort == .medium && same.efforts == [.low, .medium])
     }
 
     @Test("Another model leaves only the efforts it has, and those of its own")

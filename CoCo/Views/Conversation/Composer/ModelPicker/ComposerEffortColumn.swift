@@ -1,8 +1,8 @@
 #if os(macOS)
 import SwiftUI
 
-/// ComposerEffortColumn lists the levels of effort the chosen model takes, beside the models. One capsule marks the chosen
-/// level and goes to the next with it.
+/// ComposerEffortColumn lists the levels of effort a model takes, beside the models. One capsule marks the chosen level
+/// and goes to the next with it. When the levels are those of another model, a light goes over the words that are new.
 struct ComposerEffortColumn: View {
 
     static let width: CGFloat = 116
@@ -11,15 +11,22 @@ struct ComposerEffortColumn: View {
     private static let spacing  : CGFloat = 2
 
     let efforts    : [ReasoningEffort]
-    let selected   : ReasoningEffort
+    /// Nil beside a model that is not chosen itself.
+    let selected   : ReasoningEffort?
     /// Where the arrow keys or the pointer are, while they are in this column.
     let highlighted: ReasoningEffort?
     let provider   : ModelProvider
+    /// The model the levels are of, when it is not the chosen one.
+    let owner      : String?
     let highlight  : (ReasoningEffort) -> Void
     let choose     : (ReasoningEffort) -> Void
 
     @State
     private var hasMore: Bool = false
+
+    /// How many times the light was sent over each word.
+    @State
+    private var sweeps: [ReasoningEffort: Int] = [:]
 
     @Environment(\.colorScheme)
     private var colorScheme
@@ -63,13 +70,20 @@ struct ComposerEffortColumn: View {
         }
         .mask { ComposerModelPopover.scrollFade(isShown: hasMore) }
         .frame(width: Self.width)
+        .onChange(of: efforts.map { $0.title(for: provider) }) { old, new in
+            guard !reducesMotion else { return }
+
+            for index in EffortLabelDiff.changed(from: old, to: new) {
+                sweeps[efforts[index], default: 0] += 1
+            }
+        }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Effort")
+        .accessibilityLabel(owner.map { "Effort for \($0)" } ?? "Effort")
     }
 
     @ViewBuilder
     private var capsule: some View {
-        if let index = efforts.firstIndex(of: selected) {
+        if let selected, let index = efforts.firstIndex(of: selected) {
             CoCoRadii.shape(CoCoRadii.control)
                 .fill(intensity(of: selected).color(on: theme).opacity(EffortIntensity.tint))
                 .frame(height: Self.rowHeight)
@@ -83,6 +97,11 @@ struct ComposerEffortColumn: View {
         let isHighlighted = effort == highlighted
         let intensity     = intensity(of: effort)
         let ink           = intensity.ink(in: colorScheme, on: theme)
+        // White on a dark panel, and on a light one the level's own colour, or the word would be gone.
+        let spark         = colorScheme == .dark ? .white : intensity.color(on: theme)
+        let glow          = colorScheme == .dark ? 1 : 0.35
+        // A quiet word is see-through, and is that already when the light gives it its colour once more.
+        let resting       = isSelected ? ink : colorScheme == .dark ? .white : .black
 
         return Button {
             choose(effort)
@@ -94,10 +113,9 @@ struct ComposerEffortColumn: View {
                     EffortSweep(
                         quiet   : SidebarInk.quiet,
                         ink     : ink,
-                        // White on a dark panel, and on a light one the level's own colour, or the word would be gone.
-                        spark   : colorScheme == .dark ? .white : intensity.color(on: theme),
+                        spark   : spark,
                         strength: isSelected ? intensity.strength : 0,
-                        glow    : colorScheme == .dark ? 1 : 0.35,
+                        glow    : glow,
                         progress: isSelected ? 1 : 0
                     )
                 )
@@ -105,6 +123,25 @@ struct ComposerEffortColumn: View {
                     reducesMotion ? nil : .easeInOut(duration: isSelected ? intensity.duration : 0.2),
                     value: isSelected
                 )
+                // The colour the word has already, so that only the light is seen to pass.
+                .keyframeAnimator(
+                    initialValue: 1.0,
+                    trigger     : sweeps[effort, default: 0]
+                ) { word, progress in
+                    word.modifier(
+                        EffortSweep(
+                            quiet   : resting,
+                            ink     : resting,
+                            spark   : spark,
+                            strength: intensity.strength,
+                            glow    : glow,
+                            progress: progress
+                        )
+                    )
+                } keyframes: { _ in
+                    MoveKeyframe(0)
+                    LinearKeyframe(1, duration: intensity.duration, timingCurve: .easeInOut)
+                }
                 .padding(.horizontal, 10)
                 .frame(maxWidth: .infinity, minHeight: Self.rowHeight, maxHeight: Self.rowHeight, alignment: .leading)
                 .background(

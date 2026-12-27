@@ -160,10 +160,35 @@ nonisolated struct ComposerModelBrowser: Equatable, Sendable {
         !menu.isConnected && menu.others.isEmpty
     }
 
-    /// The levels of effort of the chosen model. None while its list is not the one shown: beside other models they would
-    /// seem to be theirs.
+    /// The model of another section `efforts` are of: the highlighted one, or else the first. Nil in the section of the
+    /// chosen model, whose efforts are shown there wherever the highlight is.
+    var browsed: ComposerModelChoice.Item? {
+        guard provider != home, showsEfforts else { return nil }
+
+        let models = rows
+        return highlighted.flatMap { models.indices.contains($0) ? models[$0] : nil } ?? models.first
+    }
+
+    /// The levels of effort of the chosen model in its own section, and of the `browsed` one in another.
     var efforts: [ReasoningEffort] {
-        provider == home && !isSearching ? menu.efforts : []
+        guard showsEfforts else { return [] }
+
+        return provider == home ? menu.efforts : browsed?.efforts ?? []
+    }
+
+    /// A search goes over many models, and there is none to have efforts before the list is there.
+    private var showsEfforts: Bool {
+        !isSearching && !waiting.contains(provider)
+    }
+
+    /// What is chosen with `effort`: the `browsed` model with it, or else what is `chosen` already with another effort.
+    func selection(
+        taking effort: ReasoningEffort,
+        from chosen  : ModelSelection
+    ) -> ModelSelection {
+        var next    = browsed?.selection ?? chosen
+        next.effort = effort
+        return next
     }
 
     private var regions: [Region] {
@@ -249,7 +274,7 @@ nonisolated struct ComposerModelBrowser: Equatable, Sendable {
         provider    = next
         query       = ""
         highlighted = startingHighlight
-        if !regions.contains(region) { region = .list }
+        if region == .efforts { region = .list }
     }
 
     /// Updates the search text across all rail providers and highlights the first matching row.
@@ -276,7 +301,8 @@ nonisolated struct ComposerModelBrowser: Equatable, Sendable {
     }
 
     private var startingEffort: ReasoningEffort? {
-        efforts.contains(effort) ? effort : efforts.first
+        let resting = browsed?.selection.effort ?? effort
+        return efforts.contains(resting) ? resting : efforts.first
     }
 
     private mutating func enter(_ next: Region) {
@@ -293,7 +319,6 @@ nonisolated struct ComposerModelBrowser: Equatable, Sendable {
             copy.provider = provider
         }
         copy.query  = query
-        copy.region = copy.regions.contains(region) ? region : .list
         // On the model it was on, wherever that is now.
         let visible = rows
         let held    = highlighted.flatMap { visible.indices.contains($0) ? visible[$0].selection : nil }
@@ -302,6 +327,8 @@ nonisolated struct ComposerModelBrowser: Equatable, Sendable {
             ? nil
             : listed.firstIndex { $0.selection.provider == held?.provider && $0.selection.model == held?.model }
                 ?? (highlighted ?? copy.startingHighlight).map { min($0, listed.count - 1) }
+        // The efforts there are go by the highlight.
+        copy.region            = copy.regions.contains(region) ? region : .list
         copy.highlightedEffort = highlightedEffort.flatMap { copy.efforts.contains($0) ? $0 : nil } ?? copy.startingEffort
         return copy
     }

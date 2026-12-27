@@ -2,6 +2,7 @@
 import AppKit
 import SwiftUI
 import Testing
+import Vision
 @testable import CoCo
 
 /// The picker in the composer, with real keys.
@@ -139,6 +140,134 @@ struct ComposerModelPopoverTests {
         #expect(!composer.isBrowsingModels)
     }
 
+    @Test("An effort beside another provider chooses the model it is of, and not the effort of the chosen one", arguments: [false, true])
+    func choosesABrowsedEffort(ofTheSecond: Bool) async throws {
+        let composer = composer("deep")
+        composer.offeredProviders = [.codex, .claudeCode]
+        composer.showModels([
+            ModelInfo(id: "opus", efforts: [.low, .medium, .max]), ModelInfo(id: "sonnet", efforts: [.low, .medium]),
+        ], of: .claudeCode)
+        let window = try await show(composer)
+        defer { window.close() }
+
+        try await press(.left, in: window)
+        try await press(.down, in: window)
+        try await press(.right, in: window)
+        if ofTheSecond { try await press(.down, in: window) }
+        try await press(.right, in: window)
+        #expect(composer.modelSelection == ModelSelection(provider: .codex, model: "deep", effort: .low))
+        try await press(.up, in: window)
+        try await press(.enter, in: window)
+        #expect(composer.modelSelection == ModelSelection(provider: .claudeCode, model: ofTheSecond ? "sonnet" : "opus", effort: .low))
+        // It goes on from there, as with any model that was just chosen.
+        #expect(composer.isBrowsingModels)
+        try await press(.down, in: window)
+        try await press(.enter, in: window)
+        #expect(composer.modelSelection == ModelSelection(provider: .claudeCode, model: ofTheSecond ? "sonnet" : "opus", effort: .medium))
+    }
+
+    // MARK: - On its own
+
+    /// What the picker is made of, to be changed while it is open.
+    @Observable
+    final class Stage {
+
+        var sources: ComposerModelBrowser.Sources
+
+        init(_ sources: ComposerModelBrowser.Sources) {
+            self.sources = sources
+        }
+    }
+
+    private struct StagedPicker: View {
+
+        let stage: Stage
+
+        var body: some View {
+            ComposerModelPopover(sources: stage.sources, maxHeight: ComposerModelPopover.height, choose: { _, _ in }, close: {})
+        }
+    }
+
+    private func open(_ stage: Stage) async throws -> NSWindow {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: ComposerModelPopover.width, height: ComposerModelPopover.height),
+            styleMask  : [.titled], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: StagedPicker(stage: stage))
+        try await Task.sleep(for: .milliseconds(600))
+        return window
+    }
+
+    private func shimmers(in view: NSView?) -> [ProviderShimmerView] {
+        (view as? ProviderShimmerView).map { [$0] } ?? view?.subviews.flatMap { shimmers(in: $0) } ?? []
+    }
+
+    /// The lines of text that can be read in `view`.
+    private func lines(in view: NSView) throws -> [String] {
+        let picture = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: picture)
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel       = .fast
+        request.usesLanguageCorrection = false
+        try VNImageRequestHandler(cgImage: try #require(picture.cgImage)).perform([request])
+        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+    }
+
+    @Test("A light goes over the places of the models until they are there, and nothing is left of it then")
+    func shimmers() async throws {
+        let current = ModelSelection(provider: .codex, model: "")
+        let stage   = Stage(.init(selection: current, offered: [.codex], catalogues: [:], waiting: [.codex]))
+        let window  = try await open(stage)
+        defer { window.close() }
+
+        let places = shimmers(in: window.contentView)
+        #expect(places.count == 4)
+        #expect(places.allSatisfy { $0.isMoving == !MotionPreferences.reducesMotion })
+        for place in places { place.updateSweep(reducesMotion: true) }
+        #expect(places.allSatisfy { !$0.isMoving })
+        for place in places { place.updateSweep(reducesMotion: false) }
+        #expect(places.allSatisfy { $0.isMoving })
+
+        stage.sources = .init(selection: current, offered: [.codex], catalogues: [.codex: [ModelInfo(id: "a", efforts: [])]])
+        try await Task.sleep(for: .milliseconds(300))
+        // The list may keep them for another time, but out of sight and still.
+        #expect((places + shimmers(in: window.contentView)).allSatisfy { !$0.isMoving && ($0.window == nil || $0.isHiddenOrHasHiddenAncestor) })
+    }
+
+    @Test("The skeleton has the same light over the rail and the models")
+    func skeletonShimmers() async throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: ComposerModelSkeleton(tileCount: 3, railWidth: 52))
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(100))
+
+        let places = shimmers(in: window.contentView)
+        // Three tiles, the heading, and two lines for each of six models.
+        #expect(places.count == 16)
+        #expect(places.allSatisfy { $0.isMoving == !MotionPreferences.reducesMotion })
+        #expect(Set(places.map { $0.enclosingScrollView?.frame.width }) == [460])
+    }
+
+    @Test("Another model than the one of the chat is not told in words, and what went wrong is")
+    func warnsOnly() async throws {
+        let stage = Stage(.init(
+            selection      : ModelSelection(provider: .codex, model: "next-model"),
+            offered        : [.codex],
+            catalogues     : [.codex: [ModelInfo(id: "next-model", efforts: [])]],
+            activeSelection: ModelSelection(provider: .codex, model: "active-model"),
+            errors         : [.codex: "The agent did not answer."]
+        ))
+        let window = try await open(stage)
+        defer { window.close() }
+
+        let lines = try lines(in: try #require(window.contentView))
+        #expect(lines.contains { $0.contains("next-model") }, "\(lines)")
+        #expect(lines.contains { $0.contains("did not answer") }, "\(lines)")
+        #expect(!lines.contains { $0.contains("Active") || $0.contains("Next:") || $0.contains("active-model") }, "\(lines)")
+    }
+
     // MARK: - Layout
 
     /// Where the lists of the picker are in it, from the left: the rail, the models, and the efforts when there are any.
@@ -160,23 +289,17 @@ struct ComposerModelPopoverTests {
 
     @Test("The models take all the room there is, whenever the efforts beside them come and go")
     func fillsItsWidth() async throws {
-        let composer = ComposerViewModel(
-            recipient       : "CoCo",
-            modelSelection  : ModelSelection(provider: .antigravity, model: "neon", effort: .medium),
-            offeredProviders: [.antigravity, .codex]
-        )
-        composer.showModels([ModelInfo(id: "neon", title: "Gemini Neon", efforts: [.low, .medium, .high])], of: .antigravity)
         let width  = ComposerModelPopover.width
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: width, height: ComposerModelPopover.height),
-            styleMask  : [.titled], backing: .buffered, defer: false
-        )
-        window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: ComposerModelPopover(
-            sources: composer.modelBrowserSources, maxHeight: ComposerModelPopover.height, choose: { _, _ in }, close: {}
-        ))
+        let window = try await open(Stage(.init(
+            selection : ModelSelection(provider: .antigravity, model: "neon", effort: .medium),
+            offered   : [.antigravity, .codex, .claudeCode],
+            catalogues: [
+                .antigravity: [ModelInfo(id: "neon", title: "Gemini Neon", efforts: [.low, .medium, .high])],
+                .codex      : [ModelInfo(id: "plain", efforts: [])],
+                .claudeCode : [ModelInfo(id: "opus", efforts: [.low, .max])],
+            ]
+        )))
         defer { window.close() }
-        try await Task.sleep(for: .milliseconds(600))
         // Nothing gives it the keyboard in a window of its own.
         let field = try #require(searchField(in: window.contentView))
         #expect(window.makeFirstResponder(field))
@@ -187,15 +310,21 @@ struct ComposerModelPopoverTests {
         let without     = [0 ... 52, 60 ... width - 8]
         #expect(try columns(in: window) == withEfforts)
 
-        // Over the rail to Codex, back, and there again.
+        // Over the rail to Codex, on to Claude, which has efforts too, and all the way back.
         try await press(.left, in: window)
-        for (stroke, expected) in [(Stroke.down, without), (.up, withEfforts), (.down, without)] {
+        for (stroke, expected) in [(Stroke.down, without), (.down, withEfforts), (.up, without), (.up, withEfforts)] {
             try await press(stroke, in: window)
+            try await Task.sleep(for: .milliseconds(400))
             #expect(try columns(in: window) == expected)
         }
+        // There and back before the efforts have come to rest.
+        for stroke in [Stroke.down, .up, .down] { try await press(stroke, in: window) }
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(try columns(in: window) == without)
         // A search goes over all of them, with no efforts beside it.
         try await press(.up, in: window)
         try await press(.r, in: window)
+        try await Task.sleep(for: .milliseconds(400))
         #expect(try columns(in: window) == without)
     }
 
