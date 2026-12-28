@@ -93,6 +93,36 @@ struct DetailsWindowTests {
         await bench.close()
     }
 
+    @Test("A long name of a chat gets shorter as Details are pulled wider and longer again, and begins in the same place at every step")
+    func title() async throws {
+        bench.window.orderFrontRegardless()
+        let chat = model.sidebar.createThread(id: model.conversation.conversationID, in: nil, title: "Chat", status: .idle)
+        model.sidebar.renameThread(chat.id, to: String(repeating: "A name longer than its place ", count: 6))
+        model.showsDetails = true
+        try await bench.wait { bench.toolbarItems.count == 3 && strip != nil }
+        try await bench.rest()
+
+        let split = try #require(bench.window.contentView.map(views)?.lazy.compactMap { $0 as? NSSplitView }.first {
+            $0.arrangedSubviews.last?.frame.width == ChatInspector.width
+        })
+        let start = bench.toolbarItems[0].minX
+        let edge  = split.arrangedSubviews[0].frame.width - ChatInspector.width
+        var widths: Set<CGFloat> = []
+        let steps = Array(stride(from: CGFloat(0), through: 300, by: 20))
+        for step in steps + steps.reversed() {
+            split.setPosition(edge - step, ofDividerAt: 0)
+            bench.window.layoutIfNeeded()
+            // Long enough for a few pictures.
+            try await Task.sleep(for: .milliseconds(20))
+            let title = try #require(bench.toolbarItems.first)
+            // Its width can have half a point in it.
+            #expect(abs(title.minX - start) <= 0.5, "\(title.minX) with Details \(step) wider")
+            widths.insert(title.width)
+        }
+        #expect(widths.count > 10)
+        await bench.close()
+    }
+
     @Test("A terminal gets the keyboard as it is opened, chosen again, or asked for while Details are closed")
     func focus() async throws {
         func hasKeyboard(_ id: UUID) -> Bool {

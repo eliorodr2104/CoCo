@@ -137,9 +137,8 @@ struct AgentInteractionBubbleViewTests {
             // Off every screen: controls take no press in a window that is not in one's sight.
             window.setFrameOrigin(NSPoint(x: -9_000, y: -9_000))
             window.orderBack(nil)
-            // The card is in the middle of a window higher than it is.
-            let top  = (host.bounds.height - host.fittingSize.height) / 2
-            let spot = host.convert(CGPoint(x: point.x, y: host.isFlipped ? top + point.y : host.bounds.height - top - point.y), to: nil)
+            // The card is at the top of a window higher than it is.
+            let spot = host.convert(CGPoint(x: point.x, y: host.isFlipped ? point.y : host.bounds.height - point.y), to: nil)
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 window.sendEvent(try #require(NSEvent.mouseEvent(
                     with: type, location: spot, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,

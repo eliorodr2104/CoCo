@@ -88,6 +88,7 @@ final class CodeEditorSurface: EditorSurface {
         rows.tokens    = { [weak self] in self?.highlighter.tokens(in: $0) ?? [] }
         rows.room      = { [weak self] in self?.cards.room(under: $0) ?? 0 }
         rows.onLayout  = { [weak self] in self?.noteLayout() }
+        cards.onHeight = { [weak self] in self?.arrange() }
         rows.height    = style.lineHeight
         rows.layout    = textView.layoutManager
         textView.takeGrowth = { [weak rows] in rows?.takeGrowth() ?? 0 }
@@ -277,6 +278,11 @@ final class CodeEditorSurface: EditorSurface {
             textView.layoutManager.layoutLines()
             reveal(line: awaited.line, column: awaited.column)
         }
+        arrange()
+    }
+
+    /// Puts what goes with the lines where they are.
+    private func arrange() {
         // Whoever asks for a layout in the middle of one is not heard. To stay in place may bring other lines into sight, and
         // with them other cards.
         for _ in 0..<3 {
@@ -568,11 +574,13 @@ final class CodeEditorSurface: EditorSurface {
         textView.insertText(word, replacementRange: NSRange(location: NSNotFound, length: 0))
     }
 
-    /// What has a colour goes along with the text, before any of it is laid out again.
+    /// What has a colour goes along with the text, before any of it is laid out again. What is beside the lines follows: they
+    /// may be elsewhere now, and have other numbers, with the rows they had.
     private func follow() {
         let storage = textView.textStorage!
         guard storage.editedMask.contains(.editedCharacters) else { return }
 
+        noteLayout()
         highlighter.follow(over: storage.editedRange, by: storage.changeInLength)
     }
 
@@ -653,6 +661,7 @@ final class CodeEditorSurface: EditorSurface {
 
     /// Lays out again what has other colours now. That is only ever a matter of the lines in sight, and those around them.
     private func color(_ range: NSRange) {
+        rows.remake()
         for line in textView.madeLines where line.range.location < range.upperBound && range.location < line.range.upperBound {
             line.data.setNeedsLayout()
         }

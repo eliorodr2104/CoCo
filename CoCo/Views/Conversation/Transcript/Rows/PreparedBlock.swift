@@ -83,6 +83,16 @@ nonisolated struct PreparedBlock: Sendable, Hashable {
         }
     }
 
+    /// Whether each of its lines ends in dots where the room for it does, so there are as many of them at any width.
+    var isCut: Bool {
+        switch kind {
+        case .toolSummary, .toolHeader, .toolFooter, .git, .planHeader, .planStep(_, false): true
+        // A thought is read whole where its line is opened.
+        case .toolStep: runs.first?.role != .toolThought
+        default: false
+        }
+    }
+
     /// What reads better on a ground of its own among the words around it.
     struct InlineSurface: Hashable {
         let range : NSRange
@@ -189,15 +199,12 @@ nonisolated struct PreparedBlock: Sendable, Hashable {
         switch kind {
         case .table(let table): Self.applyTable(table, to: result)
         case .code: Self.applyHangingIndents(to: result, style: style)
-        // A thought is read whole where its line is opened.
-        case .toolStep where runs.first?.role == .toolThought: break
-        case .toolSummary, .toolStep: Self.applySingleLine(to: result)
         case .toolCommand: Self.applyHangingIndents(to: result, style: style, spacing: 4)
         case .toolOutput: Self.applyHangingIndents(to: result, style: style, spacing: 6)
-        case .toolHeader, .toolFooter, .planHeader, .planStep(_, false): Self.applySingleLine(to: result)
         case .notice(let isChange): Self.applyCentre(to: result, isSingleLine: isChange)
         case .git where graph != nil: Self.applyGraphIndent(to: result, graph: graph)
         case .git: Self.applyGitColumns(to: result, titles: runs.filter { $0.role == .toolTitle }, style: style)
+        case _ where isCut: Self.applySingleLine(to: result)
         default: break
         }
         return result

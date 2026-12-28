@@ -16,6 +16,10 @@ final class DisclosureChevron: NSView {
 
     private let arrow = CALayer()
 
+    /// What the picture was drawn for. AppKit tells of the screen and the appearance again each time the chat goes to its
+    /// other place in the window, with nothing changed.
+    private var drawn: (scale: CGFloat, color: NSColor)?
+
     private(set) var isOpen = false
 
     override init(frame: NSRect) {
@@ -101,7 +105,9 @@ final class DisclosureChevron: NSView {
         let scale = window?.backingScaleFactor ?? 2
         effectiveAppearance.performAsCurrentDrawingAppearance {
             guard let color = NSColor.tertiaryLabelColor.usingColorSpace(.sRGB) else { return }
+            if let drawn, drawn == (scale, color) { return }
 
+            drawn = (scale, color)
             // The symbol takes a colour's opacity twice, so the layer has it.
             let configuration = NSImage.SymbolConfiguration(pointSize: 9.5, weight: .semibold)
                 .applying(NSImage.SymbolConfiguration(paletteColors: [color.withAlphaComponent(1)]))

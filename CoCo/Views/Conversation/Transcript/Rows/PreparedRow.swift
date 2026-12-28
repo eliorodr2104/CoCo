@@ -6,6 +6,17 @@ nonisolated struct PreparedRow: Sendable {
     let text: PreparedText
     let geometry: RowGeometry
 
+    /// The row as it is shown `width` wide until it is made for that.
+    func placed(in width: CGFloat) -> PreparedRow {
+        guard width > 0, abs(width - geometry.rowWidth) >= 0.5 else { return self }
+
+        return PreparedRow(
+            item    : item,
+            text    : text,
+            geometry: RowGeometry(geometry, wider: width - geometry.rowWidth, of: item.kind, blocks: text.blocks)
+        )
+    }
+
     /// What an action that copies puts on the pasteboard.
     func copyText(of action: RowAction) -> String? {
         switch action {

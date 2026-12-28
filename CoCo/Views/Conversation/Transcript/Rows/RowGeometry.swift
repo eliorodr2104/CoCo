@@ -368,8 +368,7 @@ nonisolated struct RowGeometry: Sendable, Hashable {
                 width: column.width,
                 height: max(caption, label.height) + 8 + 2 * room
             )
-            // A logo before the words is centred with them.
-            let lead: CGFloat = if case .providerChanged = item.kind { Self.handoffLead } else { 0 }
+            let lead = Self.lead(of: item.kind)
             let textWidth = min(surface.width - lead, label.width)
             self.surface = surface
             self.text = CGRect(
@@ -411,6 +410,77 @@ nonisolated struct RowGeometry: Sendable, Hashable {
         }
         self.blocks = frames
         self.blockTexts = texts
+    }
+
+    /// `made` in a column `change` wider than it was made for, until it is made for that: what reaches to the column's end
+    /// still does, and its words stay wrapped as they are.
+    init(
+        _ made      : RowGeometry,
+        wider change: CGFloat,
+        of kind     : TranscriptItem.Kind,
+        blocks words: [PreparedBlock]
+    ) {
+        let shape = Self.shape(of: kind)
+        /// How far what the row says moves, and how much wider the room for it gets.
+        let shift : CGFloat
+        let growth: CGFloat
+        switch shape {
+        case .bubble:
+            // It ends with the column. A long one is as wide as it may be; a short one hugs its words, which stay as they are.
+            let isWide = words.contains { Self.isWide($0.kind) }
+            let isFull = isWide || Self.isLong(kind)
+            let column = Self.column(rowWidth: made.rowWidth).width + change
+            let was    = Self.surfaceLimit(for: kind, rowWidth: made.rowWidth, isWide: isWide)
+            let limit  = Self.surfaceLimit(for: kind, rowWidth: column + 2 * Self.columnMargin, isWide: isWide)
+            growth = (isFull && made.surface.width == was ? limit : min(made.surface.width, limit)) - made.surface.width
+            shift  = change - growth
+        case .divider:
+            let middle = made.surface.midX + change / 2
+            shift  = (middle - (made.text.width - Self.lead(of: kind)) / 2).rounded() - made.text.minX
+            growth = 0
+        case .document, .interactiveBubble, .card, .line:
+            shift  = 0
+            growth = change
+        }
+        func placed(_ frame: CGRect, by shift: CGFloat, wider growth: CGFloat = 0) -> CGRect {
+            CGRect(x: frame.minX + shift, y: frame.minY, width: max(0, frame.width + growth), height: frame.height)
+        }
+
+        rowWidth = made.rowWidth + change
+        height   = made.height
+        header   = made.header.map { placed($0, by: shift, wider: growth) }
+        footer   = made.footer.map { placed($0, by: 0, wider: change) }
+        avatar   = made.avatar
+        surface  = shape == .divider ? placed(made.surface, by: 0, wider: change) : placed(made.surface, by: shift, wider: growth)
+        interactionCard  = made.interactionCard.map { placed($0, by: shift, wider: growth) }
+        errorSuggestions = made.errorSuggestions.map { placed($0, by: shift, wider: growth) }
+        let text = placed(made.text, by: shift, wider: growth)
+        self.text = text
+        blocks   = zip(made.blocks, words).map { frame, block in
+            // A line that was cut where the room ends still is. What hugs its words keeps to them, and to the room.
+            let isFull = Self.spansColumn(block.kind) || block.isCut && frame.width >= made.text.width
+            return placed(frame, by: shift, wider: isFull ? growth : min(0, text.width - frame.width))
+        }
+        // The columns of a table share the width, whatever is in them, and a line is cut where it ends: both are laid
+        // out for each.
+        blockTexts = zip(made.blockTexts, words).map { frame, block in
+            let isTable = if case .table = block.kind { true } else { false }
+            return placed(frame, by: shift, wider: isTable || block.isCut ? growth : 0)
+        }
+        badge    = made.badge.map { placed($0, by: change) }
+        quotes   = made.quotes.map { quote in
+            RowQuote(
+                band: placed(quote.band, by: shift, wider: growth),
+                bar : placed(quote.bar, by: shift),
+                text: placed(quote.text, by: shift),
+                note: quote.note.map { placed($0, by: shift) }
+            )
+        }
+    }
+
+    /// The room before a divider's words for a logo, which is centred with them.
+    private static func lead(of kind: TranscriptItem.Kind) -> CGFloat {
+        if case .providerChanged = kind { handoffLead } else { 0 }
     }
 
     static func isWide(_ block: PreparedBlock.Kind) -> Bool {

@@ -25,6 +25,41 @@ struct TranscriptRowTests {
         #expect(TranscriptRowView.arrival(from: text("One two"), to: text("One")) == nil)
     }
 
+    @MainActor
+    @Test("What a card says of its height at a width its row is not made for is handed on once the row is")
+    func cardHeight() async throws {
+        let item = TranscriptItem(
+            id  : .interaction(UUID()),
+            kind: .agentInteraction(AgentInteraction(kind: .question(
+                prompt: "Which one?", detail: nil, options: [.init(id: "a", label: "First")], allowsMultipleSelection: false, allowsOther: true
+            ))),
+            date: .now, authorID: nil, continuesGroup: false
+        )
+        func row(for width: CGFloat) async throws -> PreparedRow {
+            let result = await RowPreparation.prepare(
+                [item], assistantName: "CoCo", width: width, style: TranscriptStyle(),
+                cache: LayoutMeasurementCache(), pipeline: MarkdownContent()
+            )
+            return try #require(result.rows.first)
+        }
+        let view = TranscriptRowView(frame: NSRect(x: 0, y: 0, width: 500, height: 200))
+        var told: [CGFloat] = []
+        view.onInteractionHeightChange = { told.append($1) }
+        func show(_ row: PreparedRow) { view.configure(row, style: TranscriptStyle(), assistantName: "CoCo", avatar: nil, selection: nil) }
+
+        show(try await row(for: 500))
+        view.cardHeight = 200
+        #expect(told == [200])
+
+        view.setFrameSize(NSSize(width: 400, height: 200))
+        #expect(view.interactionHost?.frame.width == RowGeometry.column(rowWidth: 400).width)
+        view.cardHeight = 230
+        #expect(told == [200])
+
+        show(try await row(for: 400))
+        #expect(told == [200, 230])
+    }
+
     #if DEBUG
     @Test("The sample chat lays out in a narrow column: long code stays in its box, and a denial says so once")
     func layout() async throws {

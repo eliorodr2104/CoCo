@@ -514,10 +514,11 @@ struct ShellView: View {
                     onOpen        : { model.workspace.open($0) },
                     onReveal      : { model.workspace.reveal($0) }
                 )
-                .transition(.opacity)
+                // An animation of its own: with one for all of the pane the composer's glass would arrive too, and the whole
+                // composer be drawn again at each step of that.
+                .transition(.opacity.animation(reducesMotion ? .easeOut(duration: 0.12) : .smooth(duration: 0.28)))
             }
         }
-        .animation(reducesMotion ? .easeOut(duration: 0.12) : .smooth(duration: 0.28), value: mode)
         .modifier(TitleRoom(model: model))
         .task(id: [conversation.conversationID.uuidString, conversation.composer.modelSelection.provider.rawValue]) {
             await conversation.offerPermissionModes()

@@ -30,6 +30,17 @@ final class CodeTextView: TextView, NSMenuItemValidation {
         line.lineFragments.reduce(0) { $0 + $1.data.scaledHeight }
     }
 
+    /// Every row that is laid out is added again, at the bottom. One that is there already would be drawn again for it.
+    override func addSubview(
+        _ view             : NSView,
+        positioned place   : NSWindow.OrderingMode,
+        relativeTo neighbor: NSView?
+    ) {
+        guard !(view is LineFragmentView) || view.superview !== self else { return }
+
+        super.addSubview(view, positioned: place, relativeTo: neighbor)
+    }
+
     override func scroll(_ point: NSPoint) {
         super.scroll(NSPoint(x: point.x, y: point.y + takeGrowth()))
     }

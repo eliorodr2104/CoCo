@@ -58,6 +58,25 @@ struct DisclosureChevronTests {
         #expect(chevron.turn == nil && chevron.angle == 0 && chevron.seenAngle == 0)
     }
 
+    /// The chat goes from one place in the window to another, with every row in it.
+    @Test("Its picture is drawn once for each look, and not again in another place")
+    func keepsItsPicture() throws {
+        let (chevron, window) = chevron()
+        defer { window.close() }
+        func picture() throws -> AnyObject { try #require(chevron.layer?.sublayers?.first?.contents as AnyObject?) }
+        window.appearance = NSAppearance(named: .aqua)
+        let light = try picture()
+
+        let place = NSView(frame: NSRect(x: 0, y: 0, width: 40, height: 40))
+        window.contentView?.addSubview(place)
+        chevron.removeFromSuperview()
+        place.addSubview(chevron)
+        #expect(try picture() === light)
+
+        window.appearance = NSAppearance(named: .darkAqua)
+        #expect(try picture() !== light)
+    }
+
     @Test("A press on it goes to the row")
     func leavesThePress() {
         let (chevron, window) = chevron()

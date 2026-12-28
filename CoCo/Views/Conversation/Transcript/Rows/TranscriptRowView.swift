@@ -92,12 +92,16 @@ final class TranscriptRowView: NSView {
         }
     }
 
+    /// The row as it was made, for a width the view may no longer have, and as it is shown in the one it has.
+    var made       : PreparedRow?
     var row        : PreparedRow?
 
     /// Where the row's text is laid out, in the row's flipped coordinates; nil before a row is shown.
     var textFrame: CGRect? { row?.geometry.text }
 
     var style      = TranscriptStyle()
+    /// What its words are on, where that is not the chat.
+    var backdrop   : NSColor?
     var assistantName = ""
     var avatar     : NSImage?
     var selection: NSRange?
@@ -200,6 +204,16 @@ final class TranscriptRowView: NSView {
 
     var interactionHost  : NSHostingView<InteractionCard>?
     var shownInteraction : UUID?
+    /// Whether the chat is at its end as it gets another width, for a card in the row (`View.keepsToRow`).
+    var isAtEnd          = false {
+        didSet {
+            guard isAtEnd != oldValue else { return }
+            interactionHost?.rootView.isAtEnd = isAtEnd
+            errorChipsHost?.rootView.isAtEnd  = isAtEnd
+        }
+    }
+    /// How high the card says it is, until that is handed on.
+    var cardHeight       : CGFloat? { didSet { tellCardHeight() } }
     /// What of the request's card can be taken, by name.
     var interactionParts : [String: InteractionPart] = [:]
     var errorChipsHost   : NSHostingView<ErrorRecoveryChipsView>?

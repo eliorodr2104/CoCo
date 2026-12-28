@@ -8,6 +8,7 @@ struct ErrorRecoveryChipsView: View {
 
     let suggestions: [TerminalCommandSuggestion]
     let style      : TranscriptStyle
+    var isAtEnd    = false
     let onRun      : (TerminalCommandSuggestion) -> Void
     var onCopy     : (String) -> Void = { command in
         NSPasteboard.general.clearContents()
@@ -35,10 +36,7 @@ struct ErrorRecoveryChipsView: View {
                 )
             }
         }
-        .frame(
-            maxWidth : .infinity,
-            alignment: .leading
-        )
+        .keepsToRow(isAtEnd: isAtEnd)
         .environment(\.cocoTheme, style.theme)
         .environment(\.editorTypography, style.editorTypography)
     }

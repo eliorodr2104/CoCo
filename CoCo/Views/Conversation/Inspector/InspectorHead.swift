@@ -7,14 +7,16 @@ struct InspectorHead: View {
 
     /// Between the toolbar and the comparisons.
     private static let gap: CGFloat = 7
+    /// Between the column's edge and the comparisons.
+    private static let inset: CGFloat = 8
 
     let changes: GitChangesViewModel
     /// Whether there is something to compare, and it is looked at.
     let isShown: Bool
 
-    /// Where the tab of the changes is in the window.
+    /// Where the tab of the changes ends, from the column's edge and from the top of the window.
     @Binding
-    var root: CGRect?
+    var root: CGPoint?
 
     @State
     private var isOpen = true
@@ -42,11 +44,12 @@ struct InspectorHead: View {
                 GeometryReader { proxy in
                     if let root, let chosen = places[changes.comparison].map({ proxy[$0] }) {
                         let frame = proxy.frame(in: .global)
-                        let start = CGPoint(x: root.midX - frame.minX, y: root.maxY - frame.minY)
+                        let start = CGPoint(x: root.x - Self.inset, y: root.y - frame.minY)
                         SectionBranches(
                             root  : start,
                             tips  : changes.comparisons.compactMap { places[$0].map { proxy[$0].midX } },
                             chosen: chosen.midX,
+                            choice: changes.comparison,
                             isOpen: isOpen,
                             height: max(Self.gap - start.y, 0)
                         )
@@ -55,7 +58,7 @@ struct InspectorHead: View {
                     }
                 }
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, Self.inset)
             .onAppear { isOpen = isShown }
             .onChange(of: isShown) { _, isShown in
                 // What is under them makes room at once under Reduce Motion, and does not travel.

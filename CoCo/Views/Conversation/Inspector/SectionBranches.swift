@@ -9,6 +9,9 @@ struct SectionBranches: View {
     /// How far along each choice is.
     let tips  : [CGFloat]
     let chosen: CGFloat
+    /// What is there. The light slides to another choice, and never after one that is somewhere else, as at each step of a
+    /// resize: it would be off its line for as long as that goes on.
+    let choice: GitComparison
     let isOpen: Bool
     let height: CGFloat
 
@@ -39,7 +42,7 @@ struct SectionBranches: View {
         .offset(y: root.y)
         .opacity(isOpen ? 1 : 0)
         .animation(reducesMotion ? SectionTransition.reduced : SectionTransition.animation, value: isOpen)
-        .animation(reducesMotion ? nil : .smooth(duration: 0.28), value: chosen)
+        .animation(reducesMotion ? nil : .smooth(duration: 0.28), value: choice)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

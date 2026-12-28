@@ -110,6 +110,8 @@ final class ComposerViewModel {
     var modelButtonFrame     : CGRect = .zero
     var projectButtonFrame   : CGRect = .zero
     var permissionButtonFrame: CGRect = .zero
+    /// Of the rows above the field.
+    var shelfFrame           : CGRect = .zero
 
     /// The browser a control of the composer opened, one at a time.
     private var browser: ComposerPanel.ID?

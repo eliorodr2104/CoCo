@@ -101,6 +101,7 @@ extension TranscriptController {
 
     func setHeights() {
         layout.heights  = rows.map(\.geometry.height)
+        layout.widths   = rows.map(\.geometry.rowWidth)
         layout.spacings = rows.indices.map { index in
             index == 0 ? 0 : RowSpacing.between(rows[index - 1].item, and: rows[index].item)
         }

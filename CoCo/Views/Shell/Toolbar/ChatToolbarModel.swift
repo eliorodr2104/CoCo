@@ -23,8 +23,9 @@ final class ChatToolbarModel {
     private(set) var git: GitSummary?
     /// How the project's folder was found; nil until it is known, and with no folder.
     private(set) var folderStatus: WorkspaceStatus?
-    /// The most the title takes.
+    /// The most the title takes, and what that is to be once the pane is laid out.
     private(set) var titleWidth: CGFloat = 320
+    private var nextTitleWidth : CGFloat = 320
 
     /// How much of `Details` is in the window: what is right of the chat. Read only by their part of the toolbar, as it
     /// changes at each step of their opening.
@@ -71,7 +72,12 @@ final class ChatToolbarModel {
         if pane.maxX != paneEdge { paneEdge = pane.maxX }
         let room = pane.width - Self.trailing - taken - max(0, Self.windowButtons - pane.minX)
         let step = max(80, (room / 16).rounded(.down) * 16)
-        if step != titleWidth { titleWidth = step }
+        guard step != nextTitleWidth else { return }
+
+        // Not in the middle of a layout: the title would have its width at once, and its item in the toolbar only with the
+        // next one. Until then it would stand in the middle of the room it had, and not at the start.
+        nextTitleWidth = step
+        Task { titleWidth = nextTitleWidth }
     }
 }
 #endif

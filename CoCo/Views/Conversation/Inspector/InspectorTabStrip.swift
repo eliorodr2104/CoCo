@@ -20,9 +20,10 @@ struct InspectorTabStrip: View {
     /// Nil for a tab that can not be closed from here.
     let onClose  : (InspectorTab) -> (() -> Void)?
 
-    /// Where the tab of the changes is in the window, for the lines that go down from it.
+    /// Where the tab of the changes ends, for the lines that go down from it: so far from the column's edge, and so far down
+    /// the window. Across the window it would be another place at each step of a resize, and all of `Details` made for it.
     @Binding
-    var root: CGRect?
+    var root: CGPoint?
 
     @Namespace
     private var marks
@@ -96,8 +97,12 @@ struct InspectorTabStrip: View {
                 onChoose: { onChoose(tab) },
                 onClose : onClose(tab)
             )
-            .onGeometryChange(for: CGRect?.self) { section == .changes ? $0.frame(in: .global) : nil } action: { frame in
-                if let frame { root = frame }
+            .onGeometryChange(for: CGPoint?.self) { proxy in
+                section == .changes
+                    ? CGPoint(x: proxy.frame(in: .named(InspectorToolbarRow.space)).midX, y: proxy.frame(in: .global).maxY)
+                    : nil
+            } action: { place in
+                if let place { root = place }
             }
         case .terminal(let id):
             if let session = terminals.first(where: { $0.id == id }) {

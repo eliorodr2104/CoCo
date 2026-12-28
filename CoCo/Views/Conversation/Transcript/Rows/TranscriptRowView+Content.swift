@@ -11,6 +11,8 @@ extension TranscriptRowView {
         avatar    : NSImage?,
         selection : NSRange?
     ) {
+        made            = row
+        let row         = row.placed(in: bounds.width)
         // The same row again, as a streamed reply grows, keeps the laid out stacks of its unchanged blocks.
         let previous    = self.row?.item.id == row.item.id && self.style == style ? self.row : nil
         let oldWords    = changesLine(to: row) ? lineImage() : nil
@@ -107,7 +109,7 @@ extension TranscriptRowView {
                 self?.onInteractionAction?(action)
             },
             onHeightChange: { [weak self] newHeight in
-                self?.onInteractionHeightChange?(interactionID, newHeight)
+                self?.cardHeight = newHeight
             },
             onPlacePart   : { [weak self] part in
                 self?.interactionParts[part.id] = part
@@ -115,10 +117,11 @@ extension TranscriptRowView {
             onAddPart     : { [weak self] part in
                 self?.onAddPart?(part)
             }
-        ))
+        ), isAtEnd: isAtEnd)
         if shownInteraction != interactionID {
             shownInteraction = interactionID
             interactionParts = [:]
+            cardHeight       = nil
         }
         let host: NSHostingView<InteractionCard>
         if let existing = interactionHost {
@@ -133,6 +136,16 @@ extension TranscriptRowView {
         }
         host.frame    = cardFrame
         host.isHidden = false
+        tellCardHeight()
+    }
+
+    /// Hands on how high the card is, once the row is made for the width it has: until then the row's height is still that
+    /// of another, and is measured anew with the rest of it.
+    func tellCardHeight() {
+        guard let height = cardHeight, let shownInteraction, made?.geometry.rowWidth == bounds.width.rounded() else { return }
+
+        cardHeight = nil
+        onInteractionHeightChange?(shownInteraction, height)
     }
 
     /// Hosts copyable/runnable terminal command chips beneath a borderless error message row.
@@ -144,7 +157,7 @@ extension TranscriptRowView {
             return
         }
 
-        let content = ErrorRecoveryChipsView(suggestions: suggestions, style: style) { [weak self] suggestion in
+        let content = ErrorRecoveryChipsView(suggestions: suggestions, style: style, isAtEnd: isAtEnd) { [weak self] suggestion in
             self?.onRunTerminalCommand?(suggestion)
         }
         let host: NSHostingView<ErrorRecoveryChipsView>
@@ -195,6 +208,29 @@ extension TranscriptRowView {
 
     func placePictures() {
         placeAttachments()
+    }
+
+    func placeCards() {
+        if let card = row?.geometry.interactionCard { interactionHost?.frame = card }
+        if let chips = row?.geometry.errorSuggestions { errorChipsHost?.frame = chips }
+    }
+
+    /// Lays out what has another width in each: a table and the lines that are cut, which takes a fraction of a
+    /// millisecond, and puts what follows such a line after it. Any other text has the width it was made for.
+    func placeTexts() {
+        guard let row else { return }
+
+        for (stack, frame) in zip(stacks, row.geometry.blockTexts) {
+            guard let (_, manager, container) = stack, container.size.width != frame.width else { continue }
+
+            let last = container.size.width
+            container.size.width = frame.width
+            manager.ensureLayout(for: container)
+            // A cell that takes another number of lines waits for the row to have the height for it.
+            if manager.usedRect(for: container).height.rounded(.up) != frame.height { container.size.width = last }
+        }
+        if let slot = disclosureSlot(in: row) { chevron?.frame = slot }
+        showShimmers(row)
     }
 }
 #endif

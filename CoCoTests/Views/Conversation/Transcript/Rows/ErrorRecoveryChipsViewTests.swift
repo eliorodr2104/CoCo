@@ -36,7 +36,7 @@ struct ErrorRecoveryChipsViewTests {
             }
         }
         // Along the whole header from its right end, where Run is: every press does one thing or none.
-        let y = host.bounds.midY + host.fittingSize.height / 2 - CodeLanguageStyle.headerHeight / 2
+        let y = host.bounds.maxY - CodeLanguageStyle.headerHeight / 2
         for x in stride(from: host.bounds.maxX - 2, to: 0, by: -8) {
             let before = copied.count + ran.count
             try click(at: CGPoint(x: x, y: y))

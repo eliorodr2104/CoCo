@@ -54,12 +54,17 @@ extension TranscriptRowView {
         let changed = newSize.width != frame.width
         super.setFrameSize(newSize)
         guard changed else { return }
+        row         = made?.placed(in: newSize.width)
+        placedLinks = nil
         litCommit = nil
         endHandoff()
+        endModelChange()
+        placeTexts()
         placeCopyIcons()
         placeChangesLink()
         placeFailureActions()
         placePictures()
+        placeCards()
         needsDisplay = true
     }
 

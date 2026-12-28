@@ -77,9 +77,10 @@ struct ConversationComposer: View {
     @State
     private var rise = ComposerRise()
 
-    /// The rows above the field, in global space, from the top of the composer's glass to its box.
+    /// How high the rows above the field are, from the top of the composer's glass to its box. Where they are in the window
+    /// is not for the body: it would be made again at each step of a resize.
     @State
-    private var shelf: CGRect = .zero
+    private var shelfHeight: CGFloat = 0
 
     /// The same rows from the composer's own corner, which stay as they are while its pane moves.
     @State
@@ -118,7 +119,7 @@ struct ConversationComposer: View {
                 .composerScrollPill(
                     pill        : scrollPill,
                     isSuppressed: viewModel.openPanel != nil || quoteCard?.isOpen == true || diff?.card.isOpen == true,
-                    room        : shelf.height,
+                    room        : shelfHeight,
                     shoulder    : rise.total,
                     onTap       : onScrollToBottom
                 )
@@ -423,7 +424,7 @@ struct ConversationComposer: View {
             case .projects:    viewModel.projectButtonFrame
             case .permissions: viewModel.permissionButtonFrame
             // Over the slash, which begins the draft.
-            case .commands:    CGRect(x: shelf.minX + 60, y: shelf.maxY, width: 0, height: 0)
+            case .commands:    CGRect(x: viewModel.shelfFrame.minX + 60, y: viewModel.shelfFrame.maxY, width: 0, height: 0)
         }
     }
 
@@ -573,7 +574,8 @@ struct ConversationComposer: View {
         .onGeometryChange(for: CGRect.self) { proxy in
             proxy.frame(in: .global)
         } action: {
-            shelf = $0
+            viewModel.shelfFrame = $0
+            if shelfHeight != $0.height { shelfHeight = $0.height }
         }
         .onGeometryChange(for: CGRect.self) { proxy in
             proxy.frame(in: .named(Self.space))
@@ -594,7 +596,7 @@ struct ConversationComposer: View {
             return QuoteOrigin(lines: [
                 CGRect(
                     x     : frame.minX,
-                    y     : shelf.maxY - ComposerTab.height,
+                    y     : viewModel.shelfFrame.maxY - ComposerTab.height,
                     width : frame.width,
                     height: ComposerTab.height
                 ),

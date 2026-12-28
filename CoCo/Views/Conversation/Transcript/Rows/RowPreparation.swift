@@ -10,6 +10,8 @@ nonisolated enum RowPreparation {
         let measured: [LayoutMeasurementCache.Key: CGSize]
     }
 
+    /// `before` are the rows there are now. One of them that says the same keeps its text, and those of `kept` are left
+    /// just as they are, whatever they were made for.
     @concurrent
     static func prepare(
         _ items: [TranscriptItem],
@@ -20,18 +22,25 @@ nonisolated enum RowPreparation {
         pipeline: any MessageContentPipeline,
         attachmentsFolder: URL? = nil,
         interactionSizes: [UUID: CGSize] = [:],
-        errorSuggestionSizes: [TranscriptItem.ID: CGSize] = [:]
+        errorSuggestionSizes: [TranscriptItem.ID: CGSize] = [:],
+        before: [PreparedRow] = [],
+        keeping kept: Set<TranscriptItem.ID> = []
     ) async -> Result {
+        let before = Dictionary(before.map { ($0.item.id, $0) }) { first, _ in first }
         var measured: [LayoutMeasurementCache.Key: CGSize] = [:]
         let rows = items.map { item in
+            let same = before[item.id].flatMap { $0.item == item ? $0 : nil }
+            if let same, kept.contains(item.id) { return same }
+
             let shelf = attachmentsFolder.flatMap { AttachmentShelf(of: item, in: $0) }
             let shown = shelf == nil ? item : AttachmentShelf.words(of: item)
-            var text = preparedText(
+            // What it says is the same at any width, and reading the patches and outputs of the tools takes longer than measuring.
+            var text = same?.text ?? preparedText(
                 for: shown,
                 assistantName: assistantName,
                 pipeline: pipeline
             )
-            if let shelf { text = PreparedText(blocks: [shelf.block] + text.blocks) }
+            if same == nil, let shelf { text = PreparedText(blocks: [shelf.block] + text.blocks) }
             let sizes = text.blocks.map { block in
                 let limit = block.isCompleteCode
                     ? RowGeometry.codeMeasureWidth
@@ -162,7 +171,9 @@ nonisolated enum RowPreparation {
             return withExtendedLifetime(storage) {
                 manager.ensureLayout(for: container)
                 let used = manager.usedRect(for: container)
-                return CGSize(width: used.width.rounded(.up), height: used.height.rounded(.up))
+                // A line that is cut takes all its room, wherever its dots fall, so what is after it stays at the end of that.
+                let isCut = manager.numberOfGlyphs > 0 && manager.truncatedGlyphRange(inLineFragmentForGlyphAt: 0).location != NSNotFound
+                return CGSize(width: isCut ? width : used.width.rounded(.up), height: used.height.rounded(.up))
             }
         }
     }

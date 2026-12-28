@@ -69,14 +69,20 @@ struct ChatInspector: View {
     @State
     private var ownTerminalID: UUID?
 
-    // Bound to what follows them, and never read here: they change at each step of a resize or a scroll.
+    /// How wide the column is. It is another width at each step of a resize, and as a state of its own had the whole window
+    /// laid out once more for each: only what asks for it hears of it.
+    @Observable
+    fileprivate final class Column {
+        var width = ChatInspector.width
+    }
 
     @State
-    private var columnWidth = ChatInspector.width
+    private var column = Column()
 
-    /// Where the tab of the changes is in the window.
+    /// Where the tab of the changes ends, from the column's edge and from the top of the window. Bound to what follows it, and
+    /// never read here: it changes at each step of a scroll.
     @State
-    private var root: CGRect?
+    private var root: CGPoint?
 
     @Environment(\.cocoTheme)
     private var theme
@@ -101,7 +107,7 @@ struct ChatInspector: View {
         // The column says how wide it goes. Asked for its smallest size too, as the window does at every change, it would
         // lay out its sections as narrow as they go for the answer.
         Color.clear
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { columnWidth = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { column.width = $0 }
             .overlay(alignment: .top) { content(chosen, docked: docked) }
             .background(Color(theme.groundColorName))
             .toolbar { toolbar(chosen) }
@@ -120,7 +126,7 @@ struct ChatInspector: View {
                 root     : $root
             ),
             add        : InspectorAddMenu(onOpen: { choose(.section($0)) }, onNewTerminal: onNewTerminal),
-            width      : $columnWidth,
+            width      : { [column] in column.width },
             shownWidth : shownWidth,
             isPresented: isPresented
         )

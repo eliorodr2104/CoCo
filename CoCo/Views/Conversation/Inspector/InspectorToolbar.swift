@@ -12,8 +12,7 @@ struct InspectorToolbar: ToolbarContent {
     let add  : InspectorAddMenu
 
     /// Of the column, all of it.
-    @Binding
-    var width: CGFloat
+    let width: () -> CGFloat
 
     /// How much of it is in the window.
     let shownWidth: () -> CGFloat
@@ -23,7 +22,7 @@ struct InspectorToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
-            InspectorToolbarRow(strip: strip, add: add, width: $width, shownWidth: shownWidth, isPresented: $isPresented)
+            InspectorToolbarRow(strip: strip, add: add, width: width, shownWidth: shownWidth, isPresented: $isPresented)
         }
         .sharedBackgroundVisibility(.hidden)
     }

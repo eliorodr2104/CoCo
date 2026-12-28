@@ -14,17 +14,16 @@ final class TranscriptLayout: NSCollectionViewLayout {
     static let verticalInset: CGFloat = 22
 
     /// One entry per row, in row order. Set together, then invalidate.
-    /// `spacings` is the room above each row (`RowSpacing`); the first one's is not used.
+    /// `spacings` is the room above each row (`RowSpacing`); the first one's is not used. `widths` is what each was
+    /// made for: until it is made for another, its column still begins and ends where the chat's does (`PreparedRow.placed`).
     var heights : [CGFloat] = []
     var spacings: [CGFloat] = []
+    var widths  : [CGFloat] = []
 
     /// Room above the first row and below the last that a floating header
     /// and composer cover, in points.
     var topInset   : CGFloat = 0
     var bottomInset: CGFloat = 0
-
-    /// The width the rows were made for. They keep it, in the middle, until they are made for another.
-    var rowWidth: CGFloat = 0
 
     private(set) var frames: [CGRect] = []
     private var contentSize = NSSize.zero
@@ -34,14 +33,17 @@ final class TranscriptLayout: NSCollectionViewLayout {
         guard let collectionView else { return }
         let width    = collectionView.enclosingScrollView?.contentView.bounds.width ?? collectionView.bounds.width
         let viewport = collectionView.enclosingScrollView?.contentView.bounds.height ?? 0
-        let row      = rowWidth > 0 ? rowWidth : width
+        // The rows are made for whole points (`TranscriptController.currentWidth`), and end where the column does between two.
+        let column   = RowGeometry.column(rowWidth: width.rounded())
+        let room     = min(column.width, max(0, width - 2 * RowGeometry.columnMargin))
 
         var y = Self.verticalInset + topInset
         var placed: [CGRect] = []
         placed.reserveCapacity(heights.count)
         for (index, height) in heights.enumerated() {
             if index > 0, spacings.indices.contains(index) { y += spacings[index] }
-            placed.append(CGRect(x: ((width - row) / 2).rounded(), y: y, width: row, height: height))
+            let made = RowGeometry.column(rowWidth: widths[index])
+            placed.append(CGRect(x: column.start - made.start, y: y, width: widths[index] + room - made.width, height: height))
             y += height
         }
         let total = y + Self.verticalInset + bottomInset

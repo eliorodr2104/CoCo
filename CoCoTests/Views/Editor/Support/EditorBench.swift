@@ -70,12 +70,13 @@ class EditorBench {
     @discardableResult
     func place(
         _ surface: CodeEditorSurface,
+        width    : CGFloat = 420,
         beside neighbor: NSView? = nil,
         onEscape : (() -> Void)? = nil
     ) -> CodeEditorHost {
         let host = CodeEditorHost(surface)
         host.onEscape = onEscape
-        let content = NSView(frame: CGRect(x: 0, y: 0, width: 420, height: 300))
+        let content = NSView(frame: CGRect(x: 0, y: 0, width: width, height: 300))
         host.frame       = content.bounds
         content.subviews = [host] + [neighbor].compactMap(\.self)
         window.contentView = content

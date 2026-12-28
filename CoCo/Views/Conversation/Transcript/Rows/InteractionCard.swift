@@ -5,10 +5,24 @@ import SwiftUI
 /// chosen in one, or that it was just answered, says nothing of the next.
 struct InteractionCard: View {
 
-    let bubble: AgentInteractionBubbleView
+    let bubble : AgentInteractionBubbleView
+    var isAtEnd = false
 
     var body: some View {
         bubble.id(bubble.interaction.id)
+            .keepsToRow(isAtEnd: isAtEnd)
+    }
+}
+
+extension View {
+
+    /// While an edge is dragged a card has another width before its row has the height for it. Until then it keeps to the
+    /// edge of the row that does not move with that height: its top, or its bottom at the chat's end.
+    func keepsToRow(isAtEnd: Bool) -> some View {
+        fixedSize(horizontal: false, vertical: true)
+            // A row is as high as whole points.
+            .alignmentGuide(.bottom) { $0.height.rounded(.up) }
+            .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: isAtEnd ? .bottomLeading : .topLeading)
     }
 }
 

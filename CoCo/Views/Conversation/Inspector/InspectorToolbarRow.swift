@@ -5,12 +5,14 @@ import SwiftUI
 /// is laid out again with it, and not the toolbar's content.
 struct InspectorToolbarRow: View {
 
+    /// Of the tabs, from the column's edge.
+    static let space = "details"
+
     let strip: InspectorTabStrip
     let add  : InspectorAddMenu
 
     /// Of the column, all of it.
-    @Binding
-    var width: CGFloat
+    let width: () -> CGFloat
 
     /// How much of it is in the window.
     let shownWidth: () -> CGFloat
@@ -31,7 +33,8 @@ struct InspectorToolbarRow: View {
                     // As wide as it will be from the start: on the way it is only uncovered.
                     strip
                         .padding(.leading, InspectorToolbarPose.inset)
-                        .frame(width: InspectorToolbarPose(column: max(width, ChatInspector.minimumWidth)).strip)
+                        .frame(width: InspectorToolbarPose(column: max(width(), ChatInspector.minimumWidth)).strip)
+                        .coordinateSpace(.named(Self.space))
                         .opacity(reducesMotion ? 1 : pose.reveal)
                         .transition(.opacity)
                 }

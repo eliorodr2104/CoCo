@@ -22,15 +22,24 @@ struct SidebarToolbarButton: View {
     @Environment(\.accessibilityReduceMotion)
     private var reducesMotion
 
+    /// What signs have in common that can turn into each other, as an eye and one that is crossed out.
+    private var family: Substring { symbol.prefix { $0 != "." } }
+
     var body: some View {
         let accent = Color(theme.accentColorName)
 
         Button(action: action) {
             HStack(spacing: 4) {
-                Image(systemName: symbol)
-                    .font(.system(size: 13, weight: .medium))
-                    .contentTransition(reducesMotion ? .identity : .symbolEffect(.replace))
-                    .animation(.smooth(duration: 0.28), value: symbol)
+                // Signs of two families change places as views. The system's own way from one to the other is drawn on the main
+                // thread, which waits for the screen at each step of it, while the window goes from the chats to the files.
+                ZStack {
+                    Image(systemName: symbol)
+                        .font(.system(size: 13, weight: .medium))
+                        .contentTransition(reducesMotion ? .identity : .symbolEffect(.replace))
+                        .id(family)
+                        .transition(reducesMotion ? .identity : .scale(scale: 0.6).combined(with: .opacity))
+                }
+                .animation(.smooth(duration: 0.28), value: symbol)
                 if count > 0 {
                     Text("\(count)")
                         .font(.system(size: 11, weight: .semibold).monospacedDigit())

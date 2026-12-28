@@ -14,6 +14,9 @@ final class LineCards {
     /// So many are made at a time. One takes some 4 ms, and an agent can change all that is in sight at once.
     private static let batch = 2
 
+    /// Hears that a card has another height by itself, for all that goes with the lines to be where they are now.
+    var onHeight: () -> Void = {}
+
     private weak var document: EditorDocument?
     private let textView: CodeTextView
     private let scroll  : NSScrollView
@@ -213,18 +216,15 @@ final class LineCards {
         heights[comment.id] = card.frame.height
     }
 
-    /// A card came to be higher or lower by itself, as what is written or answered in it goes on.
+    /// A card came to be higher or lower by itself, as what is written or answered in it goes on. It has that height and that
+    /// room at once: were it drawn before, all that is in it would be out of its place for as long.
     private func note(_ height: CGFloat, of id: UUID) {
-        guard heights[id] != height.rounded(.up) else { return }
+        let height = height.rounded(.up)
+        guard let card = cards[id], let known = heights[id], known != height else { return }
 
-        // It is told in the middle of a layout, where nobody who asks for one is heard.
-        Task { [weak self] in
-            guard let self, let card = cards[id], heights[id] != nil else { return }
-
-            card.frame.size.height = height.rounded(.up)
-            heights[id] = card.frame.height
-            scroll.superview?.needsLayout = true
-        }
+        card.frame.size.height = height
+        heights[id] = height
+        onHeight()
     }
 
     /// The comment that has a view in its card.

@@ -1,6 +1,7 @@
 #if os(macOS)
 import AppKit
 import Observation
+import SwiftUI
 
 /// Owns one conversation's AppKit transcript: the sliding `TranscriptWindow`, prepared rows,
 /// recycled `NSCollectionView`, keyboard/bubble/text selection, scroll anchoring and live refresh coalescing.
@@ -226,6 +227,9 @@ final class TranscriptController: NSObject {
     @ObservationIgnored var interactionSizeCache: [InteractionSizeKey: CGSize] = [:]
     @ObservationIgnored var errorSuggestionSizeCache: [ErrorSuggestionSizeKey: CGSize] = [:]
     @ObservationIgnored var interactionHeightOverrides: [UUID: CGFloat] = [:]
+    /// What measures the cards in sight as the width moves, and nil in any other update: making one takes fifty times as
+    /// long as asking it for another width, and one that saw a card answered would still be animating that.
+    @ObservationIgnored var cardHosts: [TranscriptItem.ID: NSHostingView<AnyView>]?
     @ObservationIgnored var preparedWidth: CGFloat = 0
     @ObservationIgnored var assistantName = "CoCo"
     @ObservationIgnored var avatar: NSImage?
@@ -243,7 +247,8 @@ final class TranscriptController: NSObject {
     @ObservationIgnored var unsentCheck: Task<Void, Never>?
     @ObservationIgnored var observers: [any NSObjectProtocol] = []
     @ObservationIgnored var resizeRelayout: Task<Void, Never>?
-    @ObservationIgnored var lastResizeRelayout = ContinuousClock.now
+    /// Makes the rows out of sight for a width once it rests.
+    @ObservationIgnored var resizeRest: Task<Void, Never>?
     @ObservationIgnored var showsFocusRing = false
     @ObservationIgnored var heldMessages: Set<UUID> = []
     /// Whether the next message of the person's that arrives is held for its flight (`holdNextSent()`).

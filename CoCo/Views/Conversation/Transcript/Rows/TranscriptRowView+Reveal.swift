@@ -19,7 +19,7 @@ extension TranscriptRowView {
         addSubview(view)
         view.play(
             lines.map { $0.offsetBy(dx: -area.minX, dy: -area.minY) },
-            ground: NSColor(named: style.theme.groundColorName) ?? .textBackgroundColor
+            ground: backdrop ?? NSColor(named: style.theme.groundColorName) ?? .textBackgroundColor
         )
     }
 

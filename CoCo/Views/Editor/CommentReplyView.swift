@@ -12,9 +12,10 @@ struct CommentReplyView: View {
     /// Changing any of these is another row.
     private struct Content: Hashable {
 
-        let text : String
-        let width: CGFloat
-        let style: TranscriptStyle
+        let text     : String
+        let width    : CGFloat
+        let style    : TranscriptStyle
+        let isGrowing: Bool
     }
 
     let text     : String
@@ -26,6 +27,11 @@ struct CommentReplyView: View {
 
     @State
     private var row: PreparedRow?
+
+    /// What its words take, and no less than they did before as long as it grows. A link takes more with its address until
+    /// that is whole: all under it would go up then, and down again with the next words.
+    @State
+    private var height: CGFloat = 0
 
     /// How many times it was set, and which of those is shown.
     @State
@@ -41,9 +47,7 @@ struct CommentReplyView: View {
         // Not a group: that has no task as long as there is nothing in it.
         ZStack(alignment: .topLeading) {
             if let row {
-                // Without what a row has under its words.
-                let height = row.geometry.surface.maxY
-                let words  = Row(row: row, style: style, onOpen: onOpen)
+                let words = Row(row: row, style: style, onOpen: onOpen)
                     .frame(width: row.geometry.rowWidth, height: row.geometry.height)
                     .frame(height: height, alignment: .top)
                     .padding(.horizontal, -RowGeometry.columnMargin)
@@ -66,7 +70,7 @@ struct CommentReplyView: View {
             }
         }
         .frame(width: width, alignment: .leading)
-        .task(id: Content(text: text, width: width, style: style)) { await prepare() }
+        .task(id: Content(text: text, width: width, style: style, isGrowing: isGrowing)) { await prepare() }
     }
 
     private func prepare() async {
@@ -88,10 +92,13 @@ struct CommentReplyView: View {
         )
         cache.merge(result.measured)
         // It has gone on by now. Were only the last of it shown, there would be nothing until the agent is done.
-        guard time > times.shown else { return }
+        guard time > times.shown, let new = result.rows.first else { return }
 
+        let isAsWide = row?.geometry.rowWidth == new.geometry.rowWidth
         times.shown = time
-        row         = result.rows.first
+        // Without what a row has under its words.
+        height      = max(isGrowing && isAsWide ? height : 0, new.geometry.surface.maxY)
+        row         = new
     }
 
     private struct Row: NSViewRepresentable {
@@ -119,6 +126,7 @@ struct CommentReplyView: View {
                     break
                 }
             }
+            view.backdrop = NSColor(named: style.theme.surfaceColorName)
             view.configure(row, style: style, assistantName: "CoCo", avatar: nil, selection: nil)
         }
     }

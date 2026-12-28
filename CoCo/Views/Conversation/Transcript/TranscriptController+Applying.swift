@@ -10,6 +10,8 @@ extension TranscriptController {
         case live
         case paging
         case relayout
+        /// Another width, for the rows in sight.
+        case resize
         case expansion(TranscriptItem.ID)
     }
 
@@ -32,18 +34,23 @@ extension TranscriptController {
         let cache = cache
         let pipeline = pipeline
         let now = Date()
-        let items = await addingHistories(to: Self.project(
+        let items = mode == .resize ? rows.map(\.item) : await addingHistories(to: Self.project(
             window,
             expanded: expanded,
             opensToolSteps: style.opensToolSteps,
             now: now
         ), madeIn: histories)
+        let isOpening = if case .open = mode { true } else { false }
+        let kept      = isOpening || mode == .relayout ? [] : rowsOutOfSight
+        // None of the rows says anything new at another width, so those that are kept need no size.
+        let sized     = mode == .resize ? items.filter { !kept.contains($0.id) } : items
+        cardHosts     = mode == .resize ? cardHosts ?? [:] : nil
         let interactionSizes = measureInteractions(
-            in   : items,
+            in   : sized,
             width: width
         )
         let errorSuggestionSizes = measureErrorSuggestions(
-            in   : items,
+            in   : sized,
             width: width
         )
         let result = await RowPreparation.prepare(
@@ -55,7 +62,9 @@ extension TranscriptController {
             pipeline: pipeline,
             attachmentsFolder: attachmentsFolder?(window.conversationID),
             interactionSizes: interactionSizes,
-            errorSuggestionSizes: errorSuggestionSizes
+            errorSuggestionSizes: errorSuggestionSizes,
+            before: isOpening ? [] : rows,
+            keeping: kept
         )
         guard generation == openGeneration, window.conversationID == conversationID else { return false }
 
@@ -93,14 +102,14 @@ extension TranscriptController {
             collectionView.layoutSubtreeIfNeeded()
             lastUpdate = nil
 
-        case .live, .paging, .relayout, .expansion:
+        case .live, .paging, .relayout, .resize, .expansion:
             let update = TranscriptUpdate(from: rows.map(\.item), to: result.rows.map(\.item))
             let wasAtBottom = isAtBottom
             let anchor = captureAnchor()
             let drawnFrames = frameMap()
             let drawnTop = scrollView.contentView.bounds.minY
             lastUpdate = update
-            guard !update.isEmpty || mode == .relayout else { break }
+            guard !update.isEmpty || mode == .relayout || mode == .resize else { break }
             var folding: NSImage?
             var shifts: [TranscriptItem.ID: CGFloat] = [:]
             /// Whether the person just answered the row, or its agent went on without them.
@@ -181,15 +190,22 @@ extension TranscriptController {
         if mode == .live, finishedTurn {
             playFinalReplyMorph(from: lastReply)
         }
-        scheduleUnsentCheck(window, now: now)
+        // Another width projects nothing again, so a check that is due by now is still to be made.
+        if mode != .resize { scheduleUnsentCheck(window, now: now) }
         return true
     }
 
-    /// The rows and the width they were made for, which the layout keeps them at: never the one without the other.
     private func take(_ rows: [PreparedRow], madeFor width: CGFloat) {
-        self.rows       = rows
-        preparedWidth   = width
-        layout.rowWidth = width
+        self.rows     = rows
+        preparedWidth = width
+    }
+
+    /// The rows more than half a viewport away from it. Only `.relayout` makes them again when they say the same: the
+    /// window can hold hundreds, and those in sight would wait for them at each width an edge is dragged over.
+    private var rowsOutOfSight: Set<TranscriptItem.ID> {
+        let clip = scrollView.contentView.bounds
+        let near = clip.insetBy(dx: 0, dy: -clip.height / 2)
+        return Set(zip(rows, layout.frames).lazy.filter { $1.maxY < near.minY || $1.minY > near.maxY }.map(\.0.item.id))
     }
 
     private static func isReply(_ row: PreparedRow) -> Bool {
@@ -206,8 +222,6 @@ extension TranscriptController {
         cell.view.layer?.removeAnimation(forKey: "entrance")
         cell.rowView.playBlurMorph(from: previous)
     }
-
-    static let resizeRelayoutInterval = Duration.milliseconds(100)
 
     @concurrent
     private static func project(
@@ -372,15 +386,10 @@ extension TranscriptController {
                 continue
             }
 
-            let view = AgentInteractionBubbleView(interaction: interaction, style: style) { _ in }
-                .frame(width: targetWidth)
-            let host = NSHostingView(rootView: view)
-            host.frame = NSRect(x: 0, y: 0, width: targetWidth, height: 1000)
-            host.layoutSubtreeIfNeeded()
-            let fitting = host.fittingSize
+            let card     = AgentInteractionBubbleView(interaction: interaction, style: style) { _ in }
             let measured = CGSize(
                 width : targetWidth,
-                height: max(44, fitting.height.rounded(.up))
+                height: max(44, height(of: card, for: item.id, width: targetWidth))
             )
             interactionSizeCache[key] = measured
             sizes[interaction.id]     = measured
@@ -410,20 +419,24 @@ extension TranscriptController {
                 continue
             }
 
-            let view = ErrorRecoveryChipsView(suggestions: suggestions, style: style) { _ in }
-                .frame(width: targetWidth)
-            let host = NSHostingView(rootView: view)
-            host.frame = NSRect(x: 0, y: 0, width: targetWidth, height: 420)
-            host.layoutSubtreeIfNeeded()
-            let fitting = host.fittingSize
+            let chips    = ErrorRecoveryChipsView(suggestions: suggestions, style: style) { _ in }
             let measured = CGSize(
                 width : targetWidth,
-                height: max(56, fitting.height.rounded(.up))
+                height: max(56, height(of: chips, for: item.id, width: targetWidth))
             )
             errorSuggestionSizeCache[key] = measured
             sizes[item.id]                = measured
         }
         return sizes
+    }
+
+    /// How high `card` is in as much width, asked of the host that measured it for the last one (`cardHosts`).
+    private func height(of card: some View, for id: TranscriptItem.ID, width: CGFloat) -> CGFloat {
+        let content    = AnyView(card.frame(width: width))
+        let host       = cardHosts?[id] ?? NSHostingView(rootView: content)
+        host.rootView  = content
+        cardHosts?[id] = host
+        return host.fittingSize.height.rounded(.up)
     }
 
     func reproject() async {

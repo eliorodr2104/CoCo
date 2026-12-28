@@ -135,32 +135,47 @@ extension TranscriptController {
         reportWhenResting()
     }
 
-    /// A resize relays out at most once per `resizeRelayoutInterval`, the last
-    /// time at the width it ends on: a drag moves the width every frame, and a
-    /// relayout measures every row of the window again. In between, the rows
-    /// keep the width they were made for (`TranscriptLayout.rowWidth`).
+    /// While the width moves, the rows in sight are made for it over and over, each time as soon as they were for the last
+    /// one, and the others once it rests. In between, a row keeps the width it was made for (`TranscriptLayout.widths`).
     func didResize() {
         keepEndOnHeightChange()
+        for case let cell as TranscriptCell in collectionView.visibleItems() { cell.rowView.isAtEnd = isAtBottom }
+        resizeRest?.cancel()
+        guard window != nil, resizeRelayout == nil else { return }
         // The same column in another place: the layout moves the rows, and nothing in them is made or drawn again.
-        if !opensAtEnd, preparedWidth > 0,
-           RowGeometry.column(rowWidth: currentWidth).width == RowGeometry.column(rowWidth: preparedWidth).width { return }
-        guard currentWidth != preparedWidth || opensAtEnd, window != nil, resizeRelayout == nil else { return }
-        let wait = lastResizeRelayout + Self.resizeRelayoutInterval - ContinuousClock.now
-        resizeRelayout = Task {
-            if wait > .zero { try? await Task.sleep(for: wait) }
-            enqueue {
-                self.resizeRelayout     = nil
-                // A relayout before this one may have reached the width already.
-                if self.currentWidth != self.preparedWidth {
-                    self.lastResizeRelayout = .now
-                    await self.relayout()
-                }
-                if self.opensAtEnd {
-                    self.opensAtEnd = false
-                    self.scrollToBottom()
-                }
-            }
+        guard opensAtEnd || isOutdated(preparedWidth) else {
+            if hasOutdatedRows { relayoutAtRest() }
+            return
         }
+        enqueue {
+            self.resizeRelayout = nil
+            var isApplied = true
+            // A relayout before this one may have reached the width already. A chat nobody saw yet is made whole for it.
+            if let window = self.window, self.isOutdated(self.preparedWidth) {
+                isApplied = await self.apply(window, mode: self.opensAtEnd ? .relayout : .resize)
+            }
+            if self.opensAtEnd {
+                self.opensAtEnd = false
+                self.scrollToBottom()
+            }
+            // It may have moved on meanwhile, or be back where it was.
+            if isApplied { self.didResize() }
+        }
+        resizeRelayout = chain
+    }
+
+    private func relayoutAtRest() {
+        resizeRest = Task {
+            do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+            enqueue { if self.hasOutdatedRows { await self.relayout() } }
+        }
+    }
+
+    private var hasOutdatedRows: Bool { rows.contains { isOutdated($0.geometry.rowWidth) } }
+
+    /// Whether what was made for `width` is for another column than there is now.
+    private func isOutdated(_ width: CGFloat) -> Bool {
+        RowGeometry.column(rowWidth: width).width != RowGeometry.column(rowWidth: currentWidth).width
     }
 
     /// Keeps a reader at the end there when the viewport's height changes: the header above growing as the worker
