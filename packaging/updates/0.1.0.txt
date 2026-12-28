@@ -1,0 +1,7 @@
+Chat & Files: new dual-mode workspace (Command+Shift+E) with project file tree and native editor (CodeEditTextView + SwiftTreeSitter)
+Concurrent Editing: line-by-line 3-way merge with inline Accept Agent / Keep Mine cards and Mutex-serialized autosave
+Neon Agent Highlights: rounded borders, per-agent theme gradients, tab/tree ownership dots, and auto-fade with Reduce Motion support
+Per-Hunk Undo: surgical Undo (Command+Option+Z) per agent change, leaving unrelated edits untouched
+Inline Code Comments: add comments from the gutter, context menu, or Command+Option+C with batch sending and live streaming replies
+Comment Card Polish: secondary note container, accent Send buttons, trash icon, bouncing dots, and sweeping work halo
+Polish & Size: smoother Model Picker, flicker-free API Profiles, stable Git DiffCard, and stripped Release builds (~12 MB DMG)
