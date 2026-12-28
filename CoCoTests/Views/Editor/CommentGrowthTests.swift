@@ -68,6 +68,23 @@ final class CommentGrowthTests: EditorBench {
     func staysTogether() async throws {
         let folder = try ProjectFolder()
         let (comment, surface) = try await ask(in: folder)
+        // Wait for the card's PaperPeel open animation to finish before measuring vertical stability during streaming.
+        let started = ContinuousClock.now
+        var settledPlace: CGFloat?
+        var settledSince = ContinuousClock.now
+        try await wait {
+            window.layoutIfNeeded()
+            guard let card = views(NSHostingView<EditorCommentCard>.self, in: surface).first.map({ place(of: $0, in: surface) }),
+                  let dots = views(CommentDots.Row.self, in: surface).first.map({ place(of: $0, in: surface) }) else {
+                return false
+            }
+            let current = dots.minY - card.minY
+            if current != settledPlace {
+                settledPlace = current
+                settledSince = .now
+            }
+            return started.duration(to: .now) >= .milliseconds(400) && settledSince.duration(to: .now) >= .milliseconds(150)
+        }
         var places: Set<CGFloat> = [], gaps: Set<CGFloat> = [], ends: [CGFloat] = []
         /// What is drawn after one layout, before anybody else has a turn.
         func look() {
