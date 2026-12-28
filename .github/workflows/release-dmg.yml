@@ -135,6 +135,7 @@ jobs:
             -destination 'generic/platform=macOS' \
             -derivedDataPath "$RUNNER_TEMP/CoCoDerivedData" \
             ARCHS="$BUILD_ARCH" ONLY_ACTIVE_ARCH=NO \
+            DEPLOYMENT_POSTPROCESSING=YES STRIP_INSTALLED_PRODUCT=YES \
             -skipPackagePluginValidation -onlyUsePackageVersionsFromResolvedFile \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             ${VERSION:+"MARKETING_VERSION=$VERSION"} \
@@ -283,6 +284,21 @@ jobs:
           name: CoCo-${{ env.VERSION }}-${{ env.BUILD_ARCH }}
           path: ${{ runner.temp }}/dist/
           if-no-files-found: error
+
+      - name: Archive dSYM
+        run: |
+          dsym="$RUNNER_TEMP/CoCoDerivedData/Build/Products/Release/CoCo.app.dSYM"
+          if [ -d "$dsym" ]; then
+            ditto -c -k --keepParent "$dsym" "$RUNNER_TEMP/CoCo-$VERSION-$BUILD_ARCH.app.dSYM.zip"
+          else
+            echo "::warning::CoCo.app.dSYM not found at $dsym"
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: CoCo-${{ env.VERSION }}-${{ env.BUILD_ARCH }}-dSYM
+          path: ${{ runner.temp }}/CoCo-${{ env.VERSION }}-${{ env.BUILD_ARCH }}.app.dSYM.zip
+          if-no-files-found: warn
 
       - name: Publish GitHub Release
         if: env.PUBLISH == 'true'
