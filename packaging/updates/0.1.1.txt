@@ -1,0 +1,6 @@
+Chat | Files Switching: fewer hitches switching between Chat and Files modes (Files to Chat p95 33 ms to 17 ms, Chat to Files longest block 437 ms to 127 ms)
+Resize Responsiveness: fixed the 0.23 to 2.0 s horizontal resize lag (now ~48 to 83 ms) by rebuilding only visible transcript rows
+Live Drag Stability: eliminated row-edge jitter during Details resize, anchored the Git Changes neon branch, and stopped the toolbar title shift
+Streaming Comment Cards: prevented vertical bounce while agent replies stream into inline code comments
+Glass Tabs & Gutter: pill glass tabs with sliding focus pill, soft hover glow on tab close buttons, and neutral glass gutter + with reserved breakpoint lane
+Paper Peel & Status: smooth top-edge paper-peel animation when opening a comment card, and removed the redundant language badge from the editor status bar
