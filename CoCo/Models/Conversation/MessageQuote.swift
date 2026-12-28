@@ -1,7 +1,8 @@
 import Foundation
 
 /// A passage of an earlier message that a new one refers to, with what the person wants to say about it. It can
-/// also be a piece of what the agent did: a step that failed, a command, what it printed, some code.
+/// also be a piece of what the agent did: a step that failed, a command, what it printed, some code. Or it is no part of
+/// the chat at all, but some lines of a file.
 nonisolated struct MessageQuote: Codable, Sendable, Hashable, Identifiable {
 
     enum Kind: Codable, Sendable, Hashable {
@@ -13,10 +14,12 @@ nonisolated struct MessageQuote: Codable, Sendable, Hashable, Identifiable {
         case code(language: String?, file: String?)
         /// Words of a message, dragged into another rather than quoted.
         case excerpt
+        /// Lines of a file, commented on in the editor.
+        case comment(CodeAnchor)
     }
 
     let id       : UUID
-    /// The message, or the tool line, it is from.
+    /// The message, or the tool line, it is from. A comment on a file has its own id here.
     let messageID: UUID
     let authorID : UUID?
     let text     : String
@@ -38,6 +41,16 @@ nonisolated struct MessageQuote: Codable, Sendable, Hashable, Identifiable {
         self.text      = text
         self.kind      = kind
         self.note      = Self.cleaned(note)
+    }
+
+    /// What the person says about some lines of a file.
+    init(
+        id       : UUID,
+        on code  : String,
+        at anchor: CodeAnchor,
+        note     : String?
+    ) {
+        self.init(id: id, messageID: id, authorID: nil, text: code, kind: .comment(anchor), note: note)
     }
 
     init(from decoder: any Decoder) throws {
@@ -65,10 +78,18 @@ nonisolated struct MessageQuote: Codable, Sendable, Hashable, Identifiable {
         if case .failure = kind { true } else { false }
     }
 
+    /// The lines it is about, if those are of a file.
+    var anchor: CodeAnchor? {
+        if case .comment(let anchor) = kind { anchor } else { nil }
+    }
+
     /// Whether it stands among the words of the message being written (`PromptPieces`), and is not about it as a
-    /// quoted passage or a whole failure is.
+    /// quoted passage, a comment or a whole failure is.
     var isBlock: Bool {
-        kind != .passage && !isFailure
+        switch kind {
+        case .passage, .failure, .comment:       false
+        case .command, .output, .code, .excerpt: true
+        }
     }
 
     /// Whether it says the same as `other`, whatever is written about either.

@@ -105,12 +105,15 @@ nonisolated struct ConversationFork: Sendable {
 
         var room  = historyLimit
         var lines: [String] = []
-        for message in messages.reversed() where !message.text.isEmpty {
+        for message in messages.reversed() {
+            let words   = words(of: message)
+            guard !words.isEmpty else { continue }
+
             let speaker = message.isFromPerson ? "User: " : "Assistant: "
-            let line    = speaker + message.text
+            let line    = speaker + words
             guard line.count <= room else {
                 // The end of a long message says more than nothing of it.
-                if room > speaker.count { lines.append(speaker + "…" + message.text.suffix(room - speaker.count)) }
+                if room > speaker.count { lines.append(speaker + "…" + words.suffix(room - speaker.count)) }
                 lines.append("(What came before is left out.)")
                 break
             }
@@ -126,5 +129,13 @@ nonisolated struct ConversationFork: Sendable {
 
         \(text)
         """
+    }
+
+    /// What a message says, which for some is only what they comment on in files.
+    private static func words(of message: MessageSnapshot) -> String {
+        let comments = message.quotes.compactMap { quote in
+            quote.anchor.flatMap { anchor in quote.note.map { "(On \(anchor.path), \(anchor.words)) \($0)" } }
+        }
+        return (comments + [message.text]).filter { !$0.isEmpty }.joined(separator: "\n")
     }
 }

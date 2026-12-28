@@ -19,6 +19,17 @@ final class CodeTextView: TextView, NSMenuItemValidation {
         return layoutManager.linesStartingAt(max(sight.minY, 0), until: sight.maxY)
     }
 
+    /// Where the rows of a line end, without the room that is kept under them. One without any characters has no such room.
+    static func end(of line: TextLineStorage<TextLine>.TextLinePosition) -> CGFloat {
+        let rows = height(of: line.data)
+        return line.yPos + (line.range.isEmpty || rows == 0 ? line.height : rows)
+    }
+
+    /// How high the rows of a line are, without what is under them.
+    static func height(of line: TextLine) -> CGFloat {
+        line.lineFragments.reduce(0) { $0 + $1.data.scaledHeight }
+    }
+
     override func scroll(_ point: NSPoint) {
         super.scroll(NSPoint(x: point.x, y: point.y + takeGrowth()))
     }

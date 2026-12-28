@@ -39,6 +39,7 @@ struct EditorTabBar: View {
                             name    : document.name,
                             path    : path,
                             mark    : EditorTabItem.Mark(document),
+                            light   : document.glow.latest,
                             isChosen: document.id == session.activeID,
                             capsule : capsule,
                             onChoose: { session.choose(document.id) },

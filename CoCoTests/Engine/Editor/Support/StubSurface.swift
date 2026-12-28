@@ -11,6 +11,9 @@ final class StubSurface: EditorSurface {
     private(set) var revealed: [Int] = []
     private(set) var marked  : [NSRange] = []
     private(set) var current : NSRange?
+    private(set) var shown   : NSRange?
+    /// How often it was told that there are others.
+    private(set) var cardsShown = 0
 
     var selection   = NSRange(location: 0, length: 0)
     var hasKeyboard = false
@@ -33,9 +36,9 @@ final class StubSurface: EditorSurface {
 
     func mark(_ places: [NSRange], current: NSRange?) { (marked, self.current) = (places, current) }
 
-    func showConflicts() {}
+    func showCards() { cardsShown += 1 }
 
-    func reveal(_ conflict: EditorConflict) { selection = conflict.range }
+    func show(_ range: NSRange) { shown = range }
 
     func takeKeyboard() { hasKeyboard = true }
 }

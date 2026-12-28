@@ -36,7 +36,7 @@ Roadmap and active milestone tracking for CoCo. Dependencies and acceptance deta
 
 | Issue | Outcome | Status | Priority | Labels | Points |
 | --- | --- | --- | --- | --- | ---: |
-| [COCO-016](COCO-016-file-inspector.md) | `Chat \| Files` workspace: native tabbed editor with auto-save and line-by-line merging, project file tree, and quick preview of file links | In Progress | P1 | editor, transcript, permissions | 5 |
+| [COCO-016](COCO-016-file-inspector.md) | `Chat \| Files` workspace: native tabbed editor with auto-save and line-by-line merging, undo of each change an agent makes, comments on lines with the answers under them, project file tree, and quick preview of file links | In Progress | P1 | editor, transcript, permissions | 5 |
 | — | Native in-app PTY terminal enabling the Run action in error command boxes | Backlog | P1 | terminal, transcript | 5 |
 
 ## M4 · Settings UI/UX Rework *(done)*

@@ -87,6 +87,10 @@ final class TranscriptController: NSObject {
     @ObservationIgnored
     var onOpenFile: ((_ file: URL, _ line: Int?, _ column: Int?) -> Bool)?
 
+    /// Shows the lines a comment is on.
+    @ObservationIgnored
+    var onOpenComment: ((MessageQuote) -> Void)?
+
     /// The folder the files an agent names without one are in.
     @ObservationIgnored
     var workingDirectory: (() -> URL?)?

@@ -17,9 +17,6 @@ final class EditorDocument: Identifiable {
         case failed(EditorFileProblem)
     }
 
-    /// Enough for all that is in sight. The older ones are forgotten.
-    private static let hunkLimit = 64
-
     let id = UUID()
     /// The file as it was asked for. `file` is where that really is.
     let url      : URL
@@ -42,8 +39,10 @@ final class EditorDocument: Identifiable {
     /// Lines to choose between, from the first to the last. Nothing is written until there are none.
     private(set) var conflicts: [EditorConflict] = []
 
-    /// What others wrote here lately, from the first to the last.
-    private(set) var hunks: [EditorHunk] = []
+    private var history = HunkHistory()
+
+    /// Which of that still shines.
+    let glow: HunkGlow
 
     @ObservationIgnored
     let storage = NSTextStorage()
@@ -59,7 +58,17 @@ final class EditorDocument: Identifiable {
     @ObservationIgnored
     var activeAgent: () -> ModelProvider? = { nil }
 
+    /// What was said of its lines, and of those of other files. Nil where nothing can be.
+    let comments: CodeComments?
+    /// The folder as a comment has it. To ask for that takes a look at the disk.
+    let project : URL
+
+    /// Its comments are looked for once nothing was typed for a moment.
+    @ObservationIgnored
+    var placing: Task<Void, Never>?
+
     private let files: EditorFileStore
+    private let now  : () -> Date
 
     /// Where to go once there is something to go to.
     @ObservationIgnored
@@ -78,6 +87,10 @@ final class EditorDocument: Identifiable {
 
     @ObservationIgnored
     private var isApplying = false
+
+    /// A change of others is taken back.
+    @ObservationIgnored
+    private var isTakingBack = false
 
     /// Something was typed since it was last told which lines both sides changed.
     @ObservationIgnored
@@ -105,12 +118,19 @@ final class EditorDocument: Identifiable {
         url      : URL,
         folder   : URL,
         files    : EditorFileStore,
-        isPreview: Bool = false
+        isPreview: Bool = false,
+        comments : CodeComments? = nil,
+        glow     : HunkGlow? = nil,
+        now      : @escaping () -> Date = { Date() }
     ) {
         self.url       = url
         self.folder    = folder
+        self.project   = folder.standardizedFileURL
         self.files     = files
         self.isPreview = isPreview
+        self.comments  = comments
+        self.glow      = glow ?? HunkGlow()
+        self.now       = now
         search.document = self
         // The storage tells of every change to it, typed, pasted or made by VoiceOver, as no view does.
         observer = NotificationCenter.default.addObserver(
@@ -124,6 +144,7 @@ final class EditorDocument: Identifiable {
 
     isolated deinit {
         diskCheck?.cancel()
+        placing?.cancel()
         if let observer { NotificationCenter.default.removeObserver(observer) }
     }
 
@@ -159,6 +180,7 @@ final class EditorDocument: Identifiable {
             apply([TextEdit(range: NSRange(location: 0, length: storage.length), text: disk.text)])
             phase = .open
             if let requestedPlace { reveal(line: requestedPlace.line, column: requestedPlace.column) }
+            showOwnComments()
             await follow()
             // It may have been written while nobody was watching yet.
             await checkDisk()
@@ -197,6 +219,9 @@ final class EditorDocument: Identifiable {
     }
 
     // MARK: What the next step needs to know
+
+    /// What others wrote here lately, in the order it came.
+    var hunks: [EditorHunk] { history.hunks }
 
     /// Lines others wrote, where they are by now, counted from 0.
     var lastAgentRanges: [Range<Int>] { hunks.map { lines(of: $0.range) } }
@@ -252,7 +277,13 @@ final class EditorDocument: Identifiable {
         let place = surface?.selection.location ?? 0
         guard let next = conflicts.first(where: { $0.range.location > place }) ?? conflicts.first else { return }
 
-        surface?.reveal(next)
+        go(to: next.range)
+    }
+
+    /// Puts the caret before some lines, and shows them with what is under them.
+    private func go(to range: NSRange) {
+        surface?.select(NSRange(location: range.location, length: 0))
+        surface?.show(range)
     }
 
     /// Takes one side for lines both changed, or for all of them. What else both sides wrote stays.
@@ -266,7 +297,7 @@ final class EditorDocument: Identifiable {
 
         await save()
         for index in conflicts.indices.reversed() where chosen.contains(conflicts[index].id) { settle(index, for: side) }
-        surface?.showConflicts()
+        surface?.showCards()
         await save()
     }
 
@@ -282,17 +313,14 @@ final class EditorDocument: Identifiable {
         revision += 1
         guard side == .external else { return }
 
+        let new = history.add(
+            [(conflict.range, conflict.local, conflict.external)],
+            by       : conflict.provider,
+            at       : now(),
+            isOffered: false
+        )
         apply([TextEdit(range: conflict.range, text: conflict.external)])
-        note([
-            EditorHunk(
-                id       : UUID(),
-                provider : conflict.provider,
-                range    : NSRange(location: conflict.range.location, length: length),
-                before   : conflict.local,
-                after    : conflict.external,
-                appliedAt: Date()
-            ),
-        ])
+        shine(new)
     }
 
     /// Writes the text where the file was.
@@ -389,7 +417,7 @@ final class EditorDocument: Identifiable {
             let known = old.remove(at: index)
             return EditorConflict(conflict, id: known.id, provider: known.provider)
         }
-        surface?.showConflicts()
+        surface?.showCards()
     }
 
     private func fail(_ problem: EditorFileProblem) {
@@ -438,39 +466,115 @@ final class EditorDocument: Identifiable {
     private func take(_ merge: LineMerge) {
         guard !merge.hunks.isEmpty else { return }
 
+        let new = history.add(merge.hunks.map { ($0.localRange, $0.before, $0.after) }, by: activeAgent(), at: now())
         apply(merge.hunks.map { TextEdit(range: $0.localRange, text: $0.after) })
         // The text has to be what was merged to the last character: the next save would take away what is not there.
         if !storage.mutableString.isEqual(to: merge.text) {
             apply([TextEdit(range: NSRange(location: 0, length: storage.length), text: merge.text)])
         }
-        let agent = activeAgent()
-        let now   = Date()
-        note(merge.hunks.map { hunk in
-            EditorHunk(
-                id       : UUID(),
-                provider : agent,
-                range    : hunk.mergedRange,
-                before   : hunk.before,
-                after    : hunk.after,
-                appliedAt: now
-            )
-        })
-    }
-
-    private func note(_ new: [EditorHunk]) {
-        hunks = Array((hunks + new).suffix(Self.hunkLimit))
+        shine(new)
+        surface?.showCards()
     }
 
     private func apply(_ edits: [TextEdit]) {
         isApplying = true
         defer { isApplying = false }
 
+        put(edits)
+    }
+
+    // MARK: What others wrote
+
+    /// What the person can take back one by one. What was written over since waits for that to be taken back first.
+    var offered: [EditorHunk] {
+        isWritable && !isPreview ? history.topmost.filter(\.isOffered) : []
+    }
+
+    /// Takes back what others wrote in some lines, and nothing else in the file. What was typed on those very lines since
+    /// goes with it, and all of it is back with ⌘Z.
+    func undo(_ id: EditorHunk.ID) async {
+        // Typing goes on meanwhile, and what was told from the text before it is not to be made.
+        for _ in 0..<8 {
+            guard let hunk = offered.first(where: { $0.id == id }) else { return }
+
+            let revision = revision
+            let inverse  = await Self.inverse(of: hunk, in: storage.snapshot)
+            guard self.revision == revision else { continue }
+
+            history.undo(hunk, by: inverse)
+            isTakingBack = true
+            edit(inverse.edits)
+            isTakingBack = false
+            showHunks()
+            return await save()
+        }
+    }
+
+    @concurrent
+    nonisolated private static func inverse(of hunk: EditorHunk, in text: String) async -> HunkInverse {
+        HunkInverse(of: hunk, in: text)
+    }
+
+    /// Leaves what others wrote as it is, and says nothing more of it, nor of what is under it.
+    func keep(_ id: EditorHunk.ID) {
+        guard let hunk = hunks.first(where: { $0.id == id }) else { return }
+
+        history.keep(hunk)
+        showHunks()
+    }
+
+    func keepAll() {
+        history = HunkHistory()
+        showHunks()
+    }
+
+    /// The change the caret is in.
+    var activeHunk: EditorHunk? { activeLines.flatMap(hunk) }
+
+    /// The change that is in some lines, counted from 0. Of lines that were deleted it is where they were.
+    func hunk(in lines: Range<Int>) -> EditorHunk? {
+        offered.last { hunk in
+            let own = self.lines(of: hunk.range)
+            return own.isEmpty ? lines.contains(own.lowerBound) : own.overlaps(lines)
+        }
+    }
+
+    /// Takes back the change the caret is in. Where it is in none it goes to the next: nothing is taken back out of sight.
+    func undoActiveHunk() async {
+        if let activeHunk { await undo(activeHunk.id) } else { revealHunk() }
+    }
+
+    /// Goes to the change after the caret, or to the first one.
+    func revealHunk() {
+        let place = surface?.selection.location ?? 0
+        let next  = offered.sorted { $0.range.location < $1.range.location }
+        guard let hunk = next.first(where: { $0.range.location > place }) ?? next.first else { return }
+
+        go(to: hunk.range)
+    }
+
+    private func shine(_ new: [EditorHunk]) {
+        dim()
+        glow.light(new.filter { hunk in history.topmost.contains { $0.id == hunk.id } })
+    }
+
+    private func showHunks() {
+        dim()
+        surface?.showCards()
+    }
+
+    /// Has nothing shine that is gone, or under something else: one light over another would be too much for the code in it.
+    private func dim() {
+        glow.putOut(Set(glow.lights.keys).subtracting(history.topmost.map(\.id)))
+    }
+
+    /// Puts the edits in the text, whoever they are of.
+    private func put(_ edits: [TextEdit]) {
         if let surface {
             surface.apply(edits)
         } else {
-            storage.beginEditing()
+            // Each is told by itself: of several at once only where the first begins and the last ends would be.
             for edit in edits.reversed() { storage.replaceCharacters(in: edit.range, with: edit.text) }
-            storage.endEditing()
         }
     }
 
@@ -478,7 +582,7 @@ final class EditorDocument: Identifiable {
 
     /// Makes edits the person asked for, as one step that can be undone. They are saved as what is typed is.
     func edit(_ edits: [TextEdit]) {
-        surface?.apply(edits)
+        put(edits)
     }
 
     private func noteEdit() {
@@ -487,6 +591,7 @@ final class EditorDocument: Identifiable {
 
         revision += 1
         move(over: storage.editedRange, by: storage.changeInLength)
+        moveComments(over: storage.editedRange, by: storage.changeInLength)
         search.follow(over: storage.editedRange, by: storage.changeInLength)
         guard !isApplying else { return }
 
@@ -497,8 +602,10 @@ final class EditorDocument: Identifiable {
 
     /// Keeps what is known of some lines on them, as the text before them grows or shrinks.
     private func move(over edited: NSRange, by delta: Int) {
-        if !hunks.isEmpty {
-            for index in hunks.indices { hunks[index].range = hunks[index].range.moved(over: edited, by: delta) }
+        // Of what others write, and of what is taken back of that, it knows already.
+        if !hunks.isEmpty, !isApplying, !isTakingBack {
+            history.follow(over: edited, by: delta, in: storage.mutableString)
+            if !glow.lights.isEmpty { dim() }
         }
         if !conflicts.isEmpty {
             for index in conflicts.indices { conflicts[index].range = conflicts[index].range.moved(over: edited, by: delta) }

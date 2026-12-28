@@ -27,7 +27,8 @@ final class CodeEditorHost: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window != nil { surface.arrive() }
+        // It may be in another place already.
+        if window != nil { surface.arrive() } else if surface.view.superview === self { surface.leave() }
     }
 
     override func layout() {

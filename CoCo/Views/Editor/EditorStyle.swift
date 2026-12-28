@@ -20,5 +20,15 @@ nonisolated struct EditorStyle: Sendable, Hashable {
         let font = font
         return lineHeight / (font.ascender - font.descender + font.leading)
     }
+
+    /// Of a button in the accent, and of what is on it.
+    @MainActor
+    var button: (fill: NSColor, ink: NSColor) {
+        var environment = EnvironmentValues()
+        environment.colorScheme = appearance
+
+        let colors = theme.prominent(in: appearance)
+        return (NSColor(colors.fill.resolve(in: environment)), NSColor(colors.ink.resolve(in: environment)))
+    }
 }
 #endif

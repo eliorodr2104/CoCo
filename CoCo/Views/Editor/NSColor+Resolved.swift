@@ -2,7 +2,7 @@
 import AppKit
 import SwiftUI
 
-extension NSColor {
+nonisolated extension NSColor {
 
     /// The same colour in plain sRGB. In the one that comes from `Color` words take three times as long to draw: its color
     /// space is looked into for every word.
@@ -13,6 +13,18 @@ extension NSColor {
             blue   : CGFloat(color.blue),
             alpha  : CGFloat(color.opacity)
         )
+    }
+
+    /// What it is in the appearance that is being drawn in, on any thread. Nil for one that is no colour, as a pattern.
+    var resolved: Color.Resolved? {
+        usingColorSpace(.sRGB).map { color in
+            Color.Resolved(
+                red    : Float(color.redComponent),
+                green  : Float(color.greenComponent),
+                blue   : Float(color.blueComponent),
+                opacity: Float(color.alphaComponent)
+            )
+        }
     }
 }
 #endif

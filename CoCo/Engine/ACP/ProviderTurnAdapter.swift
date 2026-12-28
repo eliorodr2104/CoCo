@@ -14,6 +14,8 @@ final class ProviderTurnAdapter {
     private let assistantID    : UUID
     private let onToolStarted  : () -> Void
     private let onRefresh      : () -> Void
+    /// Hears all that a message says so far, each time it is written, and whether more of it is to come.
+    private let onWords        : (_ text: String, _ message: UUID, _ goesOn: Bool) -> Void
     /// How long words may wait for more before they are written together.
     private let writeInterval  : Duration
 
@@ -51,6 +53,7 @@ final class ProviderTurnAdapter {
         assistantID   : UUID = UUID(),
         writeInterval : Duration = .milliseconds(32),
         onToolStarted : @escaping () -> Void = {},
+        onWords       : @escaping (_ text: String, _ message: UUID, _ goesOn: Bool) -> Void = { _, _, _ in },
         onRefresh     : @escaping () -> Void
     ) {
         self.store          = store
@@ -58,6 +61,7 @@ final class ProviderTurnAdapter {
         self.assistantID    = assistantID
         self.writeInterval  = writeInterval
         self.onToolStarted  = onToolStarted
+        self.onWords        = onWords
         self.onRefresh      = onRefresh
     }
 
@@ -155,6 +159,7 @@ final class ProviderTurnAdapter {
                 delivery: .responding
             )
             assistantMessageID = created.id
+            onWords(accumulatedText, created.id, true)
             await keepInterrupted(created.id)
             onRefresh()
 
@@ -252,6 +257,7 @@ final class ProviderTurnAdapter {
 
         hasUnwrittenWords = false
         if let messageID = assistantMessageID {
+            onWords(accumulatedText, messageID, true)
             await store.updateMessage(
                 messageID,
                 in      : conversationID,
@@ -390,6 +396,7 @@ final class ProviderTurnAdapter {
         assistantMessageID = nil
         accumulatedText    = ""
         hasUnwrittenWords  = false
+        onWords(text, messageID, false)
         await stopWriting()
         await store.updateMessage(
             messageID,

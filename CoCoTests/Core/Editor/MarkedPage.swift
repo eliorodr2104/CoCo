@@ -29,6 +29,6 @@ struct MarkedPage: Equatable {
     func after(_ edits: [TextEdit], selecting selections: [NSRange]? = nil) -> MarkedPage {
         let changed = NSMutableString(string: text)
         for edit in edits.reversed() { changed.replaceCharacters(in: edit.range, with: edit.text) }
-        return MarkedPage(text: changed as String, selections: selections ?? self.selections.map { $0.moved(over: edits) })
+        return MarkedPage(text: changed as String, selections: selections ?? self.selections.map { $0.selectionMoved(over: edits, of: text as NSString) })
     }
 }

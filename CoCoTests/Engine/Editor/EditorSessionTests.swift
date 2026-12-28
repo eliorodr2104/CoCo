@@ -89,6 +89,26 @@ struct EditorSessionTests {
         #expect(session.active?.path == row.path)
     }
 
+    @Test("An agent is at the file it writes and at no other, until that is closed", arguments: [ModelProvider.codex, nil])
+    func tellsWhoIsThere(agent: ModelProvider?) async throws {
+        let project = try ProjectFolder(["a.txt": "a\n", "b.txt": "b\n"])
+        let session = session(project)
+        session.activeAgent = { agent }
+        for name in ["a.txt", "b.txt"] { session.open(project.url(name)) }
+        try await wait { session.tabs.allSatisfy { $0.phase == .open } }
+        #expect(session.lights.isEmpty)
+
+        try project.write("A\n", to: "a.txt")
+        try await wait { !session.lights.isEmpty }
+        let tab = session.tabs[0]
+        #expect(session.lights.keys.map(\.self) == [tab.path])
+        #expect(session.lights[tab.path] == tab.glow.latest && tab.glow.latest?.provider == agent)
+        #expect(AgentDot.words(for: tab.glow.latest) == (agent == nil ? "Another app is editing it" : "Codex is editing it"))
+
+        await session.close(tab.id)
+        #expect(session.lights.isEmpty && AgentDot.words(for: nil) == nil)
+    }
+
     @Test("A tab saves what was typed as it is closed, and the one that takes its place is shown")
     func savesOnClose() async throws {
         let project = try ProjectFolder(["a.txt": "a\n", "b.txt": "b\n", "c.txt": "c\n"])

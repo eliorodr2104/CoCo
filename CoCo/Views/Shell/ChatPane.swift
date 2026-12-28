@@ -124,8 +124,8 @@ struct ChatPane: View {
                 onSendNow             : { itemID in
                     conversation.sendNow(itemID)
                 },
-                onRevealQuote         : { messageID in
-                    conversation.revealQuote(messageID)
+                onRevealQuote         : { quote in
+                    conversation.reveal(quote)
                 },
                 quoteCard             : conversation.quoteCard,
                 diff                  : (diffCard, model.shownChanges),

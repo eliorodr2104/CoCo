@@ -118,6 +118,7 @@ struct FileTreeView: View {
     private var list: some View {
         let height   = CGFloat(count) * FileTreeRowView.height
         let selected = session.active?.path
+        let lights   = session.lights
 
         return ZStack(alignment: .topLeading) {
             ForEach(lines) { line in
@@ -125,6 +126,7 @@ struct FileTreeView: View {
                     row       : line.row,
                     folder    : line.folder,
                     isSelected: line.row.node.path == selected,
+                    light     : Self.light(of: line.row, among: lights),
                     onPress   : { press(line.row.node) },
                     onReveal  : { onReveal(URL(filePath: line.row.node.path)) },
                     onCopyPath: { copyPath(of: line.row.node) }
@@ -135,6 +137,13 @@ struct FileTreeView: View {
         }
         .frame(maxWidth: .infinity, minHeight: height, maxHeight: height, alignment: .topLeading)
         .animation(reducesMotion ? nil : .smooth(duration: 0.26), value: tree.rows.count)
+    }
+
+    /// Of the agent at a file, or of the last one at any in a folder that is closed.
+    static func light(of row: FileTreeRow, among lights: [String: HunkGlow.Light]) -> HunkGlow.Light? {
+        guard !lights.isEmpty, row.node.isFolder else { return lights[row.node.path] }
+
+        return row.isExpanded ? nil : lights.filter { $0.key.hasPrefix("\(row.node.path)/") }.values.max { $0.number < $1.number }
     }
 
     private func press(_ node: FileTreeNode) {

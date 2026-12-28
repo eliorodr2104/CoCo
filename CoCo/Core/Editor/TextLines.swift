@@ -28,6 +28,8 @@ nonisolated struct TextLines: Sendable {
         }
     }
 
+    private static let breaks: Set<UInt16> = [0x000A, 0x000D, 0x0085, 0x2028, 0x2029]
+
     let units: [UInt16]
 
     /// Where each line begins, and where the last one ends.
@@ -64,9 +66,14 @@ nonisolated struct TextLines: Sendable {
 
     /// Whether the last line has no break after it, so nothing can be put under it as it is.
     var isOpenEnded: Bool {
-        guard let last = units.last else { return false }
+        units.last.map { !Self.breaks.contains($0) } ?? false
+    }
 
-        return ![0x000A, 0x000D, 0x0085, 0x2028, 0x2029].contains(last)
+    /// How many spaces or tabs a line begins with. Nil for one with nothing else in it.
+    func depth(of line: Int) -> Int? {
+        let units = slice(line..<(line + 1))
+        let start = units.firstIndex { $0 != 0x0020 && $0 != 0x0009 }
+        return start.flatMap { Self.breaks.contains(units[$0]) ? nil : $0 - units.startIndex }
     }
 
     subscript(line: Int) -> Line {
@@ -75,6 +82,27 @@ nonisolated struct TextLines: Sendable {
 
     func offsets(of lines: Range<Int>) -> Range<Int> {
         bounds[lines.lowerBound]..<bounds[lines.upperBound]
+    }
+
+    /// The lines some characters are in, counted from 1 as a person does. What is behind the last break is a line too.
+    func numbers(of range: NSRange) -> ClosedRange<Int> {
+        let first = number(at: range.location)
+        return first...max(number(at: range.upperBound - 1), first)
+    }
+
+    /// The characters of some lines, counted in the same way. Of those behind the last it is where the text ends.
+    func characters(of numbers: ClosedRange<Int>) -> NSRange {
+        let start = bounds[min(max(numbers.lowerBound - 1, 0), count)]
+        return NSRange(location: start, length: bounds[min(max(numbers.upperBound, 0), count)] - start)
+    }
+
+    private func number(at offset: Int) -> Int {
+        var (low, high) = (0, bounds.count)
+        while low < high {
+            let middle = (low + high) / 2
+            if bounds[middle] <= offset { low = middle + 1 } else { high = middle }
+        }
+        return max(isOpenEnded ? min(low, count) : low, 1)
     }
 
     func slice(_ lines: Range<Int>) -> ArraySlice<UInt16> {

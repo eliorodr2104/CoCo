@@ -97,6 +97,13 @@ final class ConversationViewModel {
     /// Carries pieces of the chat into the composer.
     let pieces = PieceFlight()
 
+    /// What the person says of the files' lines, with what is answered.
+    let comments = CodeComments()
+
+    /// They are about to be looked for in the messages that are not sent.
+    @ObservationIgnored
+    var isFollowingComments = false
+
     /// The field the message is written in, the same one wherever the window shows the chat.
     let field = ComposerField.Link()
 
@@ -224,6 +231,7 @@ final class ConversationViewModel {
 
         composer.onDraftChanged = { [weak self] in
             self?.preopenSoon()
+            self?.followComments()
             self?.onDraftsChanged?()
         }
         composer.onAttachmentsChanged = { [weak self] in
@@ -313,6 +321,7 @@ final class ConversationViewModel {
         flight.canLift = { [weak self] in
             self?.transcript.isAtBottom ?? false
         }
+        wireComments()
     }
 
     isolated deinit {
@@ -600,6 +609,7 @@ final class ConversationViewModel {
         conversationID       = nextID
         composer.isAnswering = false
         composer.applyDraft(drafts[nextID] ?? ThreadDraft())
+        followComments()
         transcript.open(
             nextID,
             assistantName: assistantName
@@ -624,6 +634,7 @@ final class ConversationViewModel {
         composer.isAwaitingPermission = isAwaitingPerson(in: nextID)
         showImports()
         showCommands()
+        followComments()
         transcript.open(
             nextID,
             assistantName: assistantName
@@ -676,14 +687,17 @@ final class ConversationViewModel {
                 quotes        : asked.quotes,
                 modelSelection: self.composer.modelSelection
             )
-            if self.composer.isAnswering {
-                self.composer.enqueue(draft)
-            } else {
-                // At once: a glide would still be under way as the message comes in, and stop short of it.
-                self.transcript.scrollToBottom()
-                self.startTurn(for: draft, in: id)
-            }
+            self.send(draft)
         }
+    }
+
+    /// Sends a message that was not written in the composer. While the agent answers it waits its turn.
+    func send(_ message: QueuedDraft) {
+        guard !composer.isAnswering else { return composer.enqueue(message) }
+
+        // At once: a glide would still be under way as the message comes in, and stop short of it.
+        transcript.scrollToBottom()
+        startTurn(for: message, in: conversationID)
     }
 
     /// The person's message `messageID` is, or answers.
@@ -754,9 +768,10 @@ final class ConversationViewModel {
         guard let run = runs[id], let client = run.client, let turn = run.turn, let sessionID = turn.sessionID,
               message.modelSelection.map({ $0.provider == turn.provider && $0.model == turn.model }) ?? true else { return }
 
-        let text = QuoteDelivery.text(of: message.text, quoting: message.quotes)
         offers[message.id] = false
-        Task { [weak self] in
+        Task { [weak self, comments] in
+            let quotes  = await comments.refreshed(message.quotes)
+            let text    = QuoteDelivery.text(of: message.text, quoting: quotes)
             let isTaken = await client.steer(sessionID: sessionID, blocks: [.text(text)])
             guard let self else { return }
 
@@ -767,14 +782,17 @@ final class ConversationViewModel {
             }
             guard takePendingItem(message.id, isSteered: true, in: id) != nil else { return }
 
-            await source.appendMessage(
+            comments.begin(quotes, in: turn, of: workingDirectoryProvider?(id))
+            if runs[id]?.turn?.id != turn.id { comments.end(turn.id, as: .stopped) }
+            let sent = await source.appendMessage(
                 in       : id,
                 authorID : nil,
                 text     : message.text,
                 delivery : .completed,
-                quotes   : message.quotes,
+                quotes   : quotes,
                 isSteered: true
             )
+            comments.note(sent.id, with: quotes)
             if conversationID == id {
                 transcript.refresh()
             }
@@ -869,6 +887,7 @@ final class ConversationViewModel {
             interactionsByID[interactionID]        = nil
             interactionConversation[interactionID] = nil
         }
+        comments.forget(id)
 
         let dropped = draft(for: id)
         draftsByConversation[id]   = nil
@@ -881,6 +900,7 @@ final class ConversationViewModel {
             composer.applyDraft(ThreadDraft())
             composer.isAnswering          = false
             composer.isAwaitingPermission = false
+            followComments()
         }
         // Once the draft is gone, as `forget` keeps what a draft still holds.
         if let dropped {
@@ -1005,20 +1025,22 @@ final class ConversationViewModel {
         if let turn = run.turn {
             reportUsage(of: turn)
             Task { await acpRegistry.endTurn(turn.id) }
-            if let sessionID = turn.sessionID {
-                // It stays until the agent is done with the turn, so a later one knows the session is not free yet.
-                let adapter = adaptersByKey[SessionAdapterKey(
+            // It stays until the agent is done with the turn, so a later one knows the session is not free yet.
+            let adapter = turn.sessionID.flatMap { sessionID in
+                adaptersByKey[SessionAdapterKey(
                     provider            : turn.provider,
                     sessionID           : sessionID,
                     connectionGeneration: turn.connectionGeneration
                 )]
-                adapter?.detach()
-                if let adapter {
-                    Task { await adapter.interrupt() }
-                }
-                if let client = run.client {
-                    cancellation = (client, sessionID)
-                }
+            }
+            adapter?.detach()
+            Task { [comments] in
+                await adapter?.interrupt()
+                // With the last words it wrote.
+                comments.end(turn.id, as: .stopped)
+            }
+            if let sessionID = turn.sessionID, let client = run.client {
+                cancellation = (client, sessionID)
             }
         }
         forgetRunIfIdle(id)
@@ -1207,9 +1229,11 @@ final class ConversationViewModel {
         }
     }
 
-    /// Opens the quoted message inside the transcript.
-    func revealQuote(_ messageID: UUID) {
-        transcript.revealQuoted(messageID)
+    /// Shows where a quote is from: its message in the transcript, or lines of a file, wherever those are by now.
+    func reveal(_ quote: MessageQuote) {
+        guard let anchor = comments[quote.id]?.anchor ?? quote.anchor else { return transcript.revealQuoted(quote.messageID) }
+
+        transcript.open(FileReference(path: anchor.path, line: anchor.lines.lowerBound))
     }
 
     /// The agent `id` was last with, from what is on disk when this launch has not seen one.
@@ -1269,6 +1293,7 @@ final class ConversationViewModel {
         if isShown {
             composer.isAnswering = true
         }
+        comments.begin(outgoing.quotes, in: turn, of: workingDirectoryProvider?(activeConversationID))
         onTurnStarted?(activeConversationID, provider)
 
         runs[activeConversationID]?.replyTask?.cancel()
@@ -1282,6 +1307,8 @@ final class ConversationViewModel {
             guard let self, self.owns(turn) else { return }
             // Before the session is, which is then what the chat was last with.
             let previous = await self.previousProvider(in: activeConversationID)
+            // A comment may have waited while the lines it is on moved.
+            let outgoing = outgoing.with(quotes: await self.comments.refreshed(outgoing.quotes))
             guard self.owns(turn) else { return }
             self.lastProvider[activeConversationID] = previous
             self.runs[activeConversationID]?.unsent = nil
@@ -1294,6 +1321,7 @@ final class ConversationViewModel {
                 attachments: outgoing.attachments,
                 isSteered  : isSteered
             )
+            self.comments.note(sent.id, with: outgoing.quotes)
             guard self.owns(turn) else { return }
             self.transcript.refresh()
 
@@ -1467,6 +1495,9 @@ final class ConversationViewModel {
                         guard let self, self.conversationID == activeConversationID else { return }
                         self.composer.noteToolStarted()
                     },
+                    onWords       : { [comments = self.comments] text, message, goesOn in
+                        comments.hear(text, in: message, of: turnID, goesOn: goesOn)
+                    },
                     onRefresh     : { [weak self] in
                         guard let self, self.conversationID == activeConversationID else { return }
                         self.transcript.refresh()
@@ -1526,6 +1557,7 @@ final class ConversationViewModel {
 
                 // Cut short, the answer is like a failed one: what waits is not sent on top of it.
                 guard ProviderTurnAdapter.shortfall(of: stopReason) == nil else {
+                    self.comments.end(turnID, as: .failed)
                     self.endTurn(in: activeConversationID)
                     self.reportUsage(of: turn, failed: true, usage: usage)
                     self.onTurnFailed?(TurnFailure(conversationID: activeConversationID, provider: provider, error: nil))
@@ -1533,6 +1565,7 @@ final class ConversationViewModel {
                 }
                 let next = self.takeNextItem(in: activeConversationID)
 
+                self.comments.end(turnID, as: .answered)
                 self.endTurn(in: activeConversationID)
                 self.reportUsage(of: turn, usage: usage)
                 self.onTurnFinished?(activeConversationID)
@@ -1576,6 +1609,7 @@ final class ConversationViewModel {
                 guard self.owns(turn) else { return }
 
                 self.transcript.refresh()
+                self.comments.end(turnID, as: .failed)
                 self.endTurn(in: activeConversationID)
                 self.reportUsage(of: turn, failed: true, usage: usage)
                 self.onTurnFailed?(TurnFailure(

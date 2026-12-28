@@ -2,7 +2,7 @@
 import SwiftUI
 
 /// What there is to know of the file that is shown, beside the tabs: whether there are lines to choose between, which is
-/// what its saving waits for, and its language.
+/// what its saving waits for, what an agent changed that can be taken back, and its language.
 struct EditorDocumentStatus: View {
 
     let document: EditorDocument
@@ -11,7 +11,19 @@ struct EditorDocumentStatus: View {
     private var theme
 
     var body: some View {
+        let changes = document.offered
+
         HStack(spacing: 14) {
+            if !changes.isEmpty {
+                Menu("\(changes.count) \(changes.count == 1 ? "change" : "changes")") {
+                    Button("Show Next Change", action: document.revealHunk)
+                    Button(changes.count == 1 ? "Keep Change" : "Keep All Changes", action: document.keepAll)
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .monospacedDigit()
+                .help("What an agent changed here, each with its own way back")
+            }
             if !document.conflicts.isEmpty {
                 Button { document.revealConflict() } label: {
                     HStack(spacing: 5) {
@@ -36,6 +48,13 @@ struct EditorDocumentStatus: View {
             guard let first = document.conflicts.first(where: { !old.contains($0.id) }) else { return }
 
             AccessibilityNotification.Announcement(EditorConflictCard.words(for: first)).post()
+        }
+        .onChange(of: changes.map(\.id)) { old, new in
+            let came = changes.filter { !old.contains($0.id) }
+            guard let first = came.first, new.count > old.count else { return }
+
+            let words = came.count == 1 ? EditorHunkCard.words(for: first) : "\(came.count) changes by \(first.provider?.title ?? "another app")"
+            AccessibilityNotification.Announcement(words).post()
         }
     }
 

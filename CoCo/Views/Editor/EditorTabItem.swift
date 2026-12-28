@@ -33,6 +33,8 @@ struct EditorTabItem: View {
     /// From the project's folder.
     let path    : String
     let mark    : Mark?
+    /// Of the agent that is at the file.
+    var light   : HunkGlow.Light?
     let isChosen: Bool
     /// The capsule under the chosen one, which goes from tab to tab.
     let capsule : Namespace.ID
@@ -62,6 +64,10 @@ struct EditorTabItem: View {
                     if let icon = FileExtensionIcon.image(forExtension: (name as NSString).pathExtension, pointSize: 13) {
                         Image(nsImage: icon)
                             .accessibilityHidden(true)
+                            .overlay(alignment: .bottomTrailing) {
+                                AgentDot(light: light)
+                                    .offset(x: 3, y: 2.5)
+                            }
                     }
                     Text(name)
                         .font(.system(size: 12.5, weight: .medium))
@@ -74,9 +80,9 @@ struct EditorTabItem: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(path)
+            .help(([path] + [AgentDot.words(for: light)].compactMap(\.self)).joined(separator: "\n"))
             .accessibilityLabel(name)
-            .accessibilityValue(mark?.words ?? "")
+            .accessibilityValue([mark?.words, AgentDot.words(for: light)].compactMap(\.self).joined(separator: ", "))
             .accessibilityAddTraits(isChosen ? .isSelected : [])
 
             ZStack {

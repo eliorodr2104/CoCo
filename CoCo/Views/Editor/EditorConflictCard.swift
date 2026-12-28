@@ -47,12 +47,12 @@ struct EditorConflictCard: View {
         .frame(width: width)
         .fixedSize(horizontal: false, vertical: true)
         .background(alignment: .leading) {
-            Color(style.palette.caret)
+            Color(style.theme.accentColorName)
                 .frame(width: LineNumbers.barWidth)
                 .padding(.leading, LineNumbers.barPlace)
         }
         // The line of the caret is as high as the room is.
-        .background(Color(style.palette.ground))
+        .background(Color(style.theme.groundColorName))
         .environment(\.colorScheme, style.appearance)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Self.words(for: conflict))
@@ -66,7 +66,7 @@ struct EditorConflictCard: View {
             }
             Text(Self.words(for: conflict))
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color(ComposerBox.quietLabel))
                 .lineLimit(1)
         }
         .help("The file is saved once you choose")
@@ -82,6 +82,7 @@ struct EditorConflictCard: View {
         .buttonStyle(.bordered)
         .buttonBorderShape(.capsule)
         .controlSize(.small)
+        .tint(.primary)
         .fixedSize()
     }
 

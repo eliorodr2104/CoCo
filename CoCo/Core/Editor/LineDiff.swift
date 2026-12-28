@@ -13,14 +13,60 @@ nonisolated enum LineDiff {
         let new: Range<Int>
 
         var delta: Int { new.count - old.count }
+
+        fileprivate func moved(by lines: Int) -> Change {
+            Change(
+                old: (old.lowerBound + lines)..<(old.upperBound + lines),
+                new: (new.lowerBound + lines)..<(new.upperBound + lines)
+            )
+        }
     }
 
     // ponytail: the shortest edit costs the square of the lines that differ, so a longer stretch where no line is found
     // once is a single change. A linear-space Myers when that shows too much.
     private static let costlyLines = 1_000
+    /// How many lines away a better place for a change is looked for.
+    private static let reach = 100
 
     /// From the first to the last, with at least a line that is the same between each two.
+    ///
+    /// Lines that were only added, or only taken away, can often as well be the ones a little higher or lower: a new function
+    /// without its `}`, but with the one over it. They are those a person would say, from where something begins.
     static func changes(
+        from old: TextLines,
+        to new  : TextLines
+    ) -> [Change] {
+        var changes = shortest(from: old, to: new)
+        for (index, change) in changes.enumerated() where change.old.isEmpty || change.new.isEmpty {
+            let side  = change.old.isEmpty ? \Change.new : \Change.old
+            let text  = change.old.isEmpty ? new : old
+            let lines = change[keyPath: side]
+            let above = index == 0 ? lines.lowerBound : lines.lowerBound - changes[index - 1][keyPath: side].upperBound - 1
+            let below = index == changes.count - 1 ? text.count - lines.upperBound : changes[index + 1][keyPath: side].lowerBound - lines.upperBound - 1
+            let up    = (0..<min(above, reach)).prefix { text[lines.lowerBound - 1 - $0] == text[lines.upperBound - 1 - $0] }.count
+            let down  = (0..<min(below, reach)).prefix { text[lines.lowerBound + $0] == text[lines.upperBound + $0] }.count
+
+            func oddness(_ shift: Int) -> (Int, Int) {
+                let start = seam(before: lines.lowerBound + shift, in: text)
+                let end   = seam(before: lines.upperBound + shift, in: text)
+                return (start.depth + end.depth, start.oddness + end.oddness)
+            }
+            // The lowest of those that are as good.
+            if let best = (-up...down).reversed().min(by: { oddness($0) < oddness($1) }) { changes[index] = change.moved(by: best) }
+        }
+        return changes
+    }
+
+    /// How little something seems to begin right before a line: by how far in that stands, and then by what is over it.
+    private static func seam(before line: Int, in text: TextLines) -> (depth: Int, oddness: Int) {
+        let depth = (line..<min(line + reach, text.count)).lazy.compactMap(text.depth).first ?? 0
+        guard line > 0, let above = text.depth(of: line - 1) else { return (depth, 0) }
+        guard line < text.count, text.depth(of: line) != nil else { return (depth, 1) }
+
+        return (depth, depth < above ? 3 : 2)
+    }
+
+    private static func shortest(
         from old: TextLines,
         to new  : TextLines
     ) -> [Change] {

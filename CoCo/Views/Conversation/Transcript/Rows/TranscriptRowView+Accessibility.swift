@@ -32,9 +32,8 @@ extension TranscriptRowView {
         let isStructured = isMessage && row.text.blocks.contains { $0.kind != .text }
         setAccessibilityChildren(isStructured ? blockElements(row) : nil)
 
-        let text    = row.text
         let actions = RowAction.actions(in: row).map { action in
-            NSAccessibilityCustomAction(name: TranscriptWording.action(action, in: text)) { [weak self] in
+            NSAccessibilityCustomAction(name: TranscriptWording.action(action, in: row.text, quotes: row.item.quotes)) { [weak self] in
                 self?.onAction?(action)
                 return true
             }

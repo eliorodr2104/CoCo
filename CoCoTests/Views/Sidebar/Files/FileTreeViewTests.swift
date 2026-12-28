@@ -67,6 +67,24 @@ struct FileTreeViewTests {
         }
     }
 
+    @Test("A file has the light of its agent, and a closed folder that of the last one in it")
+    func lights() {
+        func row(_ path: String, isFolder: Bool = false, isExpanded: Bool = false) -> FileTreeRow {
+            FileTreeRow(node: FileTreeNode(path: path, name: "", isFolder: isFolder, isHidden: false), trunks: [], isExpanded: isExpanded)
+        }
+        let first  = HunkGlow.Light(provider: .codex, number: 1)
+        let last   = HunkGlow.Light(provider: .claudeCode, number: 2)
+        let lights = ["/p/App/a.swift": last, "/p/App/In/b.swift": first]
+        #expect(FileTreeView.light(of: row("/p/App/a.swift"), among: lights) == last)
+        #expect(FileTreeView.light(of: row("/p/App/c.swift"), among: lights) == nil)
+        #expect(FileTreeView.light(of: row("/p/App", isFolder: true), among: lights) == last)
+        #expect(FileTreeView.light(of: row("/p/App/In", isFolder: true), among: lights) == first)
+        // Open, its files have them.
+        #expect(FileTreeView.light(of: row("/p/App", isFolder: true, isExpanded: true), among: lights) == nil)
+        // It only begins like the other.
+        #expect(FileTreeView.light(of: row("/p/Ap", isFolder: true), among: lights) == nil)
+    }
+
     @Test("Put away and back again, the list is where it was, with the same folders open")
     func staysInPlace() async throws {
         show()

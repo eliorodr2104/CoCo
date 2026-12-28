@@ -20,6 +20,8 @@ nonisolated struct RowQuote: Sendable, Hashable {
 
     static let padding: CGFloat = 10
     static let noteGap: CGFloat = 3
+    /// More of that under some code: what is said of it stands clear of it.
+    static let codeGap: CGFloat = 3
     static let bar    : CGFloat = 2
     /// From the bar's leading edge, which is where the message's text starts, to the quote's.
     static let indent : CGFloat = 10

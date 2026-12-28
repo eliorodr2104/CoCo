@@ -138,6 +138,38 @@ extension ProviderTurnAdapterTests {
         ])
     }
 
+    @Test("Who listens hears all of a message each time it is written, and its end before the next one begins")
+    func tellsWords() async {
+        let log     = WriteLog()
+        var heard   : [String] = []
+        var messages: [UUID] = []
+        let adapter = ProviderTurnAdapter(
+            store         : log,
+            conversationID: UUID(),
+            writeInterval : .seconds(3_600),
+            onWords       : { text, message, goesOn in
+                heard.append(text + (goesOn ? "…" : ""))
+                if messages.last != message { messages.append(message) }
+            },
+            onRefresh     : {}
+        )
+        await adapter.consume(say(" "))
+        await adapter.consume(say("a"))
+        await adapter.consume(say("b"))
+        #expect(heard == [" a…"])
+        await adapter.consume(tool(.inProgress))
+        await adapter.consume(say("c"))
+        await adapter.consume(say("d"))
+        await adapter.consume(tool(.completed))
+        #expect(heard == [" a…", " ab", "c…", "cd…"] && messages.count == 2)
+
+        // Stopped, the last words are heard too.
+        await adapter.consume(say("e"))
+        adapter.detach()
+        await adapter.interrupt()
+        #expect(heard.last == "cde" && heard.count == 5 && messages.count == 2)
+    }
+
     @Test("A stop loses none of the words that came before it")
     func stopsWithEveryWord() async {
         let log     = WriteLog()

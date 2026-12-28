@@ -45,7 +45,7 @@ final class PieceCell: NSTextAttachmentCell {
         case .code(let code, let file):
             let spec = CodeLanguageStyle.spec(for: code)
             (name, symbol, language) = (file.map { ($0 as NSString).lastPathComponent } ?? spec.displayName, spec.symbolName, code)
-        case .excerpt, .passage, .failure:
+        case .excerpt, .passage, .failure, .comment:
             (name, symbol, language) = ("From the chat", "quote.opening", nil)
         }
         let all = piece.text.split(separator: "\n", omittingEmptySubsequences: false)

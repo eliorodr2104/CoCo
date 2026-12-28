@@ -77,8 +77,9 @@ final class EditorRows: TextLayoutManagerRenderDelegate {
         guard range.length > 0, let layout, let place = layout.lineStorage.getLine(atOffset: range.location) else { return }
 
         let room = room(range)
-        // The last row has the place for it, but is drawn as before.
-        if room > 0 { textLine.lineFragments.update(atOffset: range.length - 1, delta: 0, deltaHeight: room) }
+        // The last row has the place for it, but is drawn as before. In a view without any width, as one is that was just
+        // made, there is a row with nothing in it.
+        if room > 0 { textLine.lineFragments.update(atOffset: textLine.lineFragments.length, delta: 0, deltaHeight: room) }
 
         // The lines are laid out from some way above what is in sight. The text view scrolls by what the first of them grows, as
         // far as that is drawn, but as the others do it lets what is in sight move.

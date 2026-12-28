@@ -32,6 +32,10 @@ nonisolated struct QueuedDraft: Sendable, Hashable, Codable, Identifiable {
         modelSelection = try container.decodeIfPresent(ModelSelection.self, forKey: .modelSelection)
     }
 
+    func with(quotes: [MessageQuote]) -> QueuedDraft {
+        QueuedDraft(id: id, text: text, attachments: attachments, quotes: quotes, modelSelection: modelSelection)
+    }
+
     /// The first line written, in the text or else in a note, or a file's name.
     var stripExcerpt: String {
         text.firstWrittenLine

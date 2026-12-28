@@ -53,13 +53,14 @@ struct EditorThemeMapperTests {
         var environment = EnvironmentValues()
         environment.colorScheme = appearance
         let palette = EditorThemeMapper.palette(for: theme, appearance: appearance)
-        let grounds = [palette.ground, palette.currentLine, Color(theme.surfaceColorName).resolve(in: environment)]
+        let line    = palette.currentLine.over(palette.ground)
+        let grounds = [palette.ground, line, Color(theme.surfaceColorName).resolve(in: environment)]
         for ground in grounds {
             #expect(palette.text.over(ground).contrast(with: ground) >= 4.5)
             for (kind, color) in palette.syntax { #expect(color.contrast(with: ground) >= 4.5, "\(kind)") }
         }
         // To be seen, and no more than that.
-        #expect((1.03...1.3).contains(palette.currentLine.contrast(with: palette.ground)))
+        #expect((1.03...1.3).contains(line.contrast(with: palette.ground)))
         #expect(palette.caret.contrast(with: palette.ground) >= 3)
     }
 
@@ -69,5 +70,55 @@ struct EditorThemeMapperTests {
         #expect(palette.text.over(palette.selection).contrast(with: palette.selection) >= 4.5)
         for (kind, color) in palette.syntax { #expect(color.contrast(with: palette.selection) >= 3.5, "\(kind)") }
         #expect(palette.selection.contrast(with: palette.ground) >= 1.2)
+    }
+
+    // MARK: The light around what an agent wrote
+
+    nonisolated private static let agents: [ModelProvider?] = [nil] + ModelProvider.allCases
+
+    @Test("Code can be read in every agent's light, in the line of the caret too, which lets it through", arguments: CoCoTheme.allCases, appearances)
+    func glowContrast(_ theme: CoCoTheme, _ appearance: ColorScheme) throws {
+        let palette = EditorThemeMapper.palette(for: theme, appearance: appearance)
+        var least   = (text: Double.infinity, code: Double.infinity, line: Double.infinity, edge: Double.infinity)
+        for agent in Self.agents {
+            let glow = EditorThemeMapper.glow(of: agent, for: theme, appearance: appearance)
+            try #require(glow.fill.count == glow.edge.count && glow.edge.count > 1, "\(agent?.title ?? "unknown")")
+            for (fill, edge) in zip(glow.fill, glow.edge) {
+                let ground = fill.over(palette.ground)
+                let line   = palette.currentLine.over(ground)
+                #expect(line != palette.currentLine.over(palette.ground))
+                for ground in [ground, line] {
+                    least.text = min(least.text, palette.text.over(ground).contrast(with: ground))
+                }
+                for color in palette.syntax.values {
+                    least.code = min(least.code, color.contrast(with: ground))
+                    least.line = min(least.line, color.contrast(with: line))
+                }
+                least.edge = min(least.edge, edge.contrast(with: palette.ground))
+            }
+        }
+        #expect(least.text >= 4.5 && least.code >= 4.5 && least.line >= 4.5, "\(least)")
+        // The line around it is what tells where it is.
+        #expect(least.edge >= 3, "\(least)")
+    }
+
+    @Test("Each agent's light can be told from the others', and all of them begin with the theme's accent", arguments: CoCoTheme.allCases, appearances)
+    func glowsDiffer(_ theme: CoCoTheme, _ appearance: ColorScheme) throws {
+        let accent = EditorThemeMapper.palette(for: theme, appearance: appearance).caret
+        func distance(_ a: Color.Resolved, _ b: Color.Resolved) -> Float {
+            [a.red - b.red, a.green - b.green, a.blue - b.blue].reduce(0) { $0 + $1 * $1 }.squareRoot()
+        }
+        let lights = try Self.agents.map { agent in
+            let light = EditorThemeMapper.light(of: agent, for: theme, appearance: appearance)
+            #expect(distance(try #require(light.first), accent) < 0.01)
+            return try #require(light.last)
+        }
+        // Nobody knows whose that is, and it may look like one of theirs.
+        #expect(distance(lights[0], accent) < 0.01)
+        for (index, light) in lights.enumerated().dropFirst() {
+            for (other, another) in lights.enumerated().dropFirst(index + 1) {
+                #expect(distance(light, another) > 0.03, "\(String(describing: Self.agents[index])) and \(String(describing: Self.agents[other]))")
+            }
+        }
     }
 }

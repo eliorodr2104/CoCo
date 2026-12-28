@@ -25,6 +25,8 @@ nonisolated struct LineMerge: Sendable, Hashable {
 
     /// Lines both sides changed. The merged text has the local ones.
     struct Conflict: Sendable, Hashable {
+        /// The characters of `local`, in the local text.
+        let localRange : NSRange
         let mergedLines: Range<Int>
         let mergedRange: NSRange
         /// Where `common` is in the merge's `base`.
@@ -98,6 +100,7 @@ nonisolated struct LineMerge: Sendable, Hashable {
             theirPlace = meeting.theirs.upperBound
             conflicts.append(
                 Conflict(
+                    localRange : NSRange(mine.offsets(of: meeting.mine)),
                     mergedLines: firstLine..<(firstLine + meeting.mine.count),
                     mergedRange: NSRange(start..<text.count),
                     baseRange  : NSRange(keptStart..<kept.count),

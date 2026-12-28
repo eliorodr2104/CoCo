@@ -73,6 +73,9 @@ import SwiftUI
             CommandGroup(replacing: .saveItem) {
                 EditorCommands()
             }
+            CommandGroup(after: .textEditing) {
+                EditorLineCommands(services: shell.services)
+            }
             #if DEBUG
             DebugCommands(state: shell.services.debugPreview, updates: shell.services.updates, shell: shell)
             #endif

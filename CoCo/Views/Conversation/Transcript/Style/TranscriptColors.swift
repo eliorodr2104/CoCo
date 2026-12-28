@@ -42,6 +42,33 @@ nonisolated enum TranscriptColors {
         return NSColor(named: assetName) ?? .labelColor
     }
 
+    /// Of code in the person's bubble: lighter or darker than elsewhere, as far as it takes to be read there.
+    static func quotedSyntax(_ kind: CodeToken.Kind, in theme: CoCoTheme) -> NSColor {
+        quotedSyntax[theme]?[kind] ?? syntax(kind)
+    }
+
+    private static let quotedSyntax = Dictionary(uniqueKeysWithValues: CoCoTheme.allCases.map { theme in
+        (theme, Dictionary(uniqueKeysWithValues: CodeToken.Kind.allCases.map { ($0, onBubble(syntax($0), in: theme)) }))
+    })
+
+    /// All through AppKit. Rows are prepared off the main thread, and there SwiftUI can wait for ever to resolve a colour.
+    static func onBubble(_ color: NSColor, in theme: CoCoTheme) -> NSColor {
+        func shade(_ name: NSAppearance.Name, toward pole: NSColor) -> NSColor {
+            var shade = pole
+            NSAppearance(named: name)?.performAsCurrentDrawingAppearance {
+                guard let bubble = userBubble(theme).resolved, let ground = quoteSurface.resolved?.over(bubble) else { return }
+
+                shade = stride(from: 0, to: 1, by: 0.05).lazy
+                    .compactMap { color.blended(withFraction: $0, of: pole)?.usingColorSpace(.sRGB) }
+                    .first { ($0.resolved?.contrast(with: ground) ?? 0) >= Color.textContrast } ?? pole
+            }
+            return shade
+        }
+        let light = shade(.aqua, toward: .black)
+        let dark  = shade(.darkAqua, toward: .white)
+        return NSColor(name: nil) { $0.isDark ? dark : light }
+    }
+
     /// A branch among the lanes of a history.
     static func lane(_ lane: Int, theme: CoCoTheme) -> NSColor {
         let others: [CodeToken.Kind] = [.string, .keyword, .number, .type]

@@ -189,7 +189,7 @@ nonisolated enum TranscriptWording {
             var parts = [person]
             if let status = self.delivery(delivery, badge: badge) { parts.append(status) }
             for quote in item.quotes {
-                parts.append("quoting \(quote.excerpt)")
+                parts.append(quote.anchor.map { "commenting on \($0.name), \($0.words)" } ?? "quoting \(quote.excerpt)")
                 if let note = quote.note { parts.append(note) }
             }
             if let content, !content.isEmpty { parts.append(content) }
@@ -240,7 +240,11 @@ nonisolated enum TranscriptWording {
         return "\(language) code block"
     }
 
-    static func action(_ action: RowAction, in text: PreparedText) -> String {
+    static func action(
+        _ action: RowAction,
+        in text : PreparedText,
+        quotes  : [MessageQuote] = []
+    ) -> String {
         switch action {
         case .copyBlock(let index):
             text.blocks.indices.contains(index) && !text.blocks[index].isCompleteCode ? "Copy output" : "Copy code"
@@ -250,10 +254,12 @@ nonisolated enum TranscriptWording {
             } else {
                 "Open link \(destination)"
             }
-        case .openQuote(let index) where index > 0:
-            "Go to quoted message \(index + 1)"
-        case .openQuote:
-            "Go to quoted message"
+        case .openQuote(let index):
+            if quotes.indices.contains(index), let anchor = quotes[index].anchor {
+                "Show \(anchor.name), \(anchor.words)"
+            } else {
+                "Go to quoted message" + (index > 0 ? " \(index + 1)" : "")
+            }
         case .openAttachment(let block, let tile):
             AttachmentShelf.actionName(tile, of: block, in: text)
         case .copyError:

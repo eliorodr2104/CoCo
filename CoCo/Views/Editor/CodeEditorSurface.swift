@@ -21,7 +21,9 @@ final class CodeEditorSurface: EditorSurface {
     private let rows        = EditorRows()
     private let textView   : CodeTextView
     private let numbers    : LineNumbers
-    private let cards      : ConflictCards
+    private let cards      : LineCards
+    /// The light around what others have just written.
+    private let lights     : HunkMarks
     private let highlighter: CodeHighlighter
     private let language   : EditorLanguage
     private let isPreview  : Bool
@@ -29,9 +31,11 @@ final class CodeEditorSurface: EditorSurface {
     private let step       : (text: String, width: Int)
     private lazy var marks = SearchMarks(textView)
 
-    private weak var search: EditorSearch?
+    private weak var search  : EditorSearch?
+    private weak var document: EditorDocument?
 
-    private var style: EditorStyle
+    private var style : EditorStyle
+    private var accent = NSColor.controlAccentColor
     /// A line to go to once there is a place to show it in.
     private var awaited: (line: Int, column: Int?)?
     /// It was given the keyboard before it was in a window.
@@ -68,13 +72,19 @@ final class CodeEditorSurface: EditorSurface {
         self.language = language
         self.style    = style
         numbers     = LineNumbers(textView)
-        cards       = ConflictCards(document, over: textView, in: scroll)
+        let lights  = HunkMarks(document, under: textView, style: style)
+        self.lights = lights
+        cards       = LineCards(document, over: textView, in: scroll, style: style) { lights.color(of: $0) }
         highlighter = CodeHighlighter(storage: document.storage, language: language, grammars: grammars)
         isPreview   = document.isPreview
         step        = Self.step(of: document.storage.mutableString)
         search      = document.search
+        self.document = document
 
-        numbers.barred = { [weak document] in document?.conflicts.map(\.range) ?? [] }
+        numbers.bars   = { [weak self] in self?.bars ?? [] }
+        numbers.takesComments = { [weak document] in document?.takesComments == true }
+        numbers.onComment     = { [weak self] in self?.comment(on: $0) }
+        textView.onMenu       = { [weak self] in self?.fill($0, for: $1) }
         rows.tokens    = { [weak self] in self?.highlighter.tokens(in: $0) ?? [] }
         rows.room      = { [weak self] in self?.cards.room(under: $0) ?? 0 }
         rows.onLayout  = { [weak self] in self?.noteLayout() }
@@ -98,8 +108,9 @@ final class CodeEditorSurface: EditorSurface {
         dress()
 
         if !isPreview { textView.selectionManager.setSelectedRange(NSRange(location: 0, length: 0)) }
-        highlighter.onChange = { [weak self] in self?.color($0) }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { [weak self] event in
+        highlighter.onChange   = { [weak self] in self?.color($0) }
+        document.glow.onChange = { [weak self] in self?.view.superview?.needsLayout = true }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .leftMouseUp]) { [weak self] event in
             MainActor.assumeIsolated { self?.takes(event) == true } ? nil : event
         }
         observe(NSTextStorage.didProcessEditingNotification, of: document.storage) { $0.follow() }
@@ -107,6 +118,8 @@ final class CodeEditorSurface: EditorSurface {
             $0.placeNumbers()
             $0.staysInPlace()
         }
+        observe(NSView.boundsDidChangeNotification, of: scroll.contentView) { $0.cards.noteSight() }
+        observe(NSWindow.didChangeOcclusionStateNotification, of: nil) { $0.cards.noteSight() }
         observe(TextView.textWillChangeNotification, of: textView) { $0.limit = $0.textView.textStorage.length }
         observe(TextSelectionManager.selectionChangedNotification, of: textView.selectionManager) {
             $0.showBrackets()
@@ -147,7 +160,7 @@ final class CodeEditorSurface: EditorSurface {
             textView.layoutManager.renderDelegate = rows
             textView.layoutManager.layoutLines()
         }
-        showConflicts()
+        showCards()
     }
 
     /// Where some lines are in `canvas`, counted from 0. Nil when there are none of them.
@@ -178,12 +191,12 @@ final class CodeEditorSurface: EditorSurface {
         guard !edits.isEmpty else { return }
 
         endWord()
-        let selections = selections
+        let selections = selections.map { $0.selectionMoved(over: edits, of: textView.textStorage.mutableString) }
         keepTop(over: edits) {
             // With a caret, each edit would have the text scroll to it.
             textView.selectionManager.setSelectedRanges([])
             replace(edits)
-            textView.selectionManager.setSelectedRanges(selections.map { $0.moved(over: edits) })
+            textView.selectionManager.setSelectedRanges(selections)
         }
     }
 
@@ -217,7 +230,7 @@ final class CodeEditorSurface: EditorSurface {
         marks.show(places, current: current)
     }
 
-    func showConflicts() {
+    func showCards() {
         let hadKeyboard = hasKeyboard
         numbers.needsDisplay = true
         cards.update(style)
@@ -226,10 +239,8 @@ final class CodeEditorSurface: EditorSurface {
         if hadKeyboard, !hasKeyboard { takeKeyboard() }
     }
 
-    func reveal(_ conflict: EditorConflict) {
-        let place = NSRange(location: conflict.range.location, length: 0)
-        select(place)
-        let lines = NSRange(location: ConflictCards.anchor(of: conflict.range), length: 0).union(place)
+    func show(_ range: NSRange) {
+        let lines = NSRange(location: LineCards.anchor(of: range), length: 0).union(NSRange(location: range.location, length: 0))
         guard let first = line(at: lines.location), let last = line(at: lines.upperBound), let frame = frame(of: first..<(last + 1)) else { return }
 
         textView.scrollToVisible(frame)
@@ -247,7 +258,13 @@ final class CodeEditorSurface: EditorSurface {
     // MARK: Its place on screen
 
     func arrive() {
+        document?.glow.isInSight = true
         if awaitsKeyboard { takeKeyboard() }
+    }
+
+    func leave() {
+        document?.glow.isInSight = false
+        cards.noteSight()
     }
 
     /// The view has a place on screen now, or another one, or its lines have.
@@ -264,15 +281,16 @@ final class CodeEditorSurface: EditorSurface {
         // with them other cards.
         for _ in 0..<3 {
             if !cards.isEmpty {
-                if cards.isFitting { cards.arrange() } else { showConflicts() }
+                if cards.isFitting { cards.arrange() } else { showCards() }
             }
             guard staysInPlace() else { break }
         }
+        lights.arrange()
     }
 
     private func noteLayout() {
         numbers.needsDisplay = true
-        if !cards.isEmpty || rows.growth != 0 { view.superview?.needsLayout = true }
+        if !cards.isEmpty || !lights.isEmpty || rows.growth != 0 { view.superview?.needsLayout = true }
     }
 
     /// Has what is in sight not move as the lines above it turn out to be higher than they were taken for. Returns whether
@@ -291,7 +309,7 @@ final class CodeEditorSurface: EditorSurface {
         guard let window = view.window, event.window === window else { return false }
 
         guard event.type == .keyDown else {
-            meets(event)
+            if event.type == .leftMouseDown { meets(event) } else { leaves(event) }
             return false
         }
         // A keyboard of other letters than Latin ones has those while ⌘ is held.
@@ -299,7 +317,7 @@ final class CodeEditorSurface: EditorSurface {
         let key   = (typed.first { $0.allSatisfy(\.isASCII) } ?? "").lowercased()
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
         let isInText  = window.firstResponder === textView
-        if searches(modifiers, key, isInText: isInText) { return true }
+        if searches(modifiers, key, isInText: isInText) || batches(modifiers, key) { return true }
         guard isInText, !isComposing else { return false }
 
         // It goes on selecting from where the caret was before the text changed, or before ← left what was selected.
@@ -338,6 +356,19 @@ final class CodeEditorSurface: EditorSurface {
         }
     }
 
+    /// A click elsewhere closes a field with nothing new in it, as it does the card of a quote. The lines under it go up then:
+    /// not while the button is held, which would select them, nor before whoever was clicked has heard of it. The first of two
+    /// clicks at one place may have opened it.
+    private func leaves(_ click: NSEvent) {
+        guard click.clickCount < 2, let document, let comments = document.comments,
+              let place = scroll.superview?.convert(click.locationInWindow, from: nil) else { return }
+
+        let clicked = scroll.hitTest(place).flatMap(cards.comment(with:))
+        for (comment, _) in document.placedComments where comment.isWriting && comment.id != clicked && !cards.isComposing(in: comment.id) {
+            Task { if comment.isWriting, !comment.isChanged { comments.cancel(comment) } }
+        }
+    }
+
     private func searches(_ modifiers: NSEvent.ModifierFlags, _ key: String, isInText: Bool) -> Bool {
         guard let search, isInText || search.hasKeyboard else { return false }
 
@@ -356,6 +387,18 @@ final class CodeEditorSurface: EditorSurface {
         default:
             return false
         }
+        return true
+    }
+
+    /// The chat has a button with this key, which would be pressed wherever the keyboard is.
+    private func batches(_ modifiers: NSEvent.ModifierFlags, _ key: String) -> Bool {
+        guard modifiers == .command, key == "\r",
+              let comments = document?.comments,
+              let view     = view.window?.firstResponder as? NSView,
+              let comment  = cards.comment(with: view).flatMap({ comments[$0] }), comment.isWriting else { return false }
+
+        Task { await comments.batch(comment) }
+        if !comment.isBlank { document?.leaveComment(isSaid: true) }
         return true
     }
 
@@ -436,6 +479,64 @@ final class CodeEditorSurface: EditorSurface {
     }
 
     private var selectedLines: LineBlock { LineBlock(selections, in: textView.textStorage.mutableString) }
+
+    // MARK: Lines
+
+    /// Has the person write of a line, or of all that is selected where the line is in that.
+    private func comment(on line: NSRange) {
+        document?.comment(on: lines(with: line))
+    }
+
+    private func lines(with line: NSRange) -> NSRange {
+        let selected = textView.textStorage.mutableString.lineRange(for: selection)
+        return selection.length > 0 && NSLocationInRange(line.location, selected) ? selected : line
+    }
+
+    /// Adds what can be done with the lines under a click: something can be said of them, and what an agent did there taken
+    /// back.
+    private func fill(_ menu: NSMenu, for click: NSEvent) {
+        guard let document, let layout = textView.layoutManager,
+              let line = layout.textLineForPosition(max(textView.convert(click.locationInWindow, from: nil).y, 0)) else { return }
+
+        var items: [NSMenuItem] = []
+        if document.takesComments {
+            let place = lines(with: line.range)
+            let lines = document.lines(of: place)
+            let words = lines.count > 1 ? "Lines \(lines.lowerBound + 1)-\(lines.upperBound)" : "Line \(lines.lowerBound + 1)"
+            items.append(MenuItem("Comment on \(words)…") { [weak document] in document?.comment(on: place) })
+        }
+        if let hunk = document.hunk(in: line.index..<(line.index + 1)) {
+            let who = hunk.provider.map { "\($0.title)’s" } ?? "This"
+            items += [
+                .separator(),
+                MenuItem("Undo \(who) Change") { [weak document] in Task { await document?.undo(hunk.id) } },
+                MenuItem("Keep \(who) Change") { [weak document] in document?.keep(hunk.id) },
+            ]
+        }
+        guard !items.isEmpty else { return }
+
+        for item in [.separator()] + items { menu.addItem(item) }
+    }
+
+    /// One that knows what to do.
+    private final class MenuItem: NSMenuItem {
+
+        private let act: () -> Void
+
+        init(_ title: String, act: @escaping () -> Void) {
+            self.act = act
+            super.init(title: title, action: #selector(run), keyEquivalent: "")
+            target = self
+        }
+
+        required init(coder: NSCoder) {
+            act = {}
+            super.init(coder: coder)
+        }
+
+        @objc
+        private func run() { act() }
+    }
 
     // MARK: Edits
 
@@ -524,19 +625,30 @@ final class CodeEditorSurface: EditorSurface {
         rows.colors     = palette.syntax.mapValues { NSColor($0) }
         rows.height     = style.lineHeight
 
+        accent = NSColor(palette.caret)
         let selection = textView.selectionManager!
-        selection.insertionPointColor         = NSColor(palette.caret)
+        selection.insertionPointColor         = accent
         selection.selectedLineBackgroundColor = NSColor(palette.currentLine)
         selection.selectionBackgroundColor    = NSColor(palette.selection)
         scroll.backgroundColor = NSColor(palette.ground)
         numbers.codeFont       = style.font
         numbers.ground         = textView.wrapLines ? nil : scroll.backgroundColor
-        numbers.barColor       = NSColor(palette.caret)
+        numbers.button         = style.button
         marks.paint(palette)
+        lights.paint(style)
         // All in sight is laid out again after this.
         textView.typingAttributes = [.font: style.font]
         textView.lineHeight       = style.lineHeightMultiple
         placeNumbers()
+    }
+
+    /// Beside the lines there is something to say of, in the color of whoever wrote them.
+    private var bars: [(range: NSRange, color: NSColor)] {
+        guard let document else { return [] }
+
+        return document.placedComments.map { ($0.range, accent.withAlphaComponent(EditorCommentCard.barOpacity(of: $0.comment))) }
+            + document.conflicts.map { ($0.range, accent) }
+            + document.offered.map { ($0.range, lights.color(of: $0.provider)) }
     }
 
     /// Lays out again what has other colours now. That is only ever a matter of the lines in sight, and those around them.
@@ -561,10 +673,11 @@ final class CodeEditorSurface: EditorSurface {
         let layout = textView.layoutManager!
         let place  = scroll.contentView.bounds.minY
         let top    = layout.textLineForPosition(max(textView.visibleRect.minY, 0))
+        let start  = top.map { NSRange(location: $0.range.location, length: 0).selectionMoved(over: edits, of: textView.textStorage.mutableString).location }
         change()
         // It is as high as the text is by now, for that to be the end of the way.
         textView.updateFrameIfNeeded()
-        guard let top, let line = layout.textLineForOffset(NSRange(location: top.range.location, length: 0).moved(over: edits).location) else { return }
+        guard let top, let start, let line = layout.textLineForOffset(start) else { return }
 
         // What the lines above grew by is in this.
         _ = rows.takeGrowth()

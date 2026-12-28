@@ -45,6 +45,11 @@ struct ShortcutsSettingsView: View {
                 row(.projectPicker)
             }
 
+            SettingsSection(title: "Files", footer: "Undo Agent Change is for the lines the caret is in, or goes to the next ones.") {
+                row(.commentLines)
+                row(.undoAgentChange)
+            }
+
             SettingsSection(title: "Navigation", footer: "Shortcuts work while a CoCo window is focused.") {
                 row(.switchFiles)
                 row(.searchSidebar)

@@ -139,6 +139,8 @@ final class ShellModel {
             self?.openLink(to: file, line: line, column: column) ?? false
         }
         editor.activeAgent = { [weak self] in self?.agent(in: $0) }
+        editor.comments    = conversation.comments
+        conversation.comments.onShow = { [weak self] in self?.show($0) }
         wireSidebar()
         followProviders()
     }

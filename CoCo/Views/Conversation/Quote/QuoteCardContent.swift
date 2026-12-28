@@ -6,6 +6,8 @@ import SwiftUI
 struct QuoteCardContent: View {
 
     static let radius: CGFloat = 20
+    /// The second ground of a card, for what is not the answer to it. A comment on code has its own words on it.
+    static let secondGround = Color.primary.opacity(0.08)
 
     private static let passageLines: Int = 4
     private static let noteLines   : Int = 5
@@ -84,13 +86,13 @@ struct QuoteCardContent: View {
     /// The top of the card itself, from edge to edge: the card's own outline rounds its corners.
     private var passage: some View {
         // The first lines give the height, and the rest scrolls inside it.
-        QuotePassageText(text: shownText)
+        QuotePassageText(text: shownText, isCode: quote.anchor != nil)
             .lineLimit(Self.passageLines)
             .hidden()
             .overlay {
                 GeometryReader { band in
                     ScrollView {
-                        QuotePassageText(text: shownText)
+                        QuotePassageText(text: shownText, isCode: quote.anchor != nil)
                             .textSelection(.enabled)
                             .overlayPreferenceValue(Text.LayoutKey.self) { layouts in
                                 reader(of: layouts, in: band.size)
@@ -114,7 +116,7 @@ struct QuoteCardContent: View {
             }
             .background(alignment: .bottom) {
                 // Past the card's edges, as the glass is wider than the card while it moves.
-                Color.primary.opacity(0.08)
+                Self.secondGround
                     .overlay(alignment: .bottom) {
                         Color.primary.opacity(0.1)
                             .frame(height: 1)
@@ -123,7 +125,9 @@ struct QuoteCardContent: View {
                     .allowsHitTesting(false)
             }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel(quote.isFromPerson ? "Quoted from your message" : "Quoted from a reply")
+            .accessibilityLabel(
+                quote.anchor.map { "\($0.name), \($0.words)" } ?? (quote.isFromPerson ? "Quoted from your message" : "Quoted from a reply")
+            )
     }
 
     /// Tells where the words came to stand, which only the text itself knows.

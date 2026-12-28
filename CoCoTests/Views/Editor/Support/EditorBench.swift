@@ -9,11 +9,14 @@ import Testing
 @MainActor
 class EditorBench {
 
-    /// The editor listens to keys only in the window in front.
+    /// The editor listens to keys only in the window in front, and what moves in it rests in one that is covered.
     private final class FrontWindow: NSWindow {
 
-        override var isKeyWindow : Bool { true }
-        override var canBecomeKey: Bool { true }
+        var isCovered = false
+
+        override var isKeyWindow   : Bool { true }
+        override var canBecomeKey  : Bool { true }
+        override var occlusionState: NSWindow.OcclusionState { isCovered ? [] : .visible }
     }
 
     nonisolated static let words = (1...40).map { "word\($0)" }.joined(separator: " ")
@@ -41,10 +44,19 @@ class EditorBench {
         of text  : String,
         named name: String = "Notes.swift",
         in folder: ProjectFolder,
-        isPreview: Bool = false
+        isPreview: Bool = false,
+        comments : CodeComments? = nil,
+        glow     : HunkGlow? = nil
     ) async throws -> (document: EditorDocument, surface: CodeEditorSurface) {
         try folder.write(text, to: name)
-        let document = EditorDocument(url: folder.url(name), folder: folder.root, files: EditorFileStore(), isPreview: isPreview)
+        let document = EditorDocument(
+            url      : folder.url(name),
+            folder   : folder.root,
+            files    : EditorFileStore(),
+            isPreview: isPreview,
+            comments : comments,
+            glow     : glow
+        )
         await document.open()
         let surface = CodeEditorSurface(
             document: document,
@@ -70,6 +82,12 @@ class EditorBench {
         window.layoutIfNeeded()
         surface.canvas.layoutSubtreeIfNeeded()
         return host
+    }
+
+    /// Has other windows come over this one, or go.
+    func cover(_ isCovered: Bool) {
+        (window as? FrontWindow)?.isCovered = isCovered
+        NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: window)
     }
 
     func key(_ character: String, code: UInt16, modifiers: NSEvent.ModifierFlags = []) throws -> NSEvent {
@@ -99,23 +117,46 @@ class EditorBench {
         try press(String(key.unicodeScalar), modifiers)
     }
 
+    /// What the mouse does at a place in the text.
+    func mouse(_ type: NSEvent.EventType, at point: CGPoint, times: Int = 1, in surface: CodeEditorSurface) throws -> NSEvent {
+        try #require(NSEvent.mouseEvent(
+            with         : type,
+            location     : surface.canvas.convert(point, to: nil),
+            modifierFlags: [],
+            timestamp    : 0,
+            windowNumber : window.windowNumber,
+            context      : nil,
+            eventNumber  : 0,
+            clickCount   : times,
+            pressure     : 1
+        ))
+    }
+
     /// Those that are asked first about every event have it, and then the text: a window that is not shown is given none.
     func click(at point: CGPoint, times: Int, in surface: CodeEditorSurface) throws {
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            let event = try #require(NSEvent.mouseEvent(
-                with         : type,
-                location     : surface.canvas.convert(point, to: nil),
-                modifierFlags: [],
-                timestamp    : 0,
-                windowNumber : window.windowNumber,
-                context      : nil,
-                eventNumber  : 0,
-                clickCount   : times,
-                pressure     : 1
-            ))
+            let event = try mouse(type, at: point, times: times, in: surface)
             NSApplication.shared.sendEvent(event)
             if type == .leftMouseDown { surface.canvas.mouseDown(with: event) } else { surface.canvas.mouseUp(with: event) }
         }
+    }
+
+    /// Every view of a kind in the editor, from the first line to the last.
+    func views<View: NSView>(_ type: View.Type, in surface: CodeEditorSurface) -> [View] {
+        views(type, under: surface.view).sorted { place(of: $0, in: surface).minY < place(of: $1, in: surface).minY }
+    }
+
+    func views<View: NSView>(_ type: View.Type, under view: NSView) -> [View] {
+        [view as? View].compactMap(\.self) + view.subviews.flatMap { views(type, under: $0) }
+    }
+
+    func place(of view: NSView, in surface: CodeEditorSurface) -> CGRect {
+        surface.canvas.convert(view.bounds, from: view)
+    }
+
+    /// Where a line begins, counted from 1.
+    func top(of line: Int, in surface: CodeEditorSurface) throws -> CGFloat {
+        try #require(surface.frame(of: (line - 1)..<line)).minY
     }
 
     /// Where a line is under the top of what can be seen.

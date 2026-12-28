@@ -249,6 +249,51 @@ struct WorkspaceModeTests {
         await bench.close()
     }
 
+    // MARK: Comments
+
+    @Test("A comment leads to its answer in the chat it was sent from, and there to its lines, wherever those are by now")
+    func goesBetweenCommentAndChat() async throws {
+        try await bench.wait { field?.window === bench.window }
+        chat.composer.selectModel(ModelSelection(provider: .codex, model: "gpt-5.4", effort: .medium))
+        model.go(to: .files)
+        model.openInEditor(file)
+        try await bench.wait { model.editor.session?.active?.surface != nil }
+        let document = try #require(model.editor.session?.active)
+        document.comment(on: document.storage.mutableString.range(of: "let value120 "))
+        let comment = try #require(chat.comments.all.last)
+        comment.words = "Why?"
+        await chat.comments.send(comment)
+        await gate.waitUntilEntered()
+        await client.emit(.agentMessageChunk(sessionID: "sess-1", text: "Because."))
+        try await bench.wait { comment.reply == "Because." }
+        await gate.release()
+        try await bench.wait { comment.stage == .answered }
+
+        document.surface?.select(NSRange(location: 0, length: 0))
+        document.takeKeyboard()
+        try await bench.wait { document.hasKeyboard }
+        for _ in 0..<2 { try press("\r", code: 36) }
+        try await bench.wait { comment.anchor.lines == 122...122 }
+
+        // Another chat, and that is out of sight.
+        let asked = chat.conversationID
+        model.startNewThread()
+        model.showsBeside = false
+        #expect(chat.conversationID != asked && !model.isChatShown)
+        chat.comments.onShow(comment)
+        #expect(chat.conversationID == asked && model.isChatShown)
+        await transcript.settle()
+        let answer = try #require(transcript.focusedIndex)
+        #expect(transcript.rows[answer].item.messageID == comment.messageID && comment.messageID != nil)
+
+        model.go(to: .chat)
+        let quote = try #require(transcript.rows.lazy.compactMap(\.item.quotes.first).first)
+        #expect(quote.id == comment.id && quote.anchor?.lines == 120...120)
+        transcript.onOpenComment?(quote)
+        try await bench.wait { model.editor.preview?.activeLines == 121..<122 }
+        await bench.close()
+    }
+
     // MARK: A quick look
 
     @Test("A file the agent names is shown beside the chat, on its line, and only to be read")

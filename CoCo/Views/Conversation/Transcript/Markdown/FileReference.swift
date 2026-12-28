@@ -11,6 +11,12 @@ nonisolated struct FileReference: Sendable, Hashable {
     let line  : Int?
     let column: Int?
 
+    init(path: String, line: Int) {
+        self.path = path
+        self.line = line
+        column    = nil
+    }
+
     init?(_ destination: String) {
         var text   = destination
         var isFile = false

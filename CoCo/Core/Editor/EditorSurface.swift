@@ -27,11 +27,11 @@ protocol EditorSurface: AnyObject {
     /// Marks places in the text, and the one of them the person is at.
     func mark(_ places: [NSRange], current: NSRange?)
 
-    /// Shows what the document has to choose between, each under its lines.
-    func showConflicts()
+    /// Shows what the document has to say between its lines: what there is to choose, to take back, or was said of them.
+    func showCards()
 
-    /// Brings lines to choose between into sight, with what there is to choose.
-    func reveal(_ conflict: EditorConflict)
+    /// Brings the lines with some characters into sight, with what stands under them.
+    func show(_ range: NSRange)
 
     /// Whether what is typed goes to the text.
     var hasKeyboard: Bool { get }

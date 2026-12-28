@@ -154,6 +154,35 @@ final class CodeEditorSurfaceTests: EditorBench {
         #expect(document.storage.string == Self.lines)
     }
 
+    @Test("What others wrote in the lines the caret is on selects none of them, and the next letter is only added")
+    func keepsTheCaretACaret() async throws {
+        let folder = try ProjectFolder()
+        let (document, surface) = try await editor(of: "let a = 1\nlet total = a + b\nlet c = 3\n", in: folder)
+        place(surface)
+        surface.takeKeyboard()
+        surface.reveal(line: 2, column: 18)
+        try folder.write("let a = 1\nlet total: Int = a + b\nlet c = 3\n", to: "Notes.swift")
+        try await wait { document.storage.string.contains("Int") }
+        #expect(surface.selection.length == 0)
+        window.sendEvent(try key(".", code: 47))
+        #expect(document.storage.string == "let a = 1\nlet total: Int = a + b.\nlet c = 3\n")
+    }
+
+    @Test("All of the lines may be written anew at once, and those in sight are still the ones there")
+    func staysAsAllIsMovedIn() async throws {
+        let folder = try ProjectFolder()
+        let (document, surface) = try await editor(of: Self.lines, in: folder)
+        place(surface)
+        surface.reveal(line: 200, column: 3)
+        let place = try place(of: 199, in: surface)
+        surface.apply([TextEdit(
+            range: NSRange(location: 0, length: Self.lines.utf16.count),
+            text : Self.lines.replacing("line", with: "    line")
+        )])
+        #expect(try abs(self.place(of: 199, in: surface) - place) < 1)
+        #expect(surface.selection == NSRange(location: document.storage.mutableString.range(of: "line 200\n").location + 2, length: 0))
+    }
+
     @Test("Typing goes to the file a moment later, with the colors no part of it")
     func types() async throws {
         let folder = try ProjectFolder()

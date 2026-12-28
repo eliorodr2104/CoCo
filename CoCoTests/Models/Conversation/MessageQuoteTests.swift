@@ -50,6 +50,23 @@ nonisolated struct MessageQuoteTests {
         #expect(try record("").quotes.isEmpty)
     }
 
+    @Test("A comment on code is saved with where it is")
+    func savesComments() throws {
+        let anchor = CodeAnchor(path: "Sources/App/Main.swift", lines: 12...14, baseHash: "abc", isOutdated: true)
+        let quote  = MessageQuote(id: UUID(), on: "let a = 1", at: anchor, note: "Why?")
+        #expect(try again(quote) == quote)
+        #expect(quote.anchor == anchor)
+        #expect(quote.isFromPerson && !quote.isBlock && !quote.isFailure)
+        #expect(!quote.isSame(as: MessageQuote(id: UUID(), on: "let a = 1", at: anchor, note: "Why?")))
+
+        #expect(anchor.shortPath == "App/Main.swift")
+        #expect(anchor.name == "Main.swift")
+        #expect(anchor.span == "12–14")
+        #expect(anchor.words == "lines 12-14")
+        #expect(CodeAnchor(path: "a", lines: 3...3, baseHash: "").span == "3")
+        #expect(CodeAnchor(path: "a", lines: 3...3, baseHash: "").words == "line 3")
+    }
+
     @Test("A blank note is no note")
     func dropsBlankNotes() {
         let quote = MessageQuote(messageID: UUID(), authorID: nil, text: "a", note: " \n")

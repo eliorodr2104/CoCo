@@ -23,10 +23,12 @@ struct QuoteRow: View {
         quote.note == nil ? "Add Note" : "Edit Note"
     }
 
+    private var isComment: Bool { quote.anchor != nil }
+
     var body: some View {
         HStack(spacing: 10) {
             QuoteLabel(quote: quote, recipient: recipient, isBlank: isBlank)
-                .stripAction(open, help: "\(edit) to this quote.")
+                .stripAction(open, help: isComment ? "Edit this comment." : "\(edit) to this quote.")
                 .accessibilityHint(edit)
 
             if others > 0 {
@@ -35,7 +37,7 @@ struct QuoteRow: View {
                     .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2)), removal: .identity))
             }
 
-            ComposerTabCloseButton(title: "Remove Quote", help: "Don’t quote this.", action: onRemove)
+            ComposerTabCloseButton(title: isComment ? "Remove Comment" : "Remove Quote", help: isComment ? "Don’t say this." : "Don’t quote this.", action: onRemove)
                 .opacity(isBlank ? 0 : 1)
                 .animation(.easeOut(duration: 0.2), value: isBlank)
         }
@@ -47,7 +49,7 @@ struct QuoteRow: View {
         }
         .contextMenu {
             Button(edit, action: open)
-            Button("Show Message", action: onReveal)
+            Button(isComment ? "Show in File" : "Show Message", action: onReveal)
             Divider()
             Button("Remove", role: .destructive, action: onRemove)
         }

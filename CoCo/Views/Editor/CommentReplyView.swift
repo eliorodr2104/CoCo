@@ -1,0 +1,126 @@
+#if os(macOS)
+import AppKit
+import SwiftUI
+
+/// What an agent says of some lines, set as it is in the chat. A long one scrolls, and is at its end while it grows.
+struct CommentReplyView: View {
+
+    static let maxHeight: CGFloat = 240
+
+    private static let id = TranscriptItem.ID.event(UUID())
+
+    /// Changing any of these is another row.
+    private struct Content: Hashable {
+
+        let text : String
+        let width: CGFloat
+        let style: TranscriptStyle
+    }
+
+    let text     : String
+    let width    : CGFloat
+    let style    : TranscriptStyle
+    let isGrowing: Bool
+    /// Hears of a link that is clicked.
+    let onOpen   : (String) -> Void
+
+    @State
+    private var row: PreparedRow?
+
+    /// How many times it was set, and which of those is shown.
+    @State
+    private var times = (begun: 0, shown: 0)
+
+    @State
+    private var cache = LayoutMeasurementCache()
+
+    @State
+    private var pipeline = MarkdownContent()
+
+    var body: some View {
+        // Not a group: that has no task as long as there is nothing in it.
+        ZStack(alignment: .topLeading) {
+            if let row {
+                // Without what a row has under its words.
+                let height = row.geometry.surface.maxY
+                let words  = Row(row: row, style: style, onOpen: onOpen)
+                    .frame(width: row.geometry.rowWidth, height: row.geometry.height)
+                    .frame(height: height, alignment: .top)
+                    .padding(.horizontal, -RowGeometry.columnMargin)
+                    .clipped()
+
+                if height > Self.maxHeight {
+                    // Its lines fade in the room there is around it, as those of a passage do on the card of a quote.
+                    let room = EditorCommentCard.spacing
+                    ScrollView { words.padding(.vertical, room) }
+                        .frame(height: Self.maxHeight + 2 * room)
+                        .contentMargins(.vertical, room, for: .scrollIndicators)
+                        .mask(QuotePassageText.fade)
+                        .padding(.vertical, -room)
+                        .scrollBounceBehavior(.basedOnSize)
+                        .defaultScrollAnchor(isGrowing ? .bottom : .top, for: .initialOffset)
+                        .defaultScrollAnchor(.bottom, for: .sizeChanges)
+                } else {
+                    words
+                }
+            }
+        }
+        .frame(width: width, alignment: .leading)
+        .task(id: Content(text: text, width: width, style: style)) { await prepare() }
+    }
+
+    private func prepare() async {
+        times.begun += 1
+        let time   = times.begun
+        let result = await RowPreparation.prepare(
+            [TranscriptItem(
+                id            : Self.id,
+                kind          : .assistantReply(text: text, isInterrupted: false),
+                date          : .now,
+                authorID      : nil,
+                continuesGroup: true
+            )],
+            assistantName: "CoCo",
+            width        : width + 2 * RowGeometry.columnMargin,
+            style        : style,
+            cache        : cache,
+            pipeline     : pipeline
+        )
+        cache.merge(result.measured)
+        // It has gone on by now. Were only the last of it shown, there would be nothing until the agent is done.
+        guard time > times.shown else { return }
+
+        times.shown = time
+        row         = result.rows.first
+    }
+
+    private struct Row: NSViewRepresentable {
+
+        let row   : PreparedRow
+        let style : TranscriptStyle
+        let onOpen: (String) -> Void
+
+        func makeNSView(context: Context) -> TranscriptRowView {
+            TranscriptRowView()
+        }
+
+        func updateNSView(_ view: TranscriptRowView, context: Context) {
+            view.onAction = { [weak view] action in
+                switch action {
+                case .openLink(let destination, _, _):
+                    onOpen(destination)
+                case .copyBlock:
+                    guard let text = row.copyText(of: action) else { return }
+
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(text, forType: .string)
+                    view?.showCopied(action)
+                default:
+                    break
+                }
+            }
+            view.configure(row, style: style, assistantName: "CoCo", avatar: nil, selection: nil)
+        }
+    }
+}
+#endif

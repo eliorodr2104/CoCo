@@ -96,23 +96,30 @@ extension TranscriptController {
         case .fork:
             if let messageID = row.item.messageID { onFork?(messageID) }
         case .openLink(let destination, _, _):
-            if onOpenAppLink?(destination) == true { return }
-            if let file = FileReference(destination) { return open(file) }
-            guard let url = RowAction.openableURL(destination) else { return }
-            workspace.open(url)
+            openLink(destination)
         case .openQuote(let index):
             guard row.item.quotes.indices.contains(index) else { return }
             // The keyboard follows the reader to the quoted message, so this row keeps no action outlined.
             setFocusedAction(nil)
-            revealQuoted(row.item.quotes[index].messageID)
+            let quote = row.item.quotes[index]
+            if quote.anchor != nil, let onOpenComment { onOpenComment(quote) } else { revealQuoted(quote.messageID) }
         case .openAttachment(let index, let tile):
             if let file = AttachmentShelf.tile(tile, of: index, in: row.text) { onOpenAttachment?(file) }
         }
     }
 
+    /// Opens what an agent links to: a place in CoCo, a file or a page.
+    func openLink(_ destination: String) {
+        if onOpenAppLink?(destination) == true { return }
+        if let file = FileReference(destination) { return open(file) }
+        guard let url = RowAction.openableURL(destination) else { return }
+
+        workspace.open(url)
+    }
+
     /// Shows the file in CoCo, or else in its own app, at the line the link names if that app can. One that could run is
     /// only shown in the Finder then: an agent wrote the link.
-    private func open(_ file: FileReference) {
+    func open(_ file: FileReference) {
         if let url = file.url(in: workingDirectory?()), onOpenFile?(url, file.line, file.column) == true { return }
         guard let url = url(of: file) else { return NSSound.beep() }
 

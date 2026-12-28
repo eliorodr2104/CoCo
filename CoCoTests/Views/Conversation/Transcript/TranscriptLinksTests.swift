@@ -27,6 +27,13 @@ struct TranscriptLinksTests {
         func icon(forFile path: String) -> NSImage { NSImage() }
     }
 
+    private static let comment = MessageQuote(
+        id  : UUID(),
+        on  : "let answer = 42",
+        at  : CodeAnchor(path: "Sources/App.swift", lines: 1...1, baseHash: ""),
+        note: "Why?"
+    )
+
     private static let web = ["https://example.com/docs", "http://example.com", "mailto:someone@example.com"]
 
     private let project  = try? ProjectFolder(["Sources/App.swift": "let answer = 42\n"])
@@ -41,6 +48,10 @@ struct TranscriptLinksTests {
             authorID: UUID(),
             text    : "It is in [App.swift](Sources/App.swift:12:3), and in " + Self.web.map { "[a page](\($0))" }.joined(separator: " or ")
         )
+        await source.appendMessage(in: chat, authorID: nil, text: "", quotes: [
+            MessageQuote(messageID: UUID(), authorID: nil, text: "A passage", note: "And this"),
+            Self.comment,
+        ])
         let controller = TranscriptController(source: source, workspace: recorder)
         let window     = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.titled], backing: .buffered, defer: false
@@ -55,22 +66,35 @@ struct TranscriptLinksTests {
         return (controller, window)
     }
 
-    /// Goes to a link as a person does, each in their own way.
+    private func cell(of index: Int, in controller: TranscriptController) throws -> TranscriptCell {
+        try #require(controller.collectionView.item(at: IndexPath(item: index, section: 0)) as? TranscriptCell)
+    }
+
     private func follow(
         _ destination : String,
         by route      : Route,
         in controller : TranscriptController
     ) throws {
-        let window = try #require(controller.scrollView.window)
-        let index  = try #require(controller.rows.firstIndex { $0.item.messageID != nil })
-        let cell   = try #require(controller.collectionView.item(at: IndexPath(item: index, section: 0)) as? TranscriptCell)
-        let link   = try #require(cell.rowView.links.first { link in
+        let index = try #require(controller.rows.firstIndex { $0.item.messageID != nil })
+        let link  = try #require(try cell(of: index, in: controller).rowView.links.first { link in
             if case .openLink(destination, _, _) = link.action { true } else { false }
         })
+        try take(link.action, at: try #require(link.frames.first), of: index, by: route, in: controller)
+    }
+
+    /// Does what a place in a row offers as a person does, each in their own way.
+    private func take(
+        _ meant       : RowAction,
+        at frame      : CGRect,
+        of index      : Int,
+        by route      : Route,
+        in controller : TranscriptController
+    ) throws {
+        let window = try #require(controller.scrollView.window)
+        let cell   = try cell(of: index, in: controller)
         switch route {
         case .pointer:
-            let frame = try #require(link.frames.first)
-            let spot  = cell.rowView.convert(CGPoint(x: frame.midX, y: frame.midY), to: nil)
+            let spot = cell.rowView.convert(CGPoint(x: frame.midX, y: frame.midY), to: nil)
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 let event = try #require(NSEvent.mouseEvent(
                     with: type, location: spot, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
@@ -81,10 +105,11 @@ struct TranscriptLinksTests {
             }
         case .keyboard:
             controller.focus(controller.rows[index].item.id)
-            for _ in 0..<20 where controller.focusedAction?.action != link.action { try press(124, in: controller) }
+            for _ in 0..<20 where controller.focusedAction?.action != meant { try press(124, in: controller) }
             try press(36, in: controller)
         case .voiceOver:
-            let name   = TranscriptWording.action(link.action, in: controller.rows[index].text)
+            let row    = controller.rows[index]
+            let name   = TranscriptWording.action(meant, in: row.text, quotes: row.item.quotes)
             let action = try #require(cell.rowView.accessibilityCustomActions()?.first { $0.name == name })
             #expect(action.handler?() == true)
         }
@@ -112,6 +137,22 @@ struct TranscriptLinksTests {
 
         for address in Self.web { try follow(address, by: route, in: controller) }
         #expect(shown.count == 1 && recorder.opened == Self.web)
+    }
+
+    @Test("A comment leads to its lines, and any other quote to its message", arguments: Route.allCases)
+    func leadsToLines(route: Route) async throws {
+        let (controller, window) = try await open()
+        defer { window.close() }
+        var shown: [MessageQuote] = []
+        controller.onOpenComment = { shown.append($0) }
+        let index  = try #require(controller.rows.lastIndex { !$0.item.quotes.isEmpty })
+        let quotes = controller.rows[index].geometry.quotes
+        try take(.openQuote(index: 1), at: quotes[1].band, of: index, by: route, in: controller)
+        #expect(shown == [Self.comment])
+
+        try take(.openQuote(index: 0), at: quotes[0].band, of: index, by: route, in: controller)
+        await controller.settle()
+        #expect(shown.count == 1 && controller.problem == "That message is no longer in this conversation.")
     }
 
     @Test("A file nobody shows is left to its own app")

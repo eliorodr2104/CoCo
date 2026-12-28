@@ -59,4 +59,16 @@ struct ConversationForkTests {
         #expect(text.contains("User: One?\n\nAssistant: Looking.\n\nAssistant: Yes.") && text.hasSuffix("Two?"))
         #expect(ConversationFork.text("One?", after: [said[0]]) == nil)
     }
+
+    @Test("It is told what was only said beside some lines of a file")
+    func historyOfComments() async throws {
+        let (source, said) = await source()
+        let anchor  = CodeAnchor(path: "Sources/a.swift", lines: 2...3, baseHash: "")
+        let comment = await source.appendMessage(
+            in: chat, text: "", createdAt: start + 21,
+            quotes: [MessageQuote(id: UUID(), on: "let a = 1", at: anchor, note: "Why?"), MessageQuote(messageID: said[0].id, authorID: nil, text: "One?")]
+        )
+        let text = try #require(ConversationFork.text("And?", after: said + [comment]))
+        #expect(text.contains("User: Two?\n\nUser: (On Sources/a.swift, lines 2-3) Why?\n\n---"))
+    }
 }

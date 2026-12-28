@@ -42,18 +42,7 @@ final class ConflictCardsTests: EditorBench {
     }
 
     /// From the first to the last.
-    private func cards(in surface: CodeEditorSurface) -> [Card] {
-        func views(in view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
-        return views(in: surface.view).compactMap { $0 as? Card }.sorted { place(of: $0, in: surface).minY < place(of: $1, in: surface).minY }
-    }
-
-    private func place(of card: Card, in surface: CodeEditorSurface) -> CGRect {
-        surface.canvas.convert(card.bounds, from: card)
-    }
-
-    private func top(of line: Int, in surface: CodeEditorSurface) throws -> CGFloat {
-        try #require(surface.frame(of: (line - 1)..<line)).minY
-    }
+    private func cards(in surface: CodeEditorSurface) -> [Card] { views(Card.self, in: surface) }
 
     @Test("What only one side changed comes together without a word")
     func staysQuiet() async throws {
@@ -68,7 +57,8 @@ final class ConflictCardsTests: EditorBench {
 
         #expect(document.storage.string == "mine" + Self.lines.replacing("line 8\n", with: "theirs\n").dropFirst(4))
         #expect(document.conflicts.isEmpty && document.problem == nil && EditorTabItem.Mark(document) == nil)
-        #expect(try cards(in: surface).isEmpty && top(of: 9, in: surface) == place)
+        // But for the way back from what is not the person's.
+        #expect(try cards(in: surface).isEmpty && top(of: 9, in: surface) == place + EditorHunkCard.height)
         #expect(document.lastAgentRanges == [7..<8])
     }
 
@@ -339,7 +329,7 @@ final class ConflictCardsTests: EditorBench {
             return (color?.alphaComponent ?? 0) > 0.9
         }
         #expect([1, 2, 3].map(isBarred) == [false, false, true] && document.conflicts.count == 1)
-        #expect(numbers.barColor == NSColor(EditorThemeMapper.palette(for: .graphite, appearance: .light).caret))
+        #expect(numbers.bars().map(\.color) == [NSColor(EditorThemeMapper.palette(for: .graphite, appearance: .light).caret)])
     }
 
     @Test("It is said in a few words who did what, and what there is to accept", arguments: [
@@ -354,6 +344,7 @@ final class ConflictCardsTests: EditorBench {
     ])
     func says(sides: (common: String, local: String, external: String), provider: ModelProvider?, words: String) {
         let conflict = LineMerge.Conflict(
+            localRange : NSRange(location: 0, length: 1),
             mergedLines: 0..<1,
             mergedRange: NSRange(location: 0, length: 1),
             baseRange  : NSRange(location: 0, length: 1),

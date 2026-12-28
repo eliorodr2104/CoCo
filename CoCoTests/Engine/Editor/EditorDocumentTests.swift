@@ -8,10 +8,10 @@ import Testing
 @Suite("Editor document")
 struct EditorDocumentTests {
 
-    private nonisolated static let text = "one\ntwo\nthree\nfour\nfive\n"
+    nonisolated static let text = "one\ntwo\nthree\nfour\nfive\n"
 
     /// A project with one file, open.
-    private struct Bench {
+    struct Bench {
 
         let project : ProjectFolder
         let document: EditorDocument
@@ -23,14 +23,25 @@ struct EditorDocumentTests {
             func add() { count.withLock { $0 += 1 } }
         }
 
-        init(_ text: String = EditorDocumentTests.text, isPreview: Bool = false, quiet: TimeInterval = 0.05) async throws {
-            project = try ProjectFolder(["a.txt": text])
-            let writes = writes
+        init(
+            _ text   : String = EditorDocumentTests.text,
+            isPreview: Bool = false,
+            quiet    : TimeInterval = 0.05,
+            now      : @escaping () -> Date = { Date() },
+            willWrite: (@Sendable (ProjectFolder) async -> Void)? = nil
+        ) async throws {
+            let project = try ProjectFolder(["a.txt": text])
+            let writes  = writes
+            self.project = project
             document = EditorDocument(
                 url      : project.url("a.txt"),
                 folder   : project.root,
-                files    : EditorFileStore(quiet: quiet) { _ in writes.add() },
-                isPreview: isPreview
+                files    : EditorFileStore(quiet: quiet) { [weak project] _ in
+                    writes.add()
+                    if let project { await willWrite?(project) }
+                },
+                isPreview: isPreview,
+                now      : now
             )
             await document.open()
             try #require(document.phase == .open)
@@ -329,7 +340,7 @@ struct EditorDocumentTests {
     }
 
     /// Twelve lines with some of them gone, others written over and some put between them.
-    private func edited(_ mark: String, _ chance: inout SeededGenerator) -> String {
+    func edited(_ mark: String, _ chance: inout SeededGenerator) -> String {
         var lines = Self.dozen
         for index in 0..<Int.random(in: 3...8, using: &chance) {
             let place = Int.random(in: 0..<lines.count, using: &chance)
@@ -342,7 +353,7 @@ struct EditorDocumentTests {
         return lines.joined()
     }
 
-    private nonisolated static let dozen = (0..<12).map { "line \($0)\n" }
+    nonisolated static let dozen = (0..<12).map { "line \($0)\n" }
 
     @Test("Whatever is chosen where, the file has that and all else that both sides wrote")
     func choosesAtRandom() async throws {

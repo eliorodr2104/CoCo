@@ -17,6 +17,8 @@ struct FileTreeRowView: View {
     /// The folder it is in, where the lines do not tell: for a file that was searched for.
     var folder    : String?
     let isSelected: Bool
+    /// Of the agent that is at the file, or at one in a folder that is closed.
+    var light     : HunkGlow.Light?
     /// Opens the file, or folds the folder.
     let onPress   : () -> Void
     let onReveal  : () -> Void
@@ -44,6 +46,10 @@ struct FileTreeRowView: View {
             HStack(spacing: 0) {
                 icon
                     .frame(width: SidebarMetrics.rail)
+                    .overlay(alignment: .bottomTrailing) {
+                        AgentDot(light: light)
+                            .offset(x: 1, y: 2.5)
+                    }
                     .padding(.trailing, SidebarMetrics.railGap - 1)
                 Text(node.name)
                     .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
@@ -88,7 +94,10 @@ struct FileTreeRowView: View {
         .help(folder.map { $0.isEmpty ? node.name : "\($0)/\(node.name)" } ?? node.name)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(node.name)
-        .accessibilityValue(node.isFolder ? (row.isExpanded ? "Expanded" : "Collapsed") : folder ?? "")
+        .accessibilityValue(
+            [node.isFolder ? (row.isExpanded ? "Expanded" : "Collapsed") : folder, AgentDot.words(for: light)]
+                .compactMap(\.self).joined(separator: ", ")
+        )
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction(.default, onPress)
         .accessibilityActions { menu }

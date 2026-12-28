@@ -63,6 +63,18 @@ extension ShellModel {
         showsBeside  = true
     }
 
+    /// Shows a comment on some lines in the chat it is in, or what was answered to it.
+    func show(_ comment: CodeComment) {
+        guard let chat = comment.conversationID, let message = comment.messageID else { return }
+
+        if conversation.conversationID != chat {
+            sidebar.selectThread(chat)
+            openSelectedThread()
+        }
+        revealChat()
+        conversation.transcript.revealQuoted(message)
+    }
+
     /// Has the next words go to the chat, wherever it is.
     func focusComposer() {
         revealChat()

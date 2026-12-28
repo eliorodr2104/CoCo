@@ -45,12 +45,12 @@ nonisolated enum RowPreparation {
                 measured[key] = size
                 return size
             }
-            let quotes = item.quotes.map { quote in
+            let limit  = RowGeometry.quoteWidthLimit(for: item.kind, rowWidth: width, style: style)
+            let quotes = zip(item.quotes, quoteExcerpts(item.quotes, width: limit, style: style)).map { quote, excerpt in
                 quoteSize(
                     quote,
-                    lines: quoteLines(among: item.quotes),
-                    of: item.kind,
-                    rowWidth: width,
+                    excerpt: excerpt,
+                    width: limit,
                     style: style,
                     cache: cache,
                     measured: &measured
@@ -82,33 +82,47 @@ nonisolated enum RowPreparation {
 
     private static func quoteSize(
         _ quote: MessageQuote,
-        lines: Int,
-        of kind: TranscriptItem.Kind,
-        rowWidth: CGFloat,
+        excerpt: (text: NSAttributedString, lines: Int),
+        width limit: CGFloat,
         style: TranscriptStyle,
         cache: LayoutMeasurementCache,
         measured: inout [LayoutMeasurementCache.Key: CGSize]
     ) -> RowQuote.Size {
-        let limit = RowGeometry.quoteWidthLimit(for: kind, rowWidth: rowWidth, style: style)
-        func size(of text: NSAttributedString, lines: Int) -> CGSize {
+        func size(of text: NSAttributedString, lines: Int, role: PreparedText.Role = .caption) -> CGSize {
             var content = PreparedBlock(kind: .quote)
-            content.append(text.string, role: .caption)
+            content.append(text.string, role: role)
             let key = LayoutMeasurementCache.Key(content: content, width: limit, style: style, lines: lines)
             if let known = cache.size(for: key) ?? measured[key] { return known }
             let size = measure(text, width: limit, maximumLines: lines)
             measured[key] = size
             return size
         }
+        // The same words in the fonts of code are of another size.
+        var text = size(of: excerpt.text, lines: excerpt.lines, role: quote.anchor == nil ? .caption : .code)
+        if quote.anchor != nil { text.height += RowQuote.codeGap }
         return RowQuote.Size(
-            text: size(of: quoteExcerpt(quote, style: style), lines: lines),
+            text: text,
             width: limit,
             note: quote.note.map { size(of: quoteNote($0, style: style), lines: 0) }
         )
     }
 
-    /// Several quotes keep to a line each, so the message under them stays in sight.
-    static func quoteLines(among quotes: [MessageQuote]) -> Int {
-        quotes.count > 1 ? 1 : RowGeometry.quoteLines
+    /// The start of each quote, in no more lines than that, where 0 is as many as it has. Several keep to a line each, so the
+    /// message under them stays in sight.
+    static func quoteExcerpts(
+        _ quotes: [MessageQuote],
+        width: CGFloat,
+        style: TranscriptStyle
+    ) -> [(text: NSAttributedString, lines: Int)] {
+        let isAlone = quotes.count == 1
+        let marks   = CommentMark.marks(of: quotes)
+        return quotes.map { quote in
+            if let anchor = quote.anchor {
+                (commentExcerpt(on: quote.text, at: anchor, mark: marks[quote.id], isAlone: isAlone, width: width, style: style), 0)
+            } else {
+                (quoteExcerpt(quote, style: style), isAlone ? RowGeometry.quoteLines : 1)
+            }
+        }
     }
 
     static func quoteNote(
@@ -125,16 +139,15 @@ nonisolated enum RowPreparation {
         )
     }
 
-    static func quoteExcerpt(
+    private static func quoteExcerpt(
         _ quote: MessageQuote,
-        style: TranscriptStyle,
-        color: NSColor = TranscriptColors.quoteText
+        style: TranscriptStyle
     ) -> NSAttributedString {
         NSAttributedString(
             string: quote.excerpt,
             attributes: [
                 .font: style.textFont(ofSize: style.quotePointSize),
-                .foregroundColor: color,
+                .foregroundColor: TranscriptColors.quoteText,
             ]
         )
     }

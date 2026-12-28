@@ -8,11 +8,13 @@ struct QuotePassageText: View {
     /// From the bar beside the words to them.
     static let indent: CGFloat = 11
 
-    let text: String
+    let text  : String
+    /// The lines of a file, and not words.
+    var isCode = false
 
     var body: some View {
         Text(text)
-            .font(.system(size: 13))
+            .font(.system(size: isCode ? 12 : 13, design: isCode ? .monospaced : .default))
             .foregroundStyle(Color(ComposerBox.quietLabel))
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.leading, Self.inset + Self.indent)

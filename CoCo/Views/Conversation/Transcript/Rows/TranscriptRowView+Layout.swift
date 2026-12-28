@@ -8,16 +8,18 @@ extension TranscriptRowView {
         of row: PreparedRow,
         style : TranscriptStyle
     ) -> [(text: TextStack, note: TextStack?)] {
-        let lines = RowPreparation.quoteLines(among: row.item.quotes)
+        // As wide as it was measured.
+        let width    = row.geometry.quotes.first?.text.width ?? 0
+        let excerpts = RowPreparation.quoteExcerpts(row.item.quotes, width: width, style: style)
 
-        return zip(row.item.quotes, row.geometry.quotes).map { quote, place in
+        return zip(zip(row.item.quotes, excerpts), row.geometry.quotes).map { quoted, place in
             (
                 text: RowPreparation.textStack(
-                    RowPreparation.quoteExcerpt(quote, style: style),
+                    quoted.1.text,
                     width       : place.text.width,
-                    maximumLines: lines
+                    maximumLines: quoted.1.lines
                 ),
-                note: quote.note.map { note in
+                note: quoted.0.note.map { note in
                     RowPreparation.textStack(
                         RowPreparation.quoteNote(note, style: style),
                         width: place.text.width

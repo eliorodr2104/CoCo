@@ -200,4 +200,33 @@ struct LineMergeTests {
     func movesRanges(edited: NSRange, delta: Int, expected: NSRange) {
         #expect(NSRange(location: 10, length: 5).moved(over: edited, by: delta) == expected)
     }
+
+    @Test("A selection stays in its line as others write that anew, on its words where they still are", arguments: [
+        // Before what is other in the line, after it, and at the end.
+        ("let| total = a + b\n", "let| total: Int = a + b\n"),
+        ("let total = a| + b\n", "let total: Int = a| + b\n"),
+        ("let total = a + b|\n", "let total: Int = a + b|\n"),
+        // Within it.
+        ("let co|unt = 1\n", "let nu|mber = 1\n"),
+        ("let sto|rage = 1\n", "let a| = 1\n"),
+        ("let ab|c = 1\n", "let 🚀|🚀 = 1\n"),
+        ("let a|bc = 1\n", "let |🚀🚀 = 1\n"),
+        ("let ‹to›tal = 1\n", "let ‹am›ount = 1\n"),
+        // All of the lines moved in, two of them gone, more of them come, and none left.
+        ("if a {\nb|c()\n}\n", "    if a {\n        b|c()\n    }\n"),
+        ("‹if a {\nbc›()\n}\n", "‹    if a {\n        bc›()\n    }\n"),
+        ("one\ntwo\nth|ree\n", "1|\n"),
+        ("on|e\n", "si|x\ntwo\none\n"),
+        ("‹on›e\n", "|"),
+    ])
+    func movesSelections(before: String, after: String) {
+        // The same lines between others, so it is seen to be counted from where they begin.
+        let page = MarkedPage("first\n" + before + "last\n")
+        let edit = TextEdit(
+            range: NSRange(location: 6, length: (page.text as NSString).length - 11),
+            text : MarkedPage(after).text
+        )
+        let over = TextEdit(range: NSRange(location: 0, length: 0), text: "🚀\n")
+        #expect(page.after([over, edit]) == MarkedPage("🚀\nfirst\n" + after + "last\n"))
+    }
 }

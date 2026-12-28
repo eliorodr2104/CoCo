@@ -16,7 +16,7 @@ struct ConversationComposer: View {
     let onStop       : () -> Void
     let onAttach     : ([AttachmentSource]) -> Void
     var onSendNow    : (UUID) -> Void = { _ in }
-    var onRevealQuote: (UUID) -> Void = { _ in }
+    var onRevealQuote: (MessageQuote) -> Void = { _ in }
     /// The card where a quote is written, when there is one.
     var quoteCard    : QuoteCardModel?
     /// The changes over the composer, when there is a project to have them.
@@ -494,12 +494,15 @@ struct ConversationComposer: View {
         [viewModel, samples].compactMap { $0?.acceptedSteer }
     }
 
+    /// Passages of messages and comments on files. A failure has a strip of its own, and pieces are among the words.
+    nonisolated private static func isInStrip(_ quote: MessageQuote) -> Bool { !quote.isBlock && !quote.isFailure }
+
     /// Never more than two rows at rest: the next message to leave, and what the draft replies to.
     private var strips: some View {
         let waiting = model { !$0.outgoing.isEmpty }
-        let quoted  = model { $0.draftQuotes.contains { $0.kind == .passage } }
+        let quoted  = model { $0.draftQuotes.contains(where: Self.isInStrip) }
         let isReal  = waiting === viewModel
-        let quotes  = (quoteCard?.shownQuotes(in: quoted) ?? quoted.draftQuotes).filter { $0.kind == .passage }
+        let quotes  = (quoteCard?.shownQuotes(in: quoted) ?? quoted.draftQuotes).filter(Self.isInStrip)
         let failing = model { $0.offeredFailure != nil || $0.draftQuotes.contains(where: \.isFailure) }
         let failures = FailureStrip.Contents(failing)
 
@@ -513,9 +516,7 @@ struct ConversationComposer: View {
                 onEdit   : { quote, frame in
                     edit(quote, at: frame, in: quoted)
                 },
-                onReveal : { quote in
-                    onRevealQuote(quote.messageID)
-                },
+                onReveal : onRevealQuote,
                 onRemove : { quote in
                     quoted.removeQuote(id: quote.id)
                 }
@@ -535,7 +536,7 @@ struct ConversationComposer: View {
                     onEdit  : { failure, frame in
                         edit(failure, at: frame, in: failing)
                     },
-                    onReveal: { onRevealQuote($0.messageID) },
+                    onReveal: onRevealQuote,
                     onRemove: { failures.isOffer ? failing.declineOffer() : failing.removeQuote(id: $0.id) }
                 )
             } above: {

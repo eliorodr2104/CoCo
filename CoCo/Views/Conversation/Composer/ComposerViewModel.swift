@@ -752,6 +752,16 @@ final class ComposerViewModel {
         onDraftChanged?()
     }
 
+    /// Takes the comments on code out of the draft, to go in a message of their own. What is being written stays.
+    func takeComments() -> [MessageQuote] {
+        let taken = draftQuotes.filter { $0.anchor != nil && $0.note != nil }
+        guard !taken.isEmpty else { return [] }
+
+        draftQuotes.removeAll(where: taken.contains)
+        onDraftChanged?()
+        return taken
+    }
+
     /// Increments the focus request counter so the hosted field becomes first responder.
     func requestFocus() {
         focusRequest += 1

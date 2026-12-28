@@ -38,6 +38,10 @@ final class EditorWorkspace {
     @ObservationIgnored
     var activeAgent: (URL) -> ModelProvider? = { _ in nil }
 
+    /// What was said of the files' lines, for them to show.
+    @ObservationIgnored
+    var comments: CodeComments?
+
     let files: EditorFileStore
 
     init(files: EditorFileStore) {
@@ -59,7 +63,7 @@ final class EditorWorkspace {
             return
         }
 
-        let new = EditorSession(folder: folder, files: files)
+        let new = EditorSession(folder: folder, files: files, comments: comments)
         new.activeAgent = { [weak self] in self?.activeAgent(folder) }
         sessions[key] = new
         session       = new

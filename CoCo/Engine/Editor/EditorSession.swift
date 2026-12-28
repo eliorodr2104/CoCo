@@ -21,15 +21,18 @@ final class EditorSession {
     @ObservationIgnored
     var activeAgent: () -> ModelProvider? = { nil }
 
-    private let files: EditorFileStore
+    private let files   : EditorFileStore
+    private let comments: CodeComments?
 
     init(
-        folder: URL,
-        files : EditorFileStore
+        folder  : URL,
+        files   : EditorFileStore,
+        comments: CodeComments? = nil
     ) {
-        self.folder = folder
-        self.files  = files
-        self.tree   = FileTreeModel(folder: folder)
+        self.folder   = folder
+        self.files    = files
+        self.comments = comments
+        self.tree     = FileTreeModel(folder: folder)
     }
 
     var active : EditorDocument? { document(activeID) }
@@ -40,6 +43,11 @@ final class EditorSession {
 
     private func document(_ id: EditorDocument.ID?) -> EditorDocument? {
         tabs.first { $0.id == id }
+    }
+
+    /// Who is at which of the open files, by where they are.
+    var lights: [String: HunkGlow.Light] {
+        tabs.reduce(into: [:]) { lights, tab in lights[tab.path] = tab.glow.latest }
     }
 
     /// Shows a file in its tab, or in a new one beside the tab that is shown, on a line counted from 1 if there is one,
@@ -58,7 +66,7 @@ final class EditorSession {
             return
         }
 
-        let document = EditorDocument(url: url, folder: folder, files: files)
+        let document = EditorDocument(url: url, folder: folder, files: files, comments: comments)
         document.activeAgent = { [weak self] in self?.activeAgent() }
         tabs.insert(document, at: tabs.firstIndex { $0.id == activeID }.map { $0 + 1 } ?? tabs.count)
         show(document, line: line, column: column)
