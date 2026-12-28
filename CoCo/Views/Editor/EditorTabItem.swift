@@ -6,7 +6,9 @@ struct EditorTabItem: View {
 
     static let height: CGFloat = 28
     private static let nameWidth: CGFloat = 200
-    private static let shape = CoCoRadii.shape(CoCoRadii.control - 1)
+    /// What a tab that is not chosen has under it, and has where the pointer is.
+    static let quietFill = 0.03
+    static let hoverFill = 0.07
 
     /// What there is to say of the file, in the place of the ×.
     enum Mark: Hashable {
@@ -46,6 +48,10 @@ struct EditorTabItem: View {
     @State
     private var isHovered = false
 
+    /// The pointer is on the × itself.
+    @State
+    var isCloseHovered = false
+
     @FocusState
     private var isCloseFocused: Bool
 
@@ -54,6 +60,12 @@ struct EditorTabItem: View {
 
     @Environment(\.cocoTheme)
     private var theme
+
+    @Environment(\.colorScheme)
+    private var colorScheme
+
+    @Environment(\.accessibilityReduceMotion)
+    private var reducesMotion
 
     private var offersClose: Bool { isHovered || isCloseFocused || (isChosen && mark == nil) }
 
@@ -71,7 +83,7 @@ struct EditorTabItem: View {
                     }
                     Text(name)
                         .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(isChosen ? .primary : .secondary)
+                        .foregroundStyle(isChosen ? Color.primary : SidebarInk.quiet)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .frame(maxWidth: Self.nameWidth, alignment: .leading)
@@ -91,30 +103,43 @@ struct EditorTabItem: View {
                     Image(systemName: "xmark")
                         .font(.system(size: 8, weight: .bold))
                         // Clear, not gone: the keyboard and VoiceOver always find it.
-                        .foregroundStyle(offersClose ? AnyShapeStyle(.secondary) : AnyShapeStyle(.clear))
+                        .foregroundStyle(isCloseHovered ? Color.primary : SidebarInk.quiet.opacity(offersClose ? 1 : 0))
                         .frame(width: 16, height: 16)
+                        .background {
+                            Circle()
+                                .fill(Color.primary.opacity(0.14))
+                                .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5)
+                                .opacity(isCloseHovered ? 1 : 0)
+                        }
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .onHover { isCloseHovered = $0 }
+                .animation(reducesMotion ? nil : .easeOut(duration: 0.14), value: isCloseHovered)
                 .focused($isCloseFocused)
                 .help("Close \(name)")
                 .accessibilityLabel("Close \(name)")
             }
             .frame(width: 16, height: 16)
         }
-        .padding(.leading, 9)
-        .padding(.trailing, 6)
+        .padding(.leading, 12)
+        .padding(.trailing, 7)
         .frame(height: Self.height)
         .background {
             if isChosen {
-                Self.shape
-                    .fill(Color.primary.opacity(appearsActive ? SidebarInk.selectedFill : 0.07))
-                    .strokeBorder(Color.primary.opacity(0.08))
+                Capsule()
+                    .fill(SettingsInk.thumb(in: colorScheme).opacity(appearsActive ? 1 : 0.7))
+                    .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5)
+                    .shadow(color: .black.opacity(0.12), radius: 0.5, y: 0.5)
                     .matchedGeometryEffect(id: "chosen", in: capsule)
-            } else if isHovered {
-                Self.shape.fill(Color.primary.opacity(0.05))
+            } else {
+                Capsule()
+                    .fill(Color.primary.opacity(isHovered ? Self.hoverFill : Self.quietFill))
+                    .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
             }
         }
+        // The capsule goes under the names on its way.
+        .zIndex(isChosen ? -1 : 0)
         .fixedSize(horizontal: true, vertical: false)
         .onHover { isHovered = $0 }
         .contextMenu {

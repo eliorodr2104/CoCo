@@ -30,5 +30,14 @@ nonisolated struct EditorStyle: Sendable, Hashable {
         let colors = theme.prominent(in: appearance)
         return (NSColor(colors.fill.resolve(in: environment)), NSColor(colors.ink.resolve(in: environment)))
     }
+
+    /// Of a quiet button beside the text: clear enough for the ground to come through, with a hairline around it.
+    var glass: (fill: NSColor, edge: NSColor, ink: NSColor) {
+        var environment = EnvironmentValues()
+        environment.colorScheme = appearance
+
+        func ink(_ opacity: Double) -> NSColor { NSColor(Color.primary.opacity(opacity).resolve(in: environment)) }
+        return (ink(0.1), ink(0.22), ink(1))
+    }
 }
 #endif

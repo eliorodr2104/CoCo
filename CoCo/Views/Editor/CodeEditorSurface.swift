@@ -641,7 +641,7 @@ final class CodeEditorSurface: EditorSurface {
         scroll.backgroundColor = NSColor(palette.ground)
         numbers.codeFont       = style.font
         numbers.ground         = textView.wrapLines ? nil : scroll.backgroundColor
-        numbers.button         = style.button
+        numbers.button         = style.glass
         marks.paint(palette)
         lights.paint(style)
         // All in sight is laid out again after this.

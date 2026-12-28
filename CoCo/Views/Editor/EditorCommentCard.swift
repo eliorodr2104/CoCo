@@ -52,7 +52,9 @@ struct EditorCommentCard: View {
         .frame(width: boxWidth, alignment: .leading)
         .background { ground }
         .overlay { CoCoRadii.shape(Self.radius).strokeBorder(.primary.opacity(0.08)) }
-        .opacity(isShown || reducesMotion ? 1 : 0)
+        .modifier(PaperPeel(progress: isShown || reducesMotion ? 1 : 0))
+        // With its shadow, which would be seen through it otherwise. It is there long before it lies flat.
+        .animation(.easeOut(duration: 0.1)) { $0.opacity(isShown || reducesMotion ? 1 : 0) }
         .padding(.leading, inset - Self.margin)
         .padding(.top, 6)
         .padding(.bottom, 10)
@@ -72,7 +74,7 @@ struct EditorCommentCard: View {
         .environment(\.cocoTheme, style.theme)
         .environment(\.colorScheme, style.appearance)
         .onAppear {
-            withAnimation(.easeOut(duration: 0.18)) { isShown = true }
+            withAnimation(reducesMotion ? nil : PaperPeel.motion) { isShown = true }
         }
         .onChange(of: comment.stage) { _, stage in
             guard stage == .answered else { return }

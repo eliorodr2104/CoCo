@@ -1,17 +1,23 @@
 #if os(macOS)
 import SwiftUI
 
-/// The open files in a row over the text, which scrolls once they are too many, and what there is to know of the one that
-/// is shown.
+/// The open files in a row over the text, which scrolls once they are too many, and what there is to do in the one that is
+/// shown. They lie in a band of their own, which keeps them apart from the text.
 struct EditorTabBar: View {
 
-    static let height: CGFloat = EditorTabItem.height + 8
+    /// Around the tabs, in the band.
+    private static let padding: CGFloat = 3
+    /// Over which those that go on out of sight fade.
+    private static let edge   : CGFloat = 16
 
-    /// Before the first tab and after the last, and over which those that go on out of sight fade.
-    private static let edge: CGFloat = 12
+    static let height: CGFloat = EditorTabItem.height + 2 * padding
 
     let session : EditorSession
     let onReveal: (URL) -> Void
+
+    /// Whether there are more, before those in sight and after them.
+    @State
+    private var hidden = Hidden()
 
     @Namespace
     private var capsule
@@ -24,9 +30,12 @@ struct EditorTabBar: View {
             tabs
             if let document = session.active, document.phase == .open {
                 EditorDocumentStatus(document: document)
-                    .padding(.trailing, 16)
             }
         }
+        .background(Color.primary.opacity(SettingsInk.track), in: Capsule())
+        .overlay { Capsule().strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5) }
+        .padding(.horizontal, 8)
+        .padding(.bottom, 6)
     }
 
     private var tabs: some View {
@@ -53,15 +62,20 @@ struct EditorTabBar: View {
                 }
                 .frame(height: Self.height)
                 .animation(reducesMotion ? nil : .smooth(duration: 0.22), value: session.tabs.map(\.id))
-                .animation(reducesMotion ? nil : .smooth(duration: 0.22), value: session.activeID)
+                .animation(reducesMotion ? nil : .spring(duration: 0.28, bounce: 0.12), value: session.activeID)
             }
-            .contentMargins(.horizontal, Self.edge, for: .scrollContent)
+            .contentMargins(.horizontal, Self.padding, for: .scrollContent)
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .onScrollGeometryChange(for: Hidden.self) { scroll in
+                Hidden(before: scroll.visibleRect.minX > 1, after: scroll.visibleRect.maxX < scroll.contentSize.width - 1)
+            } action: { hidden = $1 }
             .mask {
                 HStack(spacing: 0) {
-                    LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: Self.edge)
+                    LinearGradient(colors: [hidden.before ? .clear : .black, .black], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: Self.edge)
                     Color.black
-                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: Self.edge)
+                    LinearGradient(colors: [.black, hidden.after ? .clear : .black], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: Self.edge)
                 }
             }
             .onChange(of: session.activeID, initial: true) { old, new in
@@ -73,6 +87,12 @@ struct EditorTabBar: View {
         .frame(height: Self.height)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Open files")
+    }
+
+    private nonisolated struct Hidden: Equatable {
+
+        var before = false
+        var after  = false
     }
 
     static func copy(_ path: String) {

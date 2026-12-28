@@ -151,6 +151,22 @@ class EditorBench {
         [view as? View].compactMap(\.self) + view.subviews.flatMap { views(type, under: $0) }
     }
 
+    /// What there is to press in a view, as VoiceOver has it.
+    func controls(_ role: NSAccessibility.Role, in view: () -> NSView) -> [AnyObject] {
+        // SwiftUI tells of it only while somebody listens. Nothing else runs until nobody does again.
+        func listen(_ isOn: Bool) {
+            let set = NSSelectorFromString("accessibilitySetValue:forAttribute:")
+            NSApplication.shared.perform(set, with: NSNumber(value: isOn), with: "AXEnhancedUserInterface")
+        }
+        func controls(in element: AnyObject) -> [AnyObject] {
+            (element.accessibilityRole?() == role ? [element] : [])
+                + (element.accessibilityChildren?() ?? []).flatMap { controls(in: $0 as AnyObject) }
+        }
+        listen(true)
+        defer { listen(false) }
+        return controls(in: view())
+    }
+
     func place(of view: NSView, in surface: CodeEditorSurface) -> CGRect {
         surface.canvas.convert(view.bounds, from: view)
     }

@@ -1,14 +1,18 @@
 #if os(macOS)
 import SwiftUI
 
-/// What there is to know of the file that is shown, beside the tabs: whether there are lines to choose between, which is
-/// what its saving waits for, what an agent changed that can be taken back, and its language.
+/// What there is to do in the file that is shown, beside the tabs: whether there are lines to choose between, which is
+/// what its saving waits for, and what an agent changed that can be taken back.
+///
+/// It takes no room where there is nothing, but stays there to say so once there is.
 struct EditorDocumentStatus: View {
 
     let document: EditorDocument
 
     @Environment(\.cocoTheme)
     private var theme
+
+    private var isEmpty: Bool { document.offered.isEmpty && document.conflicts.isEmpty }
 
     var body: some View {
         let changes = document.offered
@@ -39,11 +43,12 @@ struct EditorDocumentStatus: View {
                 .help("The same lines were changed here and outside. Show the next ones. The file is saved once you choose.")
                 .accessibilityHint("Goes to the next lines that were changed here and outside")
             }
-            language
         }
         .font(.system(size: 11, weight: .medium))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(SidebarInk.quiet)
         .fixedSize()
+        .padding(.leading, isEmpty ? 0 : 10)
+        .padding(.trailing, isEmpty ? 0 : 14)
         .onChange(of: document.conflicts.map(\.id)) { old, new in
             guard let first = document.conflicts.first(where: { !old.contains($0.id) }) else { return }
 
@@ -56,34 +61,6 @@ struct EditorDocumentStatus: View {
             let words = came.count == 1 ? EditorHunkCard.words(for: first) : "\(came.count) changes by \(first.provider?.title ?? "another app")"
             AccessibilityNotification.Announcement(words).post()
         }
-    }
-
-    private var language: some View {
-        let language = document.language
-        let name     = language.isPlain ? "Text" : CodeLanguageStyle.name(forExtension: language.tag)
-
-        return HStack(spacing: 5) {
-            if language.isPlain {
-                Image(systemName: "text.alignleft")
-            } else if let icon = CodeLanguageStyle.image(for: language.tag, pointSize: 11) {
-                Image(nsImage: icon)
-            }
-            Text(name)
-            if language.isBasic {
-                Text("Basic colors")
-                    .fontWeight(.regular)
-                    .foregroundStyle(.tertiary)
-            }
-        }
-        .help(Self.support(of: language, called: name))
-        .accessibilityElement()
-        .accessibilityLabel("Language: \(name)")
-        .accessibilityHint(Self.support(of: language, called: name))
-    }
-
-    static func support(of language: EditorLanguage, called name: String) -> String {
-        if language.isPlain { return "Plain text" }
-        return language.isBasic ? "Only comments, strings and numbers of \(name) have colors" : "\(name) has the colors it has in the chat"
     }
 }
 #endif

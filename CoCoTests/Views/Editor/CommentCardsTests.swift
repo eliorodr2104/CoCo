@@ -97,18 +97,7 @@ final class CommentCardsTests: EditorBench {
 
     /// What there is to press on a card, as VoiceOver has it.
     private func buttons(on comment: CodeComment) -> [AnyObject] {
-        // SwiftUI tells of it only while somebody listens. Nothing else runs until nobody does again.
-        func listen(_ isOn: Bool) {
-            let set = NSSelectorFromString("accessibilitySetValue:forAttribute:")
-            NSApplication.shared.perform(set, with: NSNumber(value: isOn), with: "AXEnhancedUserInterface")
-        }
-        func buttons(in element: AnyObject) -> [AnyObject] {
-            (element.accessibilityRole?() == .button ? [element] : [])
-                + (element.accessibilityChildren?() ?? []).flatMap { buttons(in: $0 as AnyObject) }
-        }
-        listen(true)
-        defer { listen(false) }
-        return buttons(in: show(comment))
+        controls(.button) { show(comment) }
     }
 
     // MARK: Writing
@@ -294,7 +283,8 @@ final class CommentCardsTests: EditorBench {
         #expect(long.height < asked.height + CommentReplyView.maxHeight + 30)
         // What scrolls there leaves the buttons over it alone: under them the card has had 8 more, and 10 under itself.
         let scroll = try #require(views(TranscriptRowView.self, in: surface).first?.enclosingScrollView)
-        #expect(place(of: scroll, in: surface).minY >= asked.maxY - 18)
+        // Where it is once the card lies flat.
+        try await wait { place(of: scroll, in: surface).minY >= asked.maxY - 18 }
         #expect(place(of: scroll, in: surface).maxY <= long.maxY - 10)
         #expect(EditorCommentCard.words(for: comment) == "Claude answered")
 
