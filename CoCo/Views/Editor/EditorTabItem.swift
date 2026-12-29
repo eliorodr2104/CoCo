@@ -2,19 +2,18 @@
 import AppKit
 import SwiftUI
 
-/// The tab of an open file: its icon, its name, and how it stands to the disk, where the pointer finds what closes it.
+/// The tab of an open file: its icon, its name, and how it stands to the disk, where the pointer finds what pins and what
+/// closes it.
 struct EditorTabItem: View {
 
     static let height: CGFloat = 28
     /// What a tab that is not chosen has under it, and has where the pointer is.
     static let quietFill = 0.03
     static let hoverFill = 0.07
-    /// Between the name, the pin and the ×.
+    /// Between the name and what there is to press.
     private static let gap: CGFloat = 4
     /// Between the icon and the name.
     private static let iconGap: CGFloat = 6
-
-    private static let pinWidth: CGFloat = 10
 
     private static let font = NSFont.systemFont(ofSize: 12.5, weight: .medium)
 
@@ -64,8 +63,14 @@ struct EditorTabItem: View {
     @State
     var isCloseHovered = false
 
+    @State
+    private var isPinHovered = false
+
     @FocusState
     private var isCloseFocused: Bool
+
+    @FocusState
+    private var isPinFocused: Bool
 
     @Environment(\.cocoTheme)
     private var theme
@@ -78,29 +83,29 @@ struct EditorTabItem: View {
 
     private var offersClose: Bool { isHovered || isCloseFocused || (isChosen && mark == nil) }
 
+    /// A pinned tab always shows its pin.
+    private var offersPin: Bool { isPinned || isChosen || isHovered || isPinFocused }
+
+    private var pinInk: Color {
+        if isPinHovered || (isPinned && isChosen) { return .primary }
+
+        return SidebarInk.quiet.opacity(offersPin ? 1 : 0)
+    }
+
     var body: some View {
         HStack(spacing: Self.gap) {
             Button(action: onChoose) {
-                HStack(spacing: Self.gap) {
-                    // What there is for the name is known before it is drawn: one that is too long for it has its ellipsis
-                    // from the start, and not only once the tab has settled.
-                    GeometryReader { room in
-                        title(in: room.size.width)
-                            .frame(width: room.size.width, height: room.size.height)
-                    }
-                    // The name before is drawn whole on its way out, from where a shorter one begins, which is further in: what
-                    // goes on past the pin or the × is cut there.
-                    .padding(.trailing, Self.gap)
-                    .clipped()
-                    .padding(.trailing, -Self.gap)
-                    if isPinned {
-                        Image(systemName: "pin.fill")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(isChosen ? Color.primary : SidebarInk.quiet)
-                            .frame(width: Self.pinWidth)
-                            .accessibilityHidden(true)
-                    }
+                // What there is for the name is known before it is drawn: one that is too long for it has its ellipsis
+                // from the start, and not only once the tab has settled.
+                GeometryReader { room in
+                    title(in: room.size.width)
+                        .frame(width: room.size.width, height: room.size.height)
                 }
+                // The name before is drawn whole on its way out, from where a shorter one begins, which is further in: what
+                // goes on past the pin is cut there.
+                .padding(.trailing, Self.gap)
+                .clipped()
+                .padding(.trailing, -Self.gap)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -109,30 +114,35 @@ struct EditorTabItem: View {
             .accessibilityValue([isPinned ? "Pinned" : nil, mark?.words, AgentDot.words(for: light)].compactMap(\.self).joined(separator: ", "))
             .accessibilityAddTraits(isChosen ? .isSelected : [])
 
-            ZStack {
-                if let mark, !offersClose { sign(mark) }
-                Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 8, weight: .bold))
-                        // Clear, not gone: the keyboard and VoiceOver always find it.
-                        .foregroundStyle(isCloseHovered ? Color.primary : SidebarInk.quiet.opacity(offersClose ? 1 : 0))
-                        .frame(width: 16, height: 16)
-                        .background {
-                            Circle()
-                                .fill(Color.primary.opacity(0.14))
-                                .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5)
-                                .opacity(isCloseHovered ? 1 : 0)
-                        }
-                        .contentShape(Rectangle())
+            // The pin keeps its place where it is not seen, so the name is not cut anew as it comes and goes.
+            HStack(spacing: 0) {
+                control(isLit: isPinHovered, action: onPin) {
+                    Image(systemName: isPinned ? "pin.fill" : "pin")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(pinInk)
+                        .contentTransition(reducesMotion ? .opacity : .symbolEffect(.replace))
+                        .animation(reducesMotion ? nil : .default, value: isPinned)
                 }
-                .buttonStyle(.plain)
-                .onHover { isCloseHovered = $0 }
-                .animation(reducesMotion ? nil : .easeOut(duration: 0.14), value: isCloseHovered)
-                .focused($isCloseFocused)
-                .help("Close \(name)")
-                .accessibilityLabel("Close \(name)")
+                .onHover { isPinHovered = $0 }
+                .focused($isPinFocused)
+                .help(isPinned ? "Unpin Tab" : "Pin Tab")
+                .accessibilityLabel(isPinned ? "Unpin Tab" : "Pin Tab")
+
+                ZStack {
+                    if let mark, !offersClose { sign(mark) }
+                    control(isLit: isCloseHovered, action: onClose) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 8, weight: .bold))
+                            // Clear, not gone: the keyboard and VoiceOver always find it.
+                            .foregroundStyle(isCloseHovered ? Color.primary : SidebarInk.quiet.opacity(offersClose ? 1 : 0))
+                    }
+                    .onHover { isCloseHovered = $0 }
+                    .focused($isCloseFocused)
+                    .help("Close \(name)")
+                    .accessibilityLabel("Close \(name)")
+                }
+                .frame(width: 16, height: 16)
             }
-            .frame(width: 16, height: 16)
         }
         .padding(.leading, 12)
         .padding(.trailing, 7)
@@ -165,6 +175,23 @@ struct EditorTabItem: View {
         .accessibilityElement(children: .contain)
     }
 
+    /// What there is to press at the end of the tab, with a round light behind it under the pointer.
+    private func control(isLit: Bool, action: @escaping () -> Void, @ViewBuilder symbol: () -> some View) -> some View {
+        Button(action: action) {
+            symbol()
+                .frame(width: 16, height: 16)
+                .background {
+                    Circle()
+                        .fill(Color.primary.opacity(0.14))
+                        .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5)
+                        .opacity(isLit ? 1 : 0)
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .animation(reducesMotion ? nil : .easeOut(duration: 0.14), value: isLit)
+    }
+
     /// The icon and the name, in the middle of `width`.
     private func title(in width: CGFloat) -> some View {
         let icon = FileExtensionIcon.image(forExtension: (name as NSString).pathExtension, pointSize: 13)
@@ -188,7 +215,7 @@ struct EditorTabItem: View {
                 maxWidth : max(left + Self.gap, 0)
             )
             // The room it keeps for its letters, which the icon is not to be pushed by. No more of it than there
-            // is before the pin or the ×, or a name that is cut to fit would end under that.
+            // is before the pin, or a name that is cut to fit would end under that.
             .padding(.trailing, -Self.gap)
             // Clicks are for the tab.
             .allowsHitTesting(false)

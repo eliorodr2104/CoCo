@@ -5,7 +5,7 @@ import SwiftUI
 import Testing
 @testable import CoCo
 
-/// The tab of a file: what is at its end, and what the × does under the pointer.
+/// The tab of a file: what is at its end, what the × does under the pointer, and what the pin does when pressed.
 @MainActor
 @Suite("Editor tabs", .serialized, .timeLimit(.minutes(1)))
 final class EditorTabItemTests: EditorBench {
@@ -53,7 +53,7 @@ final class EditorTabItemTests: EditorBench {
     }
 
     /// What is drawn at the end of a tab, 16 points wide and 7 from its edge, by how far it is from the middle. The pin is
-    /// before that, 10 points wide and 4 apart.
+    /// just before that, as wide.
     private func end(of tab: Tab, from edge: CGFloat = 15) throws -> (middle: [NSColor], ring: [NSColor]) {
         let view  = show(tab)
         let image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
@@ -97,7 +97,7 @@ final class EditorTabItemTests: EditorBench {
         #expect(Set(widths.map(\.width)).count == 1 && Set(widths.map(\.height)) == [EditorTabItem.height])
     }
 
-    @Test("A long name that gives way to a short one is never seen past the pin or the ×, and none is cut at rest", arguments: [
+    @Test("A long name that gives way to a short one is never seen past the pin, and none is cut at rest", arguments: [
         EditorTabLayout.minimumTabWidth, 240, 480,
     ], [false, true])
     func longToShort(width: CGFloat, isPinned: Bool) throws {
@@ -111,9 +111,9 @@ final class EditorTabItemTests: EditorBench {
         window.layoutIfNeeded()
         let label = try #require(views(MetalBlurText.RenderView.self, under: host).first)
         let metal = try #require(label.layer?.sublayers?.compactMap { $0 as? CAMetalLayer }.first)
-        // The × is 16 points wide, 7 from the end, and the pin before it 10, 4 apart. Half a point is for what is rounded
-        // to pixels.
-        let close = width - (isPinned ? 37 : 23) + 0.5
+        // The × and the pin before it are 16 points wide each, 7 from the end, pinned or not. Half a point is for what is
+        // rounded to pixels.
+        let close = width - 39 + 0.5
         func place() -> CGRect { host.convert(label.bounds, from: label).insetBy(dx: 0.1, dy: 0.1) }
         func sight() -> CGRect { host.convert(label.visibleRect, from: label) }
         #expect(place().maxX <= close && sight().contains(place()))
@@ -148,11 +148,11 @@ final class EditorTabItemTests: EditorBench {
         // There are 6 points around the letters.
         let drawn = metal.frame.width - 12
         #expect(drawn > 0 && drawn <= label.bounds.width + 0.5)
-        let close = width - (isPinned ? 37 : 23) + 0.5
+        let close = width - 39 + 0.5
         #expect(host.convert(label.bounds, from: label).maxX <= close)
     }
 
-    @Test("A pinned tab has a pin beside the ×, or beside what there is to say of its file, and VoiceOver tells of it", arguments: [
+    @Test("The pin is filled on a pinned tab, hollow on the chosen one, on no other at rest, and VoiceOver tells of it", arguments: [
         ColorScheme.light, .dark,
     ])
     func pin(scheme: ColorScheme) throws {
@@ -160,7 +160,8 @@ final class EditorTabItemTests: EditorBench {
             for isChosen in [true, false] {
                 let loose  = Tab(mark: mark, isChosen: isChosen, scheme: scheme)
                 let pinned = Tab(mark: mark, isChosen: isChosen, isPinned: true, scheme: scheme)
-                #expect(try end(of: pinned, from: 32).middle != end(of: loose, from: 32).middle)
+                #expect(try end(of: pinned, from: 31).middle != end(of: loose, from: 31).middle)
+                #expect(try (Set(end(of: loose, from: 31).middle).count == 1) == !isChosen)
                 #expect(try end(of: pinned).middle == end(of: loose).middle)
                 #expect(show(pinned).fittingSize == show(loose).fittingSize)
             }
@@ -170,11 +171,40 @@ final class EditorTabItemTests: EditorBench {
         #expect(value as? String == "Pinned, Not saved yet")
     }
 
-    @Test("VoiceOver finds the file and what closes it, whether the × can be seen or not")
+    @Test("Pressing the pin pins the file and pressing it again lets it go, and the tab that is shown stays")
+    func pinPress() async throws {
+        let project = try ProjectFolder(["a.txt": "a\n", "b.txt": "b\n"])
+        let session = EditorSession(folder: project.root, files: EditorFileStore())
+        session.open(project.url("a.txt"))
+        let document = try #require(session.active)
+        document.isPinned = true
+        session.open(project.url("b.txt"))
+        document.isPinned = false
+        let chosen = session.activeID
+        try #require(session.tabs.count == 2 && chosen != document.id)
+        let view = NSHostingView(rootView: EditorTabBar(session: session, onReveal: { _ in }).frame(width: 500))
+        window.setContentSize(CGSize(width: 500, height: 60))
+        window.contentView = view
+
+        /// The pin of the first tab.
+        func press(_ label: String) throws {
+            window.layoutIfNeeded()
+            let pin = try #require(controls(.button) { view }.first { ($0.accessibilityLabel?() ?? "").lowercased().hasSuffix("pin tab") })
+            #expect(pin.accessibilityLabel?() == label)
+            #expect(pin.accessibilityPerformPress?() == true)
+        }
+        try press("Pin Tab")
+        try await wait { document.isPinned }
+        try press("Unpin Tab")
+        try await wait { !document.isPinned }
+        #expect(session.tabs.count == 2 && session.activeID == chosen)
+    }
+
+    @Test("VoiceOver finds the file, what pins it and what closes it, whether they can be seen or not")
     func labels() {
         for tab in [Tab(mark: nil, isChosen: true), Tab(mark: .edited, isChosen: true), Tab(mark: nil, isChosen: false)] {
             let buttons = controls(.button) { show(tab) }
-            #expect(buttons.map { $0.accessibilityLabel?() } == ["Notes.swift", "Close Notes.swift"])
+            #expect(buttons.map { $0.accessibilityLabel?() } == ["Notes.swift", "Pin Tab", "Close Notes.swift"])
         }
     }
 
