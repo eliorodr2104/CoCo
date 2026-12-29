@@ -79,27 +79,17 @@ struct ShortcutsSettingsView: View {
         withCommand ? "⌘↩" : "↩"
     }
 
-    /// Two keys to choose from, in the box of a `ShortcutRecorderButton`.
+    /// Two keys to choose from, as a native menu picker matching `ShortcutRecorderButton`'s width.
     private func sendKeyPicker(_ sendsWithCommandReturn: Binding<Bool>) -> some View {
         let title = ShortcutAction.sendMessage.title
         let key   = Self.sendKey(withCommand: sendsWithCommandReturn.wrappedValue)
 
-        return Menu {
-            Picker(title, selection: sendsWithCommandReturn) {
-                ForEach([false, true], id: \.self) { Text(Self.sendKey(withCommand: $0)).tag($0) }
-            }
-            .pickerStyle(.inline)
-            .labelsHidden()
-        } label: {
-            Text(key)
-                .font(.callout.weight(.medium).monospacedDigit())
-                // The recorder's 96, less the room the menu's chevron takes.
-                .frame(minWidth: 72)
+        return Picker(title, selection: sendsWithCommandReturn) {
+            ForEach([false, true], id: \.self) { Text(Self.sendKey(withCommand: $0)).tag($0) }
         }
-        .menuStyle(.button)
-        .buttonStyle(.bordered)
+        .pickerStyle(.menu)
         .tint(.primary)
-        .fixedSize()
+        .frame(width: 112)
         .help("Choose the key that sends a message")
         .accessibilityLabel("\(title) shortcut")
         .accessibilityValue(key)
