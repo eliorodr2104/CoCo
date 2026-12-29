@@ -30,6 +30,10 @@ struct FileTreeRowView: View {
     @State
     private var isHovered = false
 
+    /// What is written in the field of a draft, for its icon to be of the file it will be.
+    @State
+    private var typed = ""
+
     @Environment(\.appearsActive)
     private var appearsActive
 
@@ -77,7 +81,8 @@ struct FileTreeRowView: View {
                 label      : node.isFolder ? "Folder name" : "File name",
                 selected   : Self.selectedLength(of: node),
                 // What is not there yet is made by Return alone.
-                keepsOnBlur: !isDraft
+                keepsOnBlur: !isDraft,
+                onChange   : isDraft ? { typed = $0 } : nil
             ) { name in
                 Task { await menu.model.endRename(node, to: name) }
             }
@@ -194,13 +199,22 @@ struct FileTreeRowView: View {
         .padding(.leading, SidebarMetrics.rowPadding)
     }
 
+    /// The icon of a file by its name, or by the one that is being written for it.
+    nonisolated static func iconSpec(forName name: String) -> FileExtensionIcon.Spec {
+        // Trimmed as the name of the file will be.
+        FileExtensionIcon.spec(forExtension: (name.trimmingCharacters(in: .whitespacesAndNewlines) as NSString).pathExtension)
+    }
+
     private var icon: some View {
-        let spec = FileExtensionIcon.spec(forExtension: (name as NSString).pathExtension)
+        let spec = Self.iconSpec(forName: isDraft ? typed : name)
 
         return Image(systemName: node.isFolder ? "folder" : spec.symbolName)
             .font(.system(size: 11.5, weight: .medium))
             .foregroundStyle(Color(nsColor: FileExtensionIcon.color(named: node.isFolder ? "LangFolder" : spec.colorName)))
             .opacity(node.isHidden ? 0.7 : 1)
+            .contentTransition(reducesMotion ? .identity : .symbolEffect(.replace))
+            // Only a draft's kind changes under the eye.
+            .animation(isDraft && !reducesMotion ? .snappy(duration: 0.2) : nil, value: spec)
     }
 }
 #endif

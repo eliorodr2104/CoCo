@@ -20,6 +20,18 @@ struct FileTreeRenameTests {
         #expect(FileTreeRowView.selectedLength(of: node("/p/Dir.v2", isFolder: true)) == 6)
     }
 
+    @Test("A draft's icon is of the extension written after the last dot")
+    func draftIcon() {
+        let plain = FileExtensionIcon.spec(forExtension: "")
+        for name in ["", "main", "main.", ".", ".env", ".swift"] {
+            #expect(FileTreeRowView.iconSpec(forName: name) == plain, "\(name)")
+        }
+        for (name, ext) in [("a.swift", "swift"), ("A.SWIFT ", "swift"), ("a.test.ts", "ts"), (".eslintrc.json", "json"), ("a.yml", "yml")] {
+            #expect(FileTreeRowView.iconSpec(forName: name) == FileExtensionIcon.spec(forExtension: ext), "\(name)")
+            #expect(FileTreeRowView.iconSpec(forName: name) != plain, "\(name)")
+        }
+    }
+
     @Test("The tabs under a renamed folder open again under it, and the one shown stays shown")
     func tabsFollow() async throws {
         let project = try ProjectFolder(["Old/a.txt": "a", "Old/b.txt": "b", "c.txt": "c"])

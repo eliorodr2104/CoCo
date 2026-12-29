@@ -14,6 +14,8 @@ struct SidebarProjectNameField: View {
     let selected: Int?
     /// Whether leaving the field, other than by Return or Escape, keeps what was written.
     let keepsOnBlur: Bool
+    /// Told what is in the field as it is written.
+    let onChange: ((String) -> Void)?
     /// Called once, with nil when the name stays as it was.
     let onEnd   : (String?) -> Void
 
@@ -38,6 +40,7 @@ struct SidebarProjectNameField: View {
         label      : String = "Project name",
         selected   : Int? = nil,
         keepsOnBlur: Bool = true,
+        onChange   : ((String) -> Void)? = nil,
         onEnd      : @escaping (String?) -> Void
     ) {
         self.name        = name
@@ -45,6 +48,7 @@ struct SidebarProjectNameField: View {
         self.label       = label
         self.selected    = selected
         self.keepsOnBlur = keepsOnBlur
+        self.onChange    = onChange
         self.onEnd       = onEnd
         _text            = State(initialValue: name)
     }
@@ -56,6 +60,7 @@ struct SidebarProjectNameField: View {
             .focused($isFocused)
             // Taking the keyboard selects all of it.
             .onAppear { isFocused = true }
+            .onChange(of: text) { _, text in onChange?(text) }
             .onSubmit { end(keeping: true) }
             .onChange(of: isFocused) { _, isFocused in
                 if isFocused { select() } else { end(keeping: keepsOnBlur) }
