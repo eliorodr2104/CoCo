@@ -35,7 +35,7 @@ Use SwiftUI Commands and focused values. Add Command-K for a restrained glass pa
 
 ## Files
 
-- Inspect [MyApp.swift](../../CoCo/MyApp.swift), [ShellView.swift](../../CoCo/Views/Shell/ShellView.swift), [SidebarViewModel.swift](../../CoCo/Views/Sidebar/SidebarViewModel.swift), [ComposerTextView.swift](../../CoCo/Views/Conversation/Composer/Field/ComposerTextView.swift), [ComposerModelBrowser.swift](../../CoCo/Views/Conversation/Composer/ModelPicker/ComposerModelBrowser.swift), [TranscriptController+Keyboard.swift](../../CoCo/Views/Conversation/Transcript/TranscriptController+Keyboard.swift).
+- Inspect [MyApp.swift](../../CoCo/MyApp.swift), [ShellView.swift](../../CoCo/Views/Shell/ShellView.swift), [SidebarViewModel.swift](../../CoCo/Views/Sidebar/SidebarViewModel.swift), [ComposerTextView.swift](../../CoCo/Views/Conversation/Composer/Field/ComposerTextView.swift), [ComposerModelBrowser.swift](../../CoCo/Views/Conversation/Composer/ModelPicker/ComposerModelBrowser.swift), [TranscriptController+Keyboard.swift](../../CoCo/Views/Conversation/Transcript/Controller/TranscriptController+Keyboard.swift).
 - Proposed additions include `CoCo/Views/Shell/CommandPalette.swift`.
 
 ## Verification

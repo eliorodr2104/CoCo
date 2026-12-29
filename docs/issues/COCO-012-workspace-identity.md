@@ -36,7 +36,7 @@ Use the folder importer and scoped access appropriate to the signed target. Repl
 
 ## Files
 
-- Inspect [SidebarProject.swift](../../CoCo/Models/Sidebar/SidebarProject.swift), [SidebarThread.swift](../../CoCo/Models/Sidebar/SidebarThread.swift), [SidebarViewModel.swift](../../CoCo/Views/Sidebar/SidebarViewModel.swift), [ShellView.swift](../../CoCo/Views/Shell/ShellView.swift), [ConversationViewModel.swift](../../CoCo/Views/Conversation/ConversationViewModel.swift), [ComposerViewModel.swift](../../CoCo/Views/Conversation/Composer/ComposerViewModel.swift), [QueuedDraft.swift](../../CoCo/Models/Conversation/QueuedDraft.swift), [project.xcproj](../../CoCo.xcodeproj/project.xcproj).
+- Inspect [SidebarProject.swift](../../CoCo/Models/Sidebar/SidebarProject.swift), [SidebarThread.swift](../../CoCo/Models/Sidebar/SidebarThread.swift), [SidebarViewModel.swift](../../CoCo/Views/Sidebar/SidebarViewModel.swift), [ShellView.swift](../../CoCo/Views/Shell/ShellView.swift), [ConversationViewModel.swift](../../CoCo/Views/Conversation/ConversationViewModel.swift), [ComposerViewModel.swift](../../CoCo/Views/Conversation/Composer/ComposerViewModel.swift), [QueuedDraft.swift](../../CoCo/Models/Conversation/Composer/QueuedDraft.swift), [project.xcproj](../../CoCo.xcodeproj/project.xcproj).
 - Proposed additions include `CoCo/Engine/Conversation/WorkspaceAccess.swift`.
 
 ## Verification

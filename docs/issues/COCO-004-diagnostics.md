@@ -35,7 +35,7 @@ Use a disclosure in Providers with a compact native table. Record only approved 
 
 ## Files
 
-- Inspect [StdioACPTransport.swift](../../CoCo/Engine/ACP/StdioACPTransport.swift), [ACPClient.swift](../../CoCo/Engine/ACP/ACPClient.swift), [ProviderError.swift](../../CoCo/Models/ACP/ProviderError.swift), [ProviderConnectionState.swift](../../CoCo/Models/ACP/ProviderConnectionState.swift), [ConversationViewModel.swift](../../CoCo/Views/Conversation/ConversationViewModel.swift), [ClaudeSessionClient.swift](../../CoCo/Engine/ACP/ClaudeSessionClient.swift), [CodexAppServerClient.swift](../../CoCo/Engine/ACP/CodexAppServerClient.swift).
+- Inspect [StdioACPTransport.swift](../../CoCo/Engine/ACP/Transport/StdioACPTransport.swift), [ACPClient.swift](../../CoCo/Engine/ACP/Clients/ACPClient.swift), [ProviderError.swift](../../CoCo/Models/ACP/Provider/ProviderError.swift), [ProviderConnectionState.swift](../../CoCo/Models/ACP/Provider/ProviderConnectionState.swift), [ConversationViewModel.swift](../../CoCo/Views/Conversation/ConversationViewModel.swift), [ClaudeSessionClient.swift](../../CoCo/Engine/ACP/Clients/ClaudeSessionClient.swift), [CodexAppServerClient.swift](../../CoCo/Engine/ACP/Clients/CodexAppServerClient.swift).
 - Proposed additions include `CoCo/Views/Settings/Providers/ProviderDiagnosticsView.swift`.
 
 ## Verification

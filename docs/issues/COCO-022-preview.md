@@ -35,7 +35,7 @@ Reuse the inspector with a macOS-guarded WKWebView and separate ephemeral websit
 
 ## Files
 
-- Inspect [ShellView.swift](../../CoCo/Views/Shell/ShellView.swift), [TranscriptController+Keyboard.swift](../../CoCo/Views/Conversation/Transcript/TranscriptController+Keyboard.swift), [RowAction.swift](../../CoCo/Views/Conversation/Transcript/Rows/RowAction.swift), [WorkspaceOpening.swift](../../CoCo/Core/System/WorkspaceOpening.swift), [ComposerViewModel.swift](../../CoCo/Views/Conversation/Composer/ComposerViewModel.swift), [AttachmentSource.swift](../../CoCo/Models/Conversation/AttachmentSource.swift).
+- Inspect [ShellView.swift](../../CoCo/Views/Shell/ShellView.swift), [TranscriptController+Keyboard.swift](../../CoCo/Views/Conversation/Transcript/Controller/TranscriptController+Keyboard.swift), [RowAction.swift](../../CoCo/Views/Conversation/Transcript/Rows/Parts/RowAction.swift), [WorkspaceOpening.swift](../../CoCo/Core/System/WorkspaceOpening.swift), [ComposerViewModel.swift](../../CoCo/Views/Conversation/Composer/ComposerViewModel.swift), [AttachmentSource.swift](../../CoCo/Models/Conversation/Attachments/AttachmentSource.swift).
 - Proposed additions include `CoCo/Views/Conversation/Inspector/WebPreview.swift`.
 
 ## Verification

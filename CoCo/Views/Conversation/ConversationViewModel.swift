@@ -462,7 +462,7 @@ final class ConversationViewModel {
                 ### Updated files
                 - [ProviderIcon.swift](file:///Users/developer/Projects/CoCo/CoCo/Views/Conversation/Composer/ModelPicker/ProviderIcon.swift) — renders the plain `API` label with dual drop shadow.
                 - [ModelProvider.swift](file:///Users/developer/Projects/CoCo/CoCo/Models/Conversation/Models/ModelProvider.swift) — enables the badge on all API-backed providers.
-                - [MetalBlurText.metal](file:///Users/developer/Projects/CoCo/CoCo/Components/MetalBlurText.metal) — reused for the final reply blur-morph sweep.
+                - [MetalBlurText.metal](file:///Users/developer/Projects/CoCo/CoCo/Components/Metal/MetalBlurText.metal) — reused for the final reply blur-morph sweep.
 
                 ```swift
                 TranscriptHost(

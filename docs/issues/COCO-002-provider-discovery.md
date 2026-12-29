@@ -36,7 +36,7 @@ Add a macOS Settings scene with Providers as its first pane. Share registry owne
 
 ## Files
 
-- Inspect [MyApp.swift](../../CoCo/MyApp.swift), [ShellView.swift](../../CoCo/Views/Shell/ShellView.swift), [ProviderProfile.swift](../../CoCo/Models/ACP/ProviderProfile.swift), [ProviderRegistry.swift](../../CoCo/Engine/ACP/ProviderRegistry.swift), [StdioACPTransport.swift](../../CoCo/Engine/ACP/StdioACPTransport.swift), [ModelProvider.swift](../../CoCo/Models/Conversation/Models/ModelProvider.swift).
+- Inspect [MyApp.swift](../../CoCo/MyApp.swift), [ShellView.swift](../../CoCo/Views/Shell/ShellView.swift), [ProviderProfile.swift](../../CoCo/Models/ACP/Provider/ProviderProfile.swift), [ProviderRegistry.swift](../../CoCo/Engine/ACP/Registry/ProviderRegistry.swift), [StdioACPTransport.swift](../../CoCo/Engine/ACP/Transport/StdioACPTransport.swift), [ModelProvider.swift](../../CoCo/Models/Conversation/Models/ModelProvider.swift).
 - Proposed additions include `CoCo/Views/Settings/Providers/ProviderSettingsView.swift`.
 
 ## Verification

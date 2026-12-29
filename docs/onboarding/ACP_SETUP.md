@@ -85,7 +85,7 @@ The file of Gemini is known from its source and not from its documentation, so i
 
 ## 5. MCP Server Configuration
 
-- Shared configs live in `MCPServerConfig` (`CoCo/Models/ACP/MCPServerConfig.swift`), supporting `stdio`, `http`, and `sse` transports.
+- Shared configs live in `MCPServerConfig` (`CoCo/Models/ACP/Protocol/MCPServerConfig.swift`), supporting `stdio`, `http`, and `sse` transports.
 - Disabled servers (`isEnabled == false`) are filtered out before session creation.
 - **ACP format (`session/new`):** `env` and `headers` are encoded as arrays of `{"name": "...", "value": "..."}`.
 - **Claude CLI format (`mcp_set_servers`):** `env` and `headers` are encoded as JSON objects and sent on standard input when the process of a chat starts, with nothing written to disk.

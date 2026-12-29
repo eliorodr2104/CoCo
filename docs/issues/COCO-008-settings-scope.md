@@ -35,7 +35,7 @@ Keep appearance and keyboard behavior device-wide. Let project defaults narrow p
 
 ## Files
 
-- Inspect [MyApp.swift](../../CoCo/MyApp.swift), [ShellView.swift](../../CoCo/Views/Shell/ShellView.swift), [ConversationPreferences.swift](../../CoCo/Models/Conversation/ConversationPreferences.swift), [SidebarProject.swift](../../CoCo/Models/Sidebar/SidebarProject.swift), [TranscriptHost.swift](../../CoCo/Views/Conversation/Transcript/Host/TranscriptHost.swift), [ConversationComposer.swift](../../CoCo/Views/Conversation/Composer/ConversationComposer.swift).
+- Inspect [MyApp.swift](../../CoCo/MyApp.swift), [ShellView.swift](../../CoCo/Views/Shell/ShellView.swift), [ConversationPreferences.swift](../../CoCo/Models/Conversation/Session/ConversationPreferences.swift), [SidebarProject.swift](../../CoCo/Models/Sidebar/SidebarProject.swift), [TranscriptHost.swift](../../CoCo/Views/Conversation/Transcript/Host/TranscriptHost.swift), [ConversationComposer.swift](../../CoCo/Views/Conversation/Composer/ConversationComposer.swift).
 - Proposed additions include `CoCo/Views/Settings/SettingsView.swift`.
 
 ## Verification

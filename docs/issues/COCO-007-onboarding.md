@@ -36,8 +36,8 @@ Use a short native sheet with a persistent Back action. Share provider rows, pro
 
 ## Files
 
-- Inspect [MyApp.swift](../../CoCo/MyApp.swift), [ShellView.swift](../../CoCo/Views/Shell/ShellView.swift), [ProviderProfile.swift](../../CoCo/Models/ACP/ProviderProfile.swift), [ProviderConnectionState.swift](../../CoCo/Models/ACP/ProviderConnectionState.swift), [SidebarViewModel.swift](../../CoCo/Views/Sidebar/SidebarViewModel.swift), [ConversationViewModel.swift](../../CoCo/Views/Conversation/ConversationViewModel.swift).
-- Proposed additions include `CoCo/Views/Onboarding/OnboardingView.swift`.
+- Inspect [MyApp.swift](../../CoCo/MyApp.swift), [ShellView.swift](../../CoCo/Views/Shell/ShellView.swift), [ProviderProfile.swift](../../CoCo/Models/ACP/Provider/ProviderProfile.swift), [ProviderConnectionState.swift](../../CoCo/Models/ACP/Provider/ProviderConnectionState.swift), [SidebarViewModel.swift](../../CoCo/Views/Sidebar/SidebarViewModel.swift), [ConversationViewModel.swift](../../CoCo/Views/Conversation/ConversationViewModel.swift).
+- Proposed additions include `CoCo/Views/Onboarding/Flow/OnboardingView.swift`.
 
 ## Verification
 

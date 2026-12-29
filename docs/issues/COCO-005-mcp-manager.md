@@ -36,8 +36,8 @@ Use a Tools list and detail form. Resolve a project override by stable server ID
 
 ## Files
 
-- Inspect [MCPServerConfig.swift](../../CoCo/Models/ACP/MCPServerConfig.swift), [ProviderRegistry.swift](../../CoCo/Engine/ACP/ProviderRegistry.swift), [ACPClient.swift](../../CoCo/Engine/ACP/ACPClient.swift), [ProviderCapabilities.swift](../../CoCo/Models/ACP/ProviderCapabilities.swift), [ClaudeSessionClient.swift](../../CoCo/Engine/ACP/ClaudeSessionClient.swift), [CodexAppServerClient.swift](../../CoCo/Engine/ACP/CodexAppServerClient.swift), [ConversationViewModel.swift](../../CoCo/Views/Conversation/ConversationViewModel.swift).
-- Proposed additions include `CoCo/Views/Settings/Tools/MCPServersView.swift`, `CoCo/Engine/ACP/MCPServerResolver.swift`.
+- Inspect [MCPServerConfig.swift](../../CoCo/Models/ACP/Protocol/MCPServerConfig.swift), [ProviderRegistry.swift](../../CoCo/Engine/ACP/Registry/ProviderRegistry.swift), [ACPClient.swift](../../CoCo/Engine/ACP/Clients/ACPClient.swift), [ProviderCapabilities.swift](../../CoCo/Models/ACP/Provider/ProviderCapabilities.swift), [ClaudeSessionClient.swift](../../CoCo/Engine/ACP/Clients/ClaudeSessionClient.swift), [CodexAppServerClient.swift](../../CoCo/Engine/ACP/Clients/CodexAppServerClient.swift), [ConversationViewModel.swift](../../CoCo/Views/Conversation/ConversationViewModel.swift).
+- Proposed additions include `CoCo/Views/Settings/Tools/MCPServersView.swift`, `CoCo/Engine/ACP/Configuration/MCPServerResolver.swift`.
 
 ## Verification
 

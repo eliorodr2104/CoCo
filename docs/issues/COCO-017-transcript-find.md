@@ -35,7 +35,7 @@ Keep Command-F local to the focused surface. Return stable IDs and match ranges 
 
 ## Files
 
-- Inspect [SidebarViewModel.swift](../../CoCo/Views/Sidebar/SidebarViewModel.swift), [TranscriptController+Operations.swift](../../CoCo/Views/Conversation/Transcript/TranscriptController+Operations.swift), [TranscriptWindow.swift](../../CoCo/Views/Conversation/Transcript/Source/TranscriptWindow.swift), [ConversationWindowSource.swift](../../CoCo/Views/Conversation/Transcript/Source/ConversationWindowSource.swift), [ScrollAnchor.swift](../../CoCo/Views/Conversation/Transcript/Layout/ScrollAnchor.swift), [TranscriptSelection.swift](../../CoCo/Views/Conversation/Transcript/TranscriptSelection.swift).
+- Inspect [SidebarViewModel.swift](../../CoCo/Views/Sidebar/SidebarViewModel.swift), [TranscriptController+Operations.swift](../../CoCo/Views/Conversation/Transcript/Controller/TranscriptController+Operations.swift), [TranscriptWindow.swift](../../CoCo/Views/Conversation/Transcript/Source/TranscriptWindow.swift), [ConversationWindowSource.swift](../../CoCo/Views/Conversation/Transcript/Source/ConversationWindowSource.swift), [ScrollAnchor.swift](../../CoCo/Views/Conversation/Transcript/Layout/ScrollAnchor.swift), [TranscriptSelection.swift](../../CoCo/Views/Conversation/Transcript/TranscriptSelection.swift).
 - Proposed additions include `CoCo/Views/Conversation/Transcript/TranscriptFindBar.swift`.
 
 ## Verification
