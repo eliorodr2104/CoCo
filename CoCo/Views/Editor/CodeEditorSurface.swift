@@ -429,9 +429,12 @@ final class CodeEditorSurface: EditorSurface {
         _ pressed  : [ShortcutBinding],
         isInText   : Bool
     ) -> Bool {
-        guard let search, isInText || search.hasKeyboard else { return false }
+        guard let search else { return false }
 
-        switch action(of: pressed, among: [.findInFile, .findNext, .findPrevious]) {
+        let action = action(of: pressed, among: [.findInFile, .findNext, .findPrevious])
+        guard isInText || search.hasKeyboard || action == .findInFile && takesSearch(search) else { return false }
+
+        switch action {
         case .findInFile:
             search.open()
             return true
@@ -454,6 +457,12 @@ final class CodeEditorSurface: EditorSurface {
             return false
         }
         return true
+    }
+
+    /// The keyboard is not in the file. The way back to a search that is open is the same from anywhere, and where nothing
+    /// has the keyboard the file is what there is to search.
+    private func takesSearch(_ search: EditorSearch) -> Bool {
+        search.isOpen || !isPreview && document?.file != nil && view.window.map { $0.firstResponder === $0 } == true
     }
 
     /// The chat has a button with this key, which would be pressed wherever the keyboard is.

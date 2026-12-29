@@ -15,6 +15,7 @@ import SwiftUI
         let watcher = ProviderAuthWatcher(markers: Self.isRunForReal ? ProviderAuthMarker.known() : [])
         let shell   = ShellModel(services: AppServices(authWatcher: watcher, updates: updates))
         shell.conversation.preopenDelay = .milliseconds(300)
+        if Self.isRunForReal { shell.editor.defaults = .standard }
         _shell = State(initialValue: shell)
         let intents = AppIntentRouter(shell: shell)
         AppDependencyManager.shared.add(dependency: intents)

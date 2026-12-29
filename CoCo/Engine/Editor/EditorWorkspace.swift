@@ -51,6 +51,10 @@ final class EditorWorkspace {
     @ObservationIgnored
     var recentFiles = RecentFilesStore(fileURL: nil)
 
+    /// Where the last search of each project is kept. Known until the app quits, unless there are some.
+    @ObservationIgnored
+    var defaults: UserDefaults?
+
     let files: EditorFileStore
 
     init(files: EditorFileStore) {
@@ -66,17 +70,19 @@ final class EditorWorkspace {
             return
         }
 
-        let key = folder.standardizedFileURL.path(percentEncoded: false)
+        let key = Self.key(of: folder)
         if let known = sessions[key] {
             session = known
             return
         }
 
-        let new = EditorSession(folder: folder, files: files, comments: comments, recentFiles: recentFiles)
+        let new = EditorSession(folder: folder, files: files, comments: comments, recentFiles: recentFiles, defaults: defaults)
         new.activeAgent = { [weak self] in self?.activeAgent(folder) }
         sessions[key] = new
         session       = new
     }
+
+    private static func key(of folder: URL) -> String { folder.standardizedFileURL.path(percentEncoded: false) }
 
     /// Has a look at a file, on a line counted from 1 if there is one.
     func look(at url: URL, line: Int?, in folder: URL) {
@@ -89,6 +95,7 @@ final class EditorWorkspace {
         }
 
         let document = EditorDocument(url: url, folder: folder, files: files, isPreview: true)
+        document.search.last = sessions[Self.key(of: folder)]?.lastSearch
         if let line { document.reveal(line: line) }
         document.takeKeyboard()
         preview = document

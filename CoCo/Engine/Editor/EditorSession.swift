@@ -35,17 +35,21 @@ final class EditorSession {
     private let files      : EditorFileStore
     private let comments   : CodeComments?
     private let recentFiles: RecentFilesStore
+    /// The files have it in common.
+    let lastSearch         : LastSearch
 
     init(
         folder     : URL,
         files      : EditorFileStore,
         comments   : CodeComments? = nil,
-        recentFiles: RecentFilesStore = RecentFilesStore(fileURL: nil)
+        recentFiles: RecentFilesStore = RecentFilesStore(fileURL: nil),
+        defaults   : UserDefaults? = nil
     ) {
         self.folder      = folder
         self.files       = files
         self.comments    = comments
         self.recentFiles = recentFiles
+        self.lastSearch  = LastSearch(folder: folder, defaults: defaults)
         self.tree        = FileTreeModel(folder: folder)
     }
 
@@ -93,6 +97,7 @@ final class EditorSession {
         let id       = document.id
         document.activeAgent = { [weak self] in self?.activeAgent() }
         document.onWork      = { [weak self] in self?.keep(id) }
+        document.search.last = lastSearch
         // What is not in its file yet is never put away unasked.
         if isTransient, let place = tabs.firstIndex(where: { $0.id == transientID && !$0.isUnsaved }) {
             document.slot = tabs[place].slot
@@ -202,6 +207,7 @@ final class EditorSession {
 
     /// Writes whatever is not in the files yet.
     func save() async {
+        lastSearch.save()
         for document in unsaved { await document.save() }
     }
 }

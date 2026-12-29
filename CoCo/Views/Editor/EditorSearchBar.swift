@@ -4,17 +4,11 @@ import SwiftUI
 /// Finds words in the file under it, and puts others in their place where the file can be written.
 struct EditorSearchBar: View {
 
-    private enum Field: Hashable {
-
-        case words
-        case replacement
-    }
-
     @Bindable
     var search: EditorSearch
 
     @FocusState
-    private var focus: Field?
+    private var isInReplacement: Bool
 
     @Environment(\.accessibilityReduceMotion)
     private var reducesMotion
@@ -69,16 +63,10 @@ struct EditorSearchBar: View {
         .onChange(of: search.replaces && search.canReplace, initial: true) { old, new in
             // As it opens there is nothing to grow from.
             withAnimation(old == new || reducesMotion ? nil : .smooth(duration: 0.22)) { showsReplacement = new }
-            if !new, focus == .replacement { focus = .words }
+            if !new, isInReplacement { search.goToWords() }
         }
-        .onChange(of: search.wantsKeyboard, initial: true) {
-            guard search.wantsKeyboard else { return }
-
-            search.wantsKeyboard = false
-            focus = .words
-        }
-        .onChange(of: focus) { search.hasKeyboard = focus != nil }
-        .onDisappear { search.hasKeyboard = false }
+        .onChange(of: isInReplacement) { search.hasKeyboard = isInReplacement || search.isInWords }
+        .onDisappear { search.hasKeyboard = search.isInWords }
         .onChange(of: status) {
             if !status.isEmpty { AccessibilityNotification.Announcement(status).post() }
         }
@@ -104,12 +92,10 @@ struct EditorSearchBar: View {
 
     private var words: some View {
         field(symbol: "magnifyingglass") {
-            TextField("Find", text: $search.query.words)
-                .focused($focus, equals: .words)
-                .onSubmit {
-                    let isBack = NSApplication.shared.currentEvent?.modifierFlags.contains(.shift) == true
-                    if isBack { search.previous() } else { search.next() }
-                }
+            EditorSearchField(search: search, words: search.query.words) {
+                let isBack = NSApplication.shared.currentEvent?.modifierFlags.contains(.shift) == true
+                if isBack { search.previous() } else { search.next() }
+            }
             Text(status)
                 .font(.system(size: 11.5).monospacedDigit())
                 .foregroundStyle(.secondary)
@@ -126,7 +112,7 @@ struct EditorSearchBar: View {
     private var replacement: some View {
         field(symbol: "pencil") {
             TextField("Replace with", text: $search.replacement)
-                .focused($focus, equals: .replacement)
+                .focused($isInReplacement)
                 .onSubmit(search.replace)
         }
     }

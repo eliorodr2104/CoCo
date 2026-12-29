@@ -16,6 +16,8 @@ final class EditorSearch {
         didSet {
             guard query != oldValue else { return }
 
+            last?.note(query)
+
             // Other words, and not just more or fewer of them: what is marked for the last ones goes, and theirs arrive.
             if !query.words.hasPrefix(oldValue.words), !oldValue.words.hasPrefix(query.words) {
                 document?.surface?.mark([], current: nil)
@@ -37,11 +39,28 @@ final class EditorSearch {
     private(set) var isUnreadable = false
 
     /// What is typed is to go to the search, as soon as that is on screen.
+    @ObservationIgnored
     var wantsKeyboard = false
+
+    /// Has it go there at once, where the search is on screen already.
+    @ObservationIgnored
+    var takeKeyboard: () -> Void = {}
 
     /// Whether it does.
     @ObservationIgnored
-    var hasKeyboard = false
+    var hasKeyboard = false {
+        didSet { if !hasKeyboard { last?.save() } }
+    }
+
+    /// Whether it goes to the words themselves, and not to those that take their place.
+    @ObservationIgnored
+    var isInWords = false {
+        didSet { hasKeyboard = isInWords }
+    }
+
+    /// What was looked for last in the project, whichever file it was in.
+    @ObservationIgnored
+    var last: LastSearch?
 
     @ObservationIgnored
     weak var document: EditorDocument?
@@ -53,10 +72,17 @@ final class EditorSearch {
 
     var canReplace: Bool { document.map { $0.isWritable && !$0.isPreview } == true }
 
+    /// Opens with the words that were looked for last in the project, all of them selected. One that is open keeps its own.
     func open() {
-        isOpen        = true
-        wantsKeyboard = true
+        if !isOpen, let last { query = last.query }
+        isOpen = true
+        goToWords()
         look(isNew: true)
+    }
+
+    func goToWords() {
+        wantsKeyboard = true
+        takeKeyboard()
     }
 
     /// Goes, and leaves the person at the last place in the text.
@@ -67,6 +93,7 @@ final class EditorSearch {
         places    = []
         go(to: nil)
         document?.takeKeyboard()
+        last?.save()
     }
 
     // MARK: Going from place to place

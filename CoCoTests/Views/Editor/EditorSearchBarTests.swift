@@ -100,5 +100,73 @@ final class EditorSearchBarTests {
         try await wait { !search.isOpen && document.surface?.hasKeyboard == true }
         #expect(document.surface?.selection == NSRange(location: 8, length: 3))
     }
+
+    @Test("⌘F goes to the words each time and selects them all: from the text, from the words, from anywhere else")
+    func selectsTheWords() async throws {
+        let folder   = try ProjectFolder(["Notes.swift": "one two one two one\n"])
+        let document = EditorDocument(url: folder.url("Notes.swift"), folder: folder.root, files: EditorFileStore())
+        await document.open()
+        document.takeKeyboard()
+        let search = document.search
+        window.contentView = NSHostingView(rootView: EditorDocumentView(document: document, onOpen: { _ in }))
+        try await wait { document.hasKeyboard }
+
+        /// All of `words` is selected, and stays so once the window has come to rest.
+        func expectSelected(_ words: String, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+            let whole = NSRange(location: 0, length: (words as NSString).length)
+            try await wait(sourceLocation: sourceLocation) { field?.string == words && field?.selectedRange() == whole }
+            try await Task.sleep(for: .milliseconds(300))
+            window.contentView?.layoutSubtreeIfNeeded()
+            #expect(field?.string == words && field?.selectedRange() == whole && search.hasKeyboard, sourceLocation: sourceLocation)
+        }
+
+        // Nothing has the keyboard, and no words are there yet.
+        window.makeFirstResponder(nil)
+        try find()
+        try await expectSelected("")
+        field?.insertText("two", replacementRange: NSRange(location: NSNotFound, length: 0))
+        try await wait { search.places.count == 2 }
+
+        // It is there already, with the caret after the words. At once: nothing is waited for.
+        try find()
+        #expect(field?.selectedRange() == NSRange(location: 0, length: 3))
+        try await expectSelected("two")
+        field?.insertText("one", replacementRange: NSRange(location: NSNotFound, length: 0))
+        #expect(search.query.words == "one")
+
+        // From the text, over and over.
+        for _ in 0..<3 {
+            document.takeKeyboard()
+            #expect(field == nil && !search.hasKeyboard)
+            try find()
+            #expect(field?.selectedRange() == NSRange(location: 0, length: 3))
+        }
+        try await expectSelected("one")
+
+        // From nowhere, while it is open.
+        window.makeFirstResponder(nil)
+        try find()
+        try await expectSelected("one")
+
+        // Opened again before it is gone, and after.
+        search.close()
+        try await Task.sleep(for: .milliseconds(40))
+        try find()
+        try await expectSelected("one")
+        search.close()
+        try await Task.sleep(for: .milliseconds(500))
+        try find()
+        try await expectSelected("one")
+
+        // Tab goes on to what takes their place, and ⌘F back.
+        search.replaces = true
+        try await Task.sleep(for: .milliseconds(400))
+        window.sendEvent(try key("\t", code: 48))
+        try await wait { field != nil && field?.string.isEmpty == true }
+        field?.insertText("three", replacementRange: NSRange(location: NSNotFound, length: 0))
+        try await wait { search.replacement == "three" && search.hasKeyboard }
+        try find()
+        try await expectSelected("one")
+    }
 }
 #endif

@@ -1,7 +1,7 @@
 import Foundation
 
 /// Words to look for in a text, and how they are put in another's place.
-nonisolated struct TextQuery: Sendable, Hashable {
+nonisolated struct TextQuery: Sendable, Hashable, Codable {
 
     var words       = ""
     var matchesCase = false
