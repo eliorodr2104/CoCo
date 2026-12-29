@@ -10,9 +10,17 @@ struct SidebarProjectHeader: View {
     private static let plusWidth: CGFloat = SidebarMetrics.rail + 4
 
     let group    : SidebarRow.Group
+    /// Nil for the groups that are of none, which have no menu.
+    var project  : SidebarProject?
     /// The way to one of its chats is lit, and starts here.
     let isLit    : Bool
+    var isRenaming = false
     var onNewChat: (() -> Void)?
+    /// What the menu offers, in groups.
+    var actions  : [[SidebarProjectAction]] = []
+    var onAction : (SidebarProjectAction) -> Void = { _ in }
+    /// Called once the field is done, with nil when the name stays as it was.
+    var onRename : (String?) -> Void = { _ in }
     let action   : () -> Void
 
     @Environment(\.cocoTheme)
@@ -30,20 +38,78 @@ struct SidebarProjectHeader: View {
     private var offersNewChat: Bool { isHovered && onNewChat != nil }
 
     var body: some View {
+        Group {
+            #if os(macOS)
+            if isRenaming {
+                field
+            } else {
+                button
+            }
+            #else
+            button
+            #endif
+        }
+        .onHover { isHovered = $0 }
+        .animation(reducesMotion ? nil : .easeOut(duration: 0.14), value: isHovered)
+    }
+
+    private var icon: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 11.5, weight: .medium))
+            .foregroundStyle(isLit ? ink(Color(theme.accentColorName)) : SidebarInk.quiet)
+            .animation(.easeOut(duration: 0.14), value: isLit)
+            .frame(width: SidebarMetrics.rail)
+            .frame(width: SidebarBranch.column, alignment: .leading)
+    }
+
+    private var chevron: some View {
+        Image(systemName: "chevron.right")
+            .font(.system(size: 9.5, weight: .semibold))
+            .foregroundStyle(.tertiary)
+            .rotationEffect(.degrees(group.isExpanded ? 90 : 0))
+            .animation(reducesMotion ? nil : .easeInOut(duration: 0.2), value: group.isExpanded)
+            .frame(width: SidebarMetrics.rail)
+    }
+
+    #if os(macOS)
+    private var field: some View {
+        HStack(spacing: 0) {
+            icon.accessibilityHidden(true)
+            SidebarProjectNameField(name: group.name, onEnd: onRename)
+                .padding(.trailing, 8)
+            chevron.accessibilityHidden(true)
+        }
+        .padding(.horizontal, SidebarMetrics.rowPadding)
+        .frame(height: SidebarRow.headerHeight)
+    }
+    #endif
+
+    private var button: some View {
         Button(action: action) {
             HStack(spacing: 0) {
-                Image(systemName: symbol)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(isLit ? ink(Color(theme.accentColorName)) : SidebarInk.quiet)
-                    .animation(.easeOut(duration: 0.14), value: isLit)
-                    .frame(width: SidebarMetrics.rail)
-                    .frame(width: SidebarBranch.column, alignment: .leading)
+                icon
 
                 Text(group.name)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(SidebarInk.quiet)
                     .truncationMode(.middle)
+                    #if os(macOS)
+                    .background {
+                        // Under the pointer is the only place for a press, and nothing lies over it there.
+                        if isHovered, project != nil {
+                            DeepPressReader { onAction(.rename) }
+                        }
+                    }
+                    #endif
                     .layoutPriority(1)
+
+                if group.isPinned {
+                    Image(systemName: "pin.fill")
+                        .font(.system(size: 8.5, weight: .medium))
+                        .foregroundStyle(SidebarInk.quiet)
+                        .padding(.leading, 5)
+                        .transition(.opacity)
+                }
 
                 Spacer(minLength: 8)
 
@@ -60,12 +126,7 @@ struct SidebarProjectHeader: View {
                     .transition(.opacity)
                 }
 
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(.tertiary)
-                    .rotationEffect(.degrees(group.isExpanded ? 90 : 0))
-                    .animation(reducesMotion ? nil : .easeInOut(duration: 0.2), value: group.isExpanded)
-                    .frame(width: SidebarMetrics.rail)
+                chevron
             }
             .lineLimit(1)
             .padding(.horizontal, SidebarMetrics.rowPadding)
@@ -79,11 +140,7 @@ struct SidebarProjectHeader: View {
         .accessibilityValue(spoken)
         .accessibilityAddTraits([.isButton, .isHeader])
         .accessibilityAction(.default, action)
-        .accessibilityActions {
-            if let onNewChat {
-                Button("New Chat in \(group.name)", action: onNewChat)
-            }
-        }
+        .accessibilityActions { menu }
         .overlay(alignment: .trailing) {
             if let onNewChat {
                 Button("New Chat in \(group.name)", systemImage: "plus", action: onNewChat)
@@ -100,14 +157,29 @@ struct SidebarProjectHeader: View {
                     .accessibilityHidden(true)
             }
         }
-        .onHover { isHovered = $0 }
-        .animation(reducesMotion ? nil : .easeOut(duration: 0.14), value: isHovered)
+        .contextMenu { menu }
+    }
+
+    /// An empty one does not open.
+    @ViewBuilder
+    private var menu: some View {
+        if let project {
+            ForEach(actions.indices, id: \.self) { index in
+                if index > 0 {
+                    Divider()
+                }
+                ForEach(actions[index], id: \.self) { item in
+                    Button(item.title, systemImage: item.symbol, role: item.role) { onAction(item) }
+                        .disabled(!item.isEnabled(for: project))
+                }
+            }
+        }
     }
 
     private var symbol: String {
         switch group.kind {
             case .pinned  : "pin"
-            case .project : "folder"
+            case .project : group.isArchived ? "archivebox" : "folder"
             case .archived: "archivebox"
         }
     }
@@ -133,9 +205,12 @@ struct SidebarProjectHeader: View {
     }
 
     private var spoken: String {
-        guard !group.isExpanded else { return "Expanded" }
+        let place = group.isPinned ? ["Pinned"] : group.isArchived ? ["Archived"] : []
+        guard !group.isExpanded else { return (place + ["Expanded"]).joined(separator: ", ") }
 
-        return (["Collapsed", "\(group.count) chats"] + news.map { "\($0.count) \($0.word)" }).joined(separator: ", ")
+        let projects = group.projects == 0 ? [] : ["\(group.projects) \(group.projects == 1 ? "project" : "projects")"]
+        return (place + ["Collapsed"] + projects + ["\(group.count - group.projects) chats"] + news.map { "\($0.count) \($0.word)" })
+            .joined(separator: ", ")
     }
 
     private func news(_ telling: Telling) -> some View {

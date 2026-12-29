@@ -46,7 +46,7 @@ struct ProjectSettingsRow: View {
         .onHover { isHovered = $0 }
         .contextMenu {
             if let onRemove {
-                Button("Remove Project…", role: .destructive, action: onRemove)
+                Button("Remove Project…", systemImage: "trash", role: .destructive, action: onRemove)
             }
         }
     }

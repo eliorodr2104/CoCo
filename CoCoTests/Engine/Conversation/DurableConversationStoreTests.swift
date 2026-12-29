@@ -565,6 +565,63 @@ struct DurableConversationStoreTests {
         #expect(snapshot.restoreSidebarProjects().projects == projects)
     }
 
+    @Test("A file from before pinned and archived projects is read, and one with none of them is written as it was")
+    func readsProjectsWithoutTheNewFields() async throws {
+        let tempDir = makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let fileURL = tempDir.appendingPathComponent("conversations.json")
+        let store   = DurableConversationStore(storageURL: fileURL)
+        let project = UUID()
+        let chat    = UUID()
+        try Data("""
+        {"schemaVersion": 1, "projects": [{"id": "\(project)", "name": "Old", "folderPath": "/tmp/old", "isExpanded": true}],
+         "threads": [{"id": "\(chat)", "projectID": "\(project)", "title": "Chat", "status": "idle", "updatedAt": 0}],
+         "messages": [], "events": [], "sessionBindings": [], "drafts": {}}
+        """.utf8).write(to: fileURL)
+
+        let loaded = await store.load()
+        #expect(!loaded.didRecoverFromMalformed)
+        let restored = loaded.snapshot.restoreSidebarProjects()
+        #expect(restored.projects.map(\.name) == ["Old"] && restored.expandedProjectIDs == [project])
+        #expect(restored.projects.allSatisfy { !$0.isPinned && !$0.isArchived && $0.archivedAt == nil })
+        #expect(restored.projects.flatMap(\.threads).map(\.id) == [chat])
+
+        let parts = PersistedConversationSnapshot.fromSidebarProjects(restored.projects, expandedProjectIDs: [])
+        try await store.save(PersistedConversationSnapshot(projects: parts.projects, threads: parts.threads))
+        let object  = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: fileURL)) as? [String: Any])
+        let records = try #require(object["projects"] as? [[String: Any]])
+        #expect(records.map { Set($0.keys) } == [["id", "name", "folderPath", "isExpanded"]])
+    }
+
+    @Test("Renamed, pinned and archived projects are saved and found again, with their chats, for this account alone")
+    func roundTripsProjectState() async throws {
+        let tempDir = makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let fileURL = tempDir.appendingPathComponent("conversations.json")
+        let store   = DurableConversationStore(storageURL: fileURL)
+        let made    = Date(timeIntervalSince1970: 1_750_000_000)
+        let sidebar = SidebarViewModel(projects: ["One", "Two", "Three"].map {
+            SidebarProject(name: $0, folderURL: URL(filePath: "/tmp/\($0)"), threads: [SidebarThread(title: "Chat of \($0)", lastMessageAt: made)])
+        })
+        let ids = sidebar.projects.map(\.id)
+        sidebar.renameProject(ids[0], to: "First")
+        sidebar.setPinned(true, forProject: ids[1])
+        sidebar.setArchived(true, forProject: ids[2], now: made + 9)
+
+        let parts = sidebar.exportSnapshotParts()
+        try await store.save(PersistedConversationSnapshot(projects: parts.projects, threads: parts.threads))
+        let mode = try FileManager.default.attributesOfItem(atPath: fileURL.path)[.posixPermissions] as? Int
+        #expect(mode == 0o600)
+
+        let restored = await store.load().snapshot.restoreSidebarProjects().projects
+        #expect(restored == sidebar.projects)
+        #expect(restored.map(\.name) == ["First", "Two", "Three"])
+        #expect(restored.map(\.isPinned) == [false, true, false] && restored.map(\.archivedAt) == [nil, nil, made + 9])
+    }
+
     @Test("Round-trips queued and waitingSteered arrays, stores empty arrays as nil, and preserves hasContent vs isEmpty")
     func roundTripsQueuedAndSteeredDrafts() async throws {
         let tempDir = makeTempDirectory()

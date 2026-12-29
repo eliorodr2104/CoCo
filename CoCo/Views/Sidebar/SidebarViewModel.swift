@@ -61,6 +61,8 @@ final class SidebarViewModel {
     private(set) var takesLight = false
 
     var draftProjectID    : UUID?
+    /// The project whose name is being written, in its own header.
+    var renamingProjectID : UUID?
     /// The project of the new chat that waits to be sent, while another chat is on screen.
     private(set) var newChatProjectID: UUID?
     var searchFocusRequest: Int = 0
@@ -69,6 +71,10 @@ final class SidebarViewModel {
     private(set) var replies: [UUID: Int] = [:]
     /// Hook invoked after mutations that should be written to durable storage (`COCO-011`).
     var onStateChanged    : (() -> Void)?
+    /// Forgets a project with its chats, once the person has confirmed it. Nil where that is not offered.
+    var onRemoveProject   : ((UUID) -> Void)?
+    /// Shows a folder in the Finder. Nil where that is not offered.
+    var onRevealFolder    : ((URL) -> Void)?
 
     init(
         projects          : [SidebarProject] = [],
@@ -171,6 +177,7 @@ final class SidebarViewModel {
             $0.folderURL?.standardizedFileURL.path == normalized.path
         }) {
             expandedProjectIDs.insert(existing.id)
+            bringBack(existing.id)
             return existing
         }
         let name = normalized.lastPathComponent.isEmpty ? "Project" : normalized.lastPathComponent
@@ -193,6 +200,7 @@ final class SidebarViewModel {
                 && $0.folderURL?.standardizedFileURL.path == folderURL?.standardizedFileURL.path
         }) {
             expandedProjectIDs.insert(existing.id)
+            bringBack(existing.id)
             return existing
         }
         let project = SidebarProject(
@@ -249,6 +257,7 @@ final class SidebarViewModel {
         let targetID = projectID ?? draftProjectID ?? projects.first?.id
         if let targetID, let index = projects.firstIndex(where: { $0.id == targetID }) {
             projects[index].threads.insert(thread, at: 0)
+            bringBack(targetID)
             expandedProjectIDs.insert(targetID)
             draftProjectID = targetID
         } else {
@@ -308,7 +317,8 @@ final class SidebarViewModel {
         onStateChanged?()
     }
 
-    /// `provider` is who answers from now on, when that is known. A chat that goes on comes back from the archive.
+    /// `provider` is who answers from now on, when that is known. A chat that goes on comes back from the archive, with
+    /// its project.
     func updateStatus(
         _ status    : SidebarThreadStatus,
         for threadID: UUID,
@@ -323,6 +333,9 @@ final class SidebarViewModel {
                 thread.isArchived = false
                 thread.archivedAt = nil
             }
+        }
+        if status == .working || status == .waiting, let owner = project(holding: threadID) {
+            bringBack(owner.id)
         }
         switch status {
             case .waiting where before != .waiting:

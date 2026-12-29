@@ -53,8 +53,8 @@ struct SidebarThreadRow: View {
                     .frame(height: SidebarMetrics.rail)
 
                 caption
-                    .font(.system(size: 11).monospacedDigit())
-                    .foregroundStyle(SidebarInk.quiet)
+                    .font(.system(size: 10).monospacedDigit())
+                    .foregroundStyle(SidebarInk.subtitle)
             }
             .lineLimit(1)
             // Level with the node, a point under the edge of the fill.

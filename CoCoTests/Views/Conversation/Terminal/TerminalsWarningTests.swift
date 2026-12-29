@@ -7,7 +7,7 @@ import Testing
 @Suite("What is asked before terminals that run are ended")
 struct TerminalsWarningTests {
 
-    private nonisolated static let all: [TerminalsWarning] = [.quit, .restart, .deleteChat]
+    private nonisolated static let all: [TerminalsWarning] = [.quit, .restart, .deleteChat, .removeProject]
 
     @Test("Without a terminal that runs nothing is asked, and with some the answer counts", arguments: all)
     func asks(warning: TerminalsWarning) {
@@ -44,6 +44,8 @@ struct TerminalsWarningTests {
         #expect(TerminalsWarning.restart.action(for: 2) == "Restart & End Terminals")
         #expect(TerminalsWarning.deleteChat.action(for: 1) == "Delete Chat & Stop Terminal")
         #expect(TerminalsWarning.deleteChat.action(for: 2) == "Delete Chat & Stop Terminals")
+        #expect(TerminalsWarning.removeProject.action(for: 1) == "Remove Project & Stop Terminal")
+        #expect(TerminalsWarning.removeProject.action(for: 2) == "Remove Project & Stop Terminals")
     }
 
     @Test("Quitting stops at a no, with nothing saved or ended, and can be asked again")

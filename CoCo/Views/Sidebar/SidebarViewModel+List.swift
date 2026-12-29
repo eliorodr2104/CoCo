@@ -115,6 +115,9 @@ extension SidebarViewModel {
         guard let project = project(holding: threadID),
               let thread = project.threads.first(where: { $0.id == threadID }) else { return nil }
 
-        return thread.isArchived ? SidebarRow.archivedID : thread.isPinned ? SidebarRow.pinnedID : project.id
+        if thread.isArchived { return SidebarRow.archivedID }
+        // In the archive its header may not be there.
+        if project.isArchived { return rows.contains { $0.id == project.id } ? project.id : SidebarRow.archivedID }
+        return thread.isPinned ? SidebarRow.pinnedID : project.id
     }
 }

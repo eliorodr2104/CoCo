@@ -7,6 +7,7 @@ nonisolated enum TerminalsWarning {
     case quit
     case restart
     case deleteChat
+    case removeProject
 
     func title(for count: Int) -> String {
         count == 1 ? "1 terminal is still running" : "\(count) terminals are still running"
@@ -15,17 +16,19 @@ nonisolated enum TerminalsWarning {
     func message(for count: Int) -> String {
         let them = count == 1 ? "it" : "them"
         return switch self {
-        case .quit:       "Quitting will end \(them)."
-        case .restart:    "Restarting for the update will end \(them)."
-        case .deleteChat: "Deleting the chat will end \(them)."
+        case .quit:          "Quitting will end \(them)."
+        case .restart:       "Restarting for the update will end \(them)."
+        case .deleteChat:    "Deleting the chat will end \(them)."
+        case .removeProject: "Removing the project will end \(them)."
         }
     }
 
     func action(for count: Int) -> String {
         switch self {
-        case .quit:       "Quit"
-        case .restart:    count == 1 ? "Restart & End Terminal" : "Restart & End Terminals"
-        case .deleteChat: count == 1 ? "Delete Chat & Stop Terminal" : "Delete Chat & Stop Terminals"
+        case .quit:          "Quit"
+        case .restart:       count == 1 ? "Restart & End Terminal" : "Restart & End Terminals"
+        case .deleteChat:    count == 1 ? "Delete Chat & Stop Terminal" : "Delete Chat & Stop Terminals"
+        case .removeProject: count == 1 ? "Remove Project & Stop Terminal" : "Remove Project & Stop Terminals"
         }
     }
 

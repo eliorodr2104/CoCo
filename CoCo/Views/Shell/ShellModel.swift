@@ -151,6 +151,12 @@ final class ShellModel {
         services.onRemoveProject = { [weak self] id in
             self?.deleteProject(id)
         }
+        sidebar.onRemoveProject = { [weak services] id in
+            services?.removeProject(id)
+        }
+        sidebar.onRevealFolder = { [workspace] folder in
+            workspace.reveal(folder)
+        }
         conversation.workingDirectoryProvider = { [weak sidebar] id in
             sidebar?.project(ofChat: id)?.folderURL
         }

@@ -10,6 +10,9 @@ nonisolated enum SidebarInk {
     /// Second-rank words. The system's secondary is under 4.5:1 on some of these grounds.
     static let quiet = Color.primary.opacity(0.74)
 
+    /// Third-rank words: chat status/time caption and what is said under the name of a project.
+    static let subtitle = Color.primary.opacity(0.68)
+
     /// `color` for the words of a row, open or not.
     static func row(
         _ color       : Color,

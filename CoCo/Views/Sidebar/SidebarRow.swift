@@ -16,10 +16,15 @@ nonisolated struct SidebarRow: Identifiable, Equatable, Sendable {
 
         let kind      : Kind
         let name      : String
+        /// Its chats, and in the archive each project too, whatever is in it.
         let count     : Int
         let isExpanded: Bool
         /// What goes on in it, for when it is closed.
         let summary   : [SidebarReach: Int]
+        /// How many of `count` are projects.
+        var projects  : Int  = 0
+        var isPinned  : Bool = false
+        var isArchived: Bool = false
     }
 
     enum Content: Equatable, Sendable {
@@ -32,7 +37,8 @@ nonisolated struct SidebarRow: Identifiable, Equatable, Sendable {
     }
 
     static let headerHeight: CGFloat = 30
-    static let sectionGap  : CGFloat = 14
+    /// Under the last chat of an open group, over the room the rows have in themselves: enough to tell groups apart.
+    static let sectionGap  : CGFloat = 8
     static let chatHeight  : CGFloat = 48
     static let noteHeight  : CGFloat = 26
 
@@ -61,8 +67,11 @@ nonisolated struct SidebarRow: Identifiable, Equatable, Sendable {
     /// Where the trunk of a group comes out from under its folder.
     var trunkTop: CGFloat { anchorY + 8 }
 
-    /// The pinned chats of every project, the projects with the others, and the archive. A filter opens all of them and
-    /// leaves out those it finds nothing in.
+    private typealias Chat = (thread: SidebarThread, project: String)
+
+    /// The pinned chats of every project, the projects with the others, those that are pinned first, and the archive:
+    /// the chats put away one by one, then whole projects. A filter opens all of them and leaves out those it finds
+    /// nothing in.
     static func rows(
         of projects  : [SidebarProject],
         expanded     : Set<UUID>,
@@ -72,28 +81,44 @@ nonisolated struct SidebarRow: Identifiable, Equatable, Sendable {
     ) -> [SidebarRow] {
         var rows: [SidebarRow] = []
         var y   : CGFloat = 0
+        func isOpen(_ id: UUID) -> Bool {
+            filter.isActive || expanded.contains(id)
+        }
         func add(_ id: UUID, in group: UUID, height: CGFloat, _ content: Content) {
             rows.append(SidebarRow(id: id, groupID: group, y: y, height: height, content: content))
             y += height
         }
+        /// `inside` are the chats of each project that follows in it, of which it only tells what goes on.
         func add(
-            _ id : UUID,
-            _ kind: Group.Kind,
-            _ name: String,
-            _ chats: [(thread: SidebarThread, project: String)],
-            empty: String? = nil
+            _ id    : UUID,
+            _ kind  : Group.Kind,
+            _ name  : String,
+            _ chats : [Chat],
+            inside  : [[Chat]] = [],
+            empty   : String? = nil,
+            isPinned: Bool = false,
+            isAway  : Bool = false
         ) {
-            guard !chats.isEmpty || empty != nil else { return }
+            guard !chats.isEmpty || !inside.isEmpty || empty != nil else { return }
 
-            let isOpen  = filter.isActive || expanded.contains(id)
-            let summary = Dictionary(grouping: chats) { SidebarReach(thread: $0.thread, isSelected: false) }
+            let told    = chats + inside.joined()
+            let summary = Dictionary(grouping: told) { SidebarReach(thread: $0.thread, isSelected: false) }
             add(
                 id,
                 in    : id,
-                height: headerHeight + (rows.isEmpty ? 0 : sectionGap),
-                .group(Group(kind: kind, name: name, count: chats.count, isExpanded: isOpen, summary: summary.mapValues(\.count)))
+                height: headerHeight + gap(after: rows.last),
+                .group(Group(
+                    kind      : kind,
+                    name      : name,
+                    count     : chats.count + inside.count,
+                    isExpanded: isOpen(id),
+                    summary   : summary.mapValues(\.count),
+                    projects  : inside.count,
+                    isPinned  : isPinned,
+                    isArchived: isAway
+                ))
             )
-            guard isOpen else { return }
+            guard isOpen(id) else { return }
 
             for (index, chat) in chats.enumerated() {
                 add(
@@ -108,28 +133,63 @@ nonisolated struct SidebarRow: Identifiable, Equatable, Sendable {
                 add(noteID(of: id), in: id, height: noteHeight, .note(empty))
             }
         }
+        func add(_ found: (project: SidebarProject, chats: [Chat], empty: String?)) {
+            add(
+                found.project.id,
+                .project,
+                found.project.name,
+                found.chats,
+                empty   : found.empty,
+                isPinned: found.project.isPinned,
+                isAway  : found.project.isArchived
+            )
+        }
 
         let shown = projects.map { project in
             project.threads
                 .filter { filter.matches($0, in: project.name, now: now) || alwaysShowing.contains($0.id) }
                 .map { (thread: $0, project: project.name) }
         }
-        let all = shown.joined()
-        add(pinnedID, .pinned, "Pinned", all.filter { $0.thread.isPinned && !$0.thread.isArchived })
-        for (project, chats) in zip(projects, shown) {
+        // What each project has under its own name: all but its archived chats, and its pinned ones unless it is
+        // put away itself, which they are with it.
+        let found = zip(projects, shown).map { project, chats in
             let isFound = !filter.isActive || filter.count == 0 && filter.finds(project.name)
-            add(
-                project.id,
-                .project,
-                project.name,
-                chats.filter { !$0.thread.isPinned && !$0.thread.isArchived },
-                empty: isFound ? (project.threads.isEmpty ? "No chats yet" : "No other chats") : nil
+            return (
+                project: project,
+                chats  : chats.filter { !$0.thread.isArchived && (project.isArchived || !$0.thread.isPinned) },
+                empty  : isFound ? (project.threads.isEmpty ? "No chats yet" : "No other chats") : nil
             )
         }
-        add(archivedID, .archived, "Archived", all.filter(\.thread.isArchived).sorted {
-            ($0.thread.archivedAt ?? .distantPast) > ($1.thread.archivedAt ?? .distantPast)
-        })
+        let pinned = zip(projects, shown).filter { !$0.0.isArchived }.flatMap { $0.1 }
+        add(pinnedID, .pinned, "Pinned", pinned.filter { $0.thread.isPinned && !$0.thread.isArchived })
+
+        let here = found.filter { !$0.project.isArchived }
+        for one in here.filter(\.project.isPinned) + here.filter({ !$0.project.isPinned }) { add(one) }
+
+        let away = found
+            .filter { $0.project.isArchived && (!$0.chats.isEmpty || $0.empty != nil) }
+            .sorted { ($0.project.archivedAt ?? .distantPast) > ($1.project.archivedAt ?? .distantPast) }
+        add(
+            archivedID,
+            .archived,
+            "Archived",
+            shown.joined().filter(\.thread.isArchived).sorted {
+                ($0.thread.archivedAt ?? .distantPast) > ($1.thread.archivedAt ?? .distantPast)
+            },
+            inside: away.map(\.chats)
+        )
+        if isOpen(archivedID) {
+            for one in away { add(one) }
+        }
         return rows
+    }
+
+    /// Closed groups follow each other as the rows of any list. Only what is open needs room under it.
+    private static func gap(after row: SidebarRow?) -> CGFloat {
+        switch row?.content {
+            case nil, .group : 0
+            case .chat, .note: sectionGap
+        }
     }
 
     /// Another ID than the group's, and the same each time.

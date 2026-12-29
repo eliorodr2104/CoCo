@@ -22,6 +22,9 @@ struct SidebarView: View {
     @State
     private var threadToDelete: SidebarThread?
 
+    @State
+    private var projectToRemove: SidebarProject?
+
     /// The chat under the pointer.
     @State
     private var hoveredID: UUID?
@@ -135,7 +138,39 @@ struct SidebarView: View {
         } message: { thread in
             Text(deleteMessage(for: thread))
         }
+        #if os(macOS)
+        .confirmationDialog(
+            "Remove “\(projectToRemove?.name ?? "")”?",
+            isPresented: Binding(get: { projectToRemove != nil }, set: { if !$0 { projectToRemove = nil } }),
+            presenting : projectToRemove
+        ) { project in
+            let running = runningTerminals(in: project)
+            Button(
+                running > 0 ? TerminalsWarning.removeProject.action(for: running) : "Remove Project and Chats",
+                role: .destructive
+            ) {
+                viewModel.onRemoveProject?(project.id)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { project in
+            Text(removalMessage(for: project))
+        }
+        #endif
     }
+
+    #if os(macOS)
+    private func runningTerminals(in project: SidebarProject) -> Int {
+        project.threads.reduce(0) { $0 + runningTerminals($1.id) }
+    }
+
+    private func removalMessage(for project: SidebarProject) -> String {
+        let message = ProjectsSettingsView.removalWarning(chats: project.threads.count)
+        let running = runningTerminals(in: project)
+        guard running > 0 else { return message }
+
+        return "\(TerminalsWarning.removeProject.title(for: running)). \(TerminalsWarning.removeProject.message(for: running)) \(message)"
+    }
+    #endif
 
     private func deleteAction(for thread: SidebarThread) -> String {
         #if os(macOS)
@@ -204,19 +239,25 @@ struct SidebarView: View {
     private func view(of row: SidebarRow) -> some View {
         switch row.content {
             case .group(let group):
+                let project = group.kind == .project ? viewModel.projects.first { $0.id == row.id } : nil
                 SidebarProjectHeader(
-                    group    : group,
-                    isLit    : group.isExpanded && viewModel.rows.contains { $0.id == hoveredID && $0.groupID == row.id },
-                    onNewChat: group.kind != .project ? nil : onNewChat.map { newChat in
-                        {
-                            viewModel.draftProjectID = row.id
-                            newChat()
-                        }
-                    }
+                    group     : group,
+                    project   : project,
+                    isLit     : group.isExpanded && viewModel.rows.contains { $0.id == hoveredID && $0.groupID == row.id },
+                    isRenaming: viewModel.renamingProjectID == row.id,
+                    onNewChat : project == nil || onNewChat == nil ? nil : { startChat(in: row.id) },
+                    actions   : project.map(actions) ?? [],
+                    onAction  : { action in
+                        if let project { perform(action, on: project) }
+                    },
+                    onRename  : { viewModel.endRenaming(row.id, as: $0) }
                 ) {
-                    viewModel.toggleProject(row.id)
+                    // A deep press ends as a click does, and must not fold the project whose name it opened.
+                    if viewModel.renamingProjectID != row.id { viewModel.toggleProject(row.id) }
                 }
             case .chat(let thread, let project, _):
+                // Put away with its project, it comes back with it.
+                let isAway = viewModel.projects.contains { $0.id == row.groupID && $0.isArchived }
                 SidebarThreadRow(
                     thread    : thread,
                     project   : project,
@@ -225,19 +266,64 @@ struct SidebarView: View {
                     isDimmed  : viewModel.isDimmed(thread),
                     replies   : viewModel.replies[thread.id] ?? 0,
                     onHover   : { hover(thread.id, isInside: $0) },
-                    onPin     : { viewModel.setPinned(!thread.isPinned, for: thread.id) },
-                    onArchive : { viewModel.setArchived(!thread.isArchived, for: thread.id) },
+                    onPin     : isAway ? nil : { viewModel.setPinned(!thread.isPinned, for: thread.id) },
+                    onArchive : isAway ? nil : { viewModel.setArchived(!thread.isArchived, for: thread.id) },
                     onDelete  : onDeleteThread == nil ? nil : { threadToDelete = thread }
                 ) {
                     viewModel.selectThread(thread.id)
                 }
             case .note(let words):
                 Text(words)
-                    .font(.system(size: 12))
-                    .foregroundStyle(SidebarInk.quiet)
+                    .font(.system(size: 11))
+                    .foregroundStyle(SidebarInk.subtitle)
                     .padding(.leading, SidebarMetrics.rowPadding + SidebarBranch.column)
                     .frame(height: SidebarRow.noteHeight)
         }
+    }
+
+    // MARK: Projects
+
+    private func startChat(in projectID: UUID) {
+        viewModel.draftProjectID = projectID
+        onNewChat?()
+    }
+
+    private func actions(for project: SidebarProject) -> [[SidebarProjectAction]] {
+        #if os(macOS)
+        SidebarProjectAction.menu(
+            for         : project,
+            canStartChat: onNewChat != nil,
+            canReveal   : viewModel.onRevealFolder != nil,
+            canRemove   : viewModel.onRemoveProject != nil
+        )
+        #else
+        []
+        #endif
+    }
+
+    private func perform(
+        _ action  : SidebarProjectAction,
+        on project: SidebarProject
+    ) {
+        #if os(macOS)
+        switch action {
+            case .newChat:
+                startChat(in: project.id)
+            case .rename:
+                viewModel.beginRenaming(project.id)
+            case .pin, .unpin:
+                viewModel.setPinned(action == .pin, forProject: project.id)
+            case .archive, .unarchive:
+                viewModel.setArchived(action == .archive, forProject: project.id)
+            case .reveal:
+                if let folder = project.folderURL { viewModel.onRevealFolder?(folder) }
+            case .copyPath:
+                viewModel.copyPath(ofProject: project.id)
+            case .remove:
+                // As in Settings, it asks when there are chats to lose.
+                if project.threads.isEmpty { viewModel.onRemoveProject?(project.id) } else { projectToRemove = project }
+        }
+        #endif
     }
 
     private func hover(

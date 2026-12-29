@@ -12,5 +12,4 @@ nonisolated enum SidebarMetrics {
     static let rail         : CGFloat = 16
     static let railGap      : CGFloat = 8
     static let controlHeight: CGFloat = 32
-    static let sectionGap   : CGFloat = 16
 }

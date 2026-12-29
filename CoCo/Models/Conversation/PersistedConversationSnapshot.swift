@@ -16,17 +16,27 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
         var name      : String
         var folderPath: String?
         var isExpanded: Bool
+        // Optional, for the files written before them: see `ThreadRecord`.
+        var isPinned  : Bool?
+        var isArchived: Bool?
+        var archivedAt: Date?
 
         init(
             id        : UUID,
             name      : String,
             folderPath: String? = nil,
-            isExpanded: Bool = true
+            isExpanded: Bool = true,
+            isPinned  : Bool? = nil,
+            isArchived: Bool? = nil,
+            archivedAt: Date? = nil
         ) {
             self.id         = id
             self.name       = name
             self.folderPath = folderPath
             self.isExpanded = isExpanded
+            self.isPinned   = isPinned
+            self.isArchived = isArchived
+            self.archivedAt = archivedAt
         }
     }
 
@@ -436,10 +446,13 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
                 .sorted { $0.lastMessageAt > $1.lastMessageAt }
             restoredProjects.append(
                 SidebarProject(
-                    id       : project.id,
-                    name     : project.name,
-                    folderURL: folderURL,
-                    threads  : projectThreads
+                    id        : project.id,
+                    name      : project.name,
+                    folderURL : folderURL,
+                    threads   : projectThreads,
+                    isPinned  : project.isPinned ?? false,
+                    isArchived: project.isArchived ?? false,
+                    archivedAt: project.archivedAt
                 )
             )
         }
@@ -511,7 +524,10 @@ nonisolated struct PersistedConversationSnapshot: Sendable, Codable, Equatable {
                     id        : project.id,
                     name      : project.name,
                     folderPath: project.folderURL?.standardizedFileURL.path,
-                    isExpanded: expandedProjectIDs.contains(project.id)
+                    isExpanded: expandedProjectIDs.contains(project.id),
+                    isPinned  : project.isPinned ? true : nil,
+                    isArchived: project.isArchived ? true : nil,
+                    archivedAt: project.archivedAt
                 )
             )
             for thread in project.threads {

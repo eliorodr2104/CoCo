@@ -16,6 +16,7 @@ struct SidebarInkTests {
             let plain = rgb(Color(name), in: scheme)
             for (fill, ground) in [("plain", plain), ("open", blend(.primary.opacity(SidebarInk.selectedFill), over: plain, in: scheme))] {
                 #expect(contrast(blend(SidebarInk.quiet, over: ground, in: scheme), ground) >= 4.5, "\(theme.title) \(scheme) quiet on \(fill) \(name)")
+                #expect(contrast(blend(SidebarInk.subtitle, over: ground, in: scheme), ground) >= 4.5, "\(theme.title) \(scheme) subtitle on \(fill) \(name)")
                 for (word, color) in states + signs {
                     let ratio = contrast(rgb(SidebarInk.row(color, in: scheme, on: theme), in: scheme), ground)
                     #expect(ratio >= 4.5, "\(theme.title) \(scheme) \(word) on \(fill) \(name): \(ratio)")
