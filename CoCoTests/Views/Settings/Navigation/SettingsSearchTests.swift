@@ -36,6 +36,10 @@ struct SettingsSearchTests {
         for query in ["FONT code", "code font", "fönt códe"] {
             #expect(SettingsSearch(query).matches.first?.items.first == .codeFont, "\(query)")
         }
+        // The editor has no pane of its own, and its settings are still found by its name.
+        #expect(SettingsSearch("editor").matches.first { $0.tab == .appearance }?.items == [
+            .codeFont, .codeSize, .codeLineSpacing, .ligatures, .tabWidth, .indentWithSpaces, .softWrap, .lineNumbers, .invisibles,
+        ])
         // Another word for it, and the name of its pane to say which.
         #expect(SettingsSearch("dictation").matches.contains { $0.items.contains(.voiceInput) })
         #expect(SettingsSearch("editor points").matches.map(\.items) == [[.codeSize]])

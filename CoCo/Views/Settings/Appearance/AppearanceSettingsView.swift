@@ -1,114 +1,115 @@
 #if os(macOS)
 import SwiftUI
 
-/// Light or dark, and the built-in `CoCoTheme` selector (`COCO-008`).
+/// The theme, light or dark, the font of all code, and how the editor shows and indents a file (`COCO-008`). The sample on
+/// top follows every change, and has the theme, the mode and the font in its own bar.
 struct AppearanceSettingsView: View {
 
     let services: AppServices
 
+    /// Of the whole pane.
     @State
-    private var hoveredTheme: CoCoTheme?
+    private var height: CGFloat = 0
 
-    @Environment(\.accessibilityReduceMotion)
-    private var reducesMotion
+    private let installedFonts = EditorFontFamily.allCases.filter(\.isInstalled)
 
     var body: some View {
-        SettingsPane {
-            // What the card under it changes.
-            SettingsChatSample(code: "Text(\"Hello, \\(name)!\")\n    .font(.title)")
-                .padding(16)
-                .overlay {
-                    CoCoRadii.shape(CoCoRadii.codeBox)
-                        .strokeBorder(Color.primary.opacity(0.14))
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Sample chat in the \(services.activeTheme.title) theme")
+        VStack(spacing: 0) {
+            // It stays while the rows scroll, or what the last of them change would be out of sight.
+            AppearancePreviewCard(services: services, height: min(max(height * 0.4, 170), 340))
+                .frame(maxWidth: SettingsRowMetrics.paneWidth)
+                .padding(.horizontal, SettingsRowMetrics.paneMargin)
+                .padding(.top, 16)
+                .padding(.bottom, 4)
+                // Its open palette lies over the rows, for a click there to close it.
+                .zIndex(1)
 
-            SettingsSection(title: "Appearance", footer: services.activeTheme.subtitle) {
-                SettingsRow(.appearanceMode) {
-                    AppearanceModePicker(
-                        title     : "Mode",
-                        selection : services.appearanceChoice,
-                        transition: services.appearanceTransition,
-                        style     : .menu
-                    ) { choice in
-                        services.appearanceChoice = choice
-                        services.applyAppearance()
-                        services.persistDeviceAppearanceAndEditor()
-                    }
-                }
-
-                BalancedCardGrid(
-                    items         : CoCoTheme.allCases,
-                    minColumnWidth: 140,
-                    spacing       : 14,
-                    defaultColumns: 3
-                ) { theme in
-                    themeCard(theme)
-                }
-                .settingsBlock()
-                .settingsLanding(.theme, cornerRadius: CoCoRadii.control)
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel(SettingsItem.theme.title)
+            SettingsPane {
+                fontSection
+                indentationSection
+                displaySection
             }
+        }
+        .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
+    }
+
+    private var fontSection: some View {
+        SettingsSection(
+            title : "Font",
+            footer: "Used in the editor, in chats and in command boxes. Ligatures join -> and != in fonts such as JetBrains Mono and Fira Code."
+        ) {
+            SettingsRow(.codeFont) {
+                Picker(SettingsItem.codeFont.title, selection: font(\.activeEditorFontFamily)) {
+                    ForEach(installedFonts, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.menu)
+                .tint(.primary)
+                .fixedSize()
+            }
+            SettingsRow(.codeSize) {
+                SettingsStepper(
+                    title: "Editor font size",
+                    range: OnboardingViewModel.editorFontSizeRange,
+                    value: font(\.activeEditorFontSize)
+                )
+            }
+            SettingsRow(.codeLineSpacing) {
+                Picker(SettingsItem.codeLineSpacing.title, selection: font(\.activeEditorLineSpacing)) {
+                    ForEach(OnboardingViewModel.LineSpacing.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.menu)
+                .tint(.primary)
+                .fixedSize()
+            }
+            SettingsToggle(item: .ligatures, isOn: preference(\.usesLigatures))
         }
     }
 
-    /// A miniature transcript drawn with the theme's own asset colors.
-    private func themeCard(_ theme: CoCoTheme) -> some View {
-        let isSelected = services.activeTheme == theme
-        let isLit = hoveredTheme == theme && !isSelected
-        let accent = Color(theme.accentColorName)
-        let shape = CoCoRadii.shape(CoCoRadii.codeBox)
-        return Button {
-            services.activeTheme = theme
-            services.persistDeviceAppearanceAndEditor()
-        } label: {
-            VStack(spacing: 6) {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack {
-                        Spacer()
-                        Capsule()
-                            .fill(Color(theme.bubbleColorName))
-                            .frame(width: 44, height: 10)
-                    }
-                    Capsule()
-                        .fill(Color.primary.opacity(0.36))
-                        .frame(width: 60, height: 4)
-                    Capsule()
-                        .fill(Color.primary.opacity(0.20))
-                        .frame(width: 38, height: 4)
-                        .padding(.bottom, 3)
-
-                    ThemeComposerSilhouette(theme: theme)
+    private var indentationSection: some View {
+        SettingsSection(title: "Indentation", footer: "A file that is already indented goes on with its own steps.") {
+            SettingsRow(.tabWidth) {
+                Picker(SettingsItem.tabWidth.title, selection: preference(\.tabWidth)) {
+                    ForEach(EditorPreferences.tabWidths, id: \.self) { Text("\($0) spaces").tag($0) }
                 }
-                .padding(7)
-                .background(Color(theme.groundColorName), in: shape)
-                .overlay {
-                    shape.strokeBorder(
-                        isSelected ? accent : Color.primary.opacity(isLit ? 0.5 : 0.12),
-                        lineWidth: isSelected ? 2 : isLit ? 1.5 : 1
-                    )
-                }
+                .pickerStyle(.menu)
+                .tint(.primary)
+                .fixedSize()
+            }
+            SettingsToggle(item: .indentWithSpaces, isOn: preference(\.indentsWithSpaces))
+        }
+    }
 
-                Text(theme.title)
-                    .font(.system(size: 11.5, weight: isSelected ? .semibold : .regular))
-                    .foregroundStyle(isSelected || isLit ? Color.primary : SettingsInk.quiet)
-            }
-            .contentShape(Rectangle())
+    private var displaySection: some View {
+        SettingsSection(
+            title : "Display",
+            footer: "Code previewed beside a chat never wraps. Invisibles mark spaces and tabs."
+        ) {
+            SettingsToggle(item: .softWrap, isOn: preference(\.wrapsLines))
+            SettingsToggle(item: .lineNumbers, isOn: preference(\.showsLineNumbers))
+            SettingsToggle(item: .invisibles, isOn: preference(\.showsInvisibles))
         }
-        .buttonStyle(.plain)
-        .onHover { isOver in
-            if isOver {
-                hoveredTheme = theme
-            } else if hoveredTheme == theme {
-                hoveredTheme = nil
+    }
+
+    /// What onboarding sets too, written as soon as it changes.
+    private func font<Value>(_ keyPath: ReferenceWritableKeyPath<AppServices, Value>) -> Binding<Value> {
+        Binding(
+            get: { services[keyPath: keyPath] },
+            set: { newValue in
+                services[keyPath: keyPath] = newValue
+                services.persistDeviceAppearanceAndEditor()
             }
-        }
-        .animation(reducesMotion ? nil : .easeOut(duration: 0.12), value: isLit)
-        .help(theme.subtitle)
-        .accessibilityLabel("\(theme.title) theme")
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        )
+    }
+
+    private func preference<Value>(_ keyPath: WritableKeyPath<EditorPreferences, Value>) -> Binding<Value> {
+        Binding(
+            get: { services.appPreferences.editor[keyPath: keyPath] },
+            set: { newValue in
+                var updated = services.appPreferences
+                updated.editor[keyPath: keyPath] = newValue
+                services.saveAppPreferences(updated)
+            }
+        )
     }
 }
 

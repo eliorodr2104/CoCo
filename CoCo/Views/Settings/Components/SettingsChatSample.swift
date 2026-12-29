@@ -1,7 +1,7 @@
 #if os(macOS)
 import SwiftUI
 
-/// A message and its answer with some code, in the colors and the code font a chat has around it.
+/// A message and its answer with some code, in the measures of the transcript and the code font a chat has around it.
 struct SettingsChatSample: View {
 
     let code: String
@@ -10,14 +10,14 @@ struct SettingsChatSample: View {
     private var theme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Add a greeting view")
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(Color(theme.bubbleColorName), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Add a greeting")
+                .padding(.horizontal, RowGeometry.bubblePadding.width)
+                .padding(.vertical, RowGeometry.bubblePadding.height)
+                .background(Color(theme.bubbleColorName), in: CoCoRadii.shape(BubblePath.cornerRadius))
                 .frame(maxWidth: .infinity, alignment: .trailing)
 
-            Text("Here it is:")
+            Text("Here it is, with a fallback for nobody:")
 
             CodeBoxView(code: code, language: "swift", title: EditorSample.name, onCopy: {})
                 .overlay {
@@ -25,7 +25,7 @@ struct SettingsChatSample: View {
                         .strokeBorder(Color.primary.opacity(SettingsInk.hairline))
                 }
         }
-        .font(.callout)
+        .font(.system(size: TranscriptStyle.actualSize.bodyPointSize))
         .foregroundStyle(.primary)
         .allowsHitTesting(false)
     }

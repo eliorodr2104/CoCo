@@ -1,5 +1,4 @@
 #if os(macOS)
-import AppKit
 import SwiftUI
 
 /// System, Dark or Light. Choosing one opens the new appearance as a circle from where it was
@@ -102,26 +101,9 @@ struct AppearanceModePicker: View {
 
     private func choose(_ choice: OnboardingViewModel.AppearanceChoice) {
         guard choice != selection else { return }
-        transition.run(from: origin) {
+        transition.run(from: AppearanceTransition.origin(of: frame)) {
             onChange(choice)
         }
-    }
-
-    /// In screen coordinates.
-    private var origin: CGPoint {
-        let application = NSApplication.shared
-        let isClick = switch application.currentEvent?.type {
-        case .leftMouseDown, .leftMouseUp, .leftMouseDragged: true
-        default: false
-        }
-        guard !isClick, let window = application.keyWindow, let content = window.contentView else {
-            return NSEvent.mouseLocation
-        }
-        let center = CGPoint(
-            x: frame.midX,
-            y: content.isFlipped ? frame.midY : content.bounds.height - frame.midY
-        )
-        return window.convertPoint(toScreen: content.convert(center, to: nil))
     }
 }
 #endif

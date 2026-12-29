@@ -1,11 +1,22 @@
-/// A little Swift in which each of the editor's settings shows: signs a font can join, steps of indentation, and a line
-/// longer than the card it is in.
+/// A little Swift for the preview in Appearance.
 nonisolated enum EditorSample {
 
     static let name = "GreetingView.swift"
 
+    /// Each of the editor's settings shows in it: signs a font can join, steps of indentation, and a line longer than the
+    /// card it is in.
     static func code(indentedBy step: String) -> String {
         source.replacing("    ", with: step)
+    }
+
+    /// Short enough for all of it to be in the card, no line wrapped.
+    static func reply(indentedBy step: String) -> String {
+        """
+        func greeting(for name: String?) -> String {
+        \(step)guard let name, name != "" else { return "Hello!" }
+        \(step)return "Hello, \\(name)!"
+        }
+        """
     }
 
     private static let source = #"""

@@ -18,6 +18,32 @@ struct AppearanceTransitionTests {
     }
 
     @MainActor
+    @Test("A theme's gradient ends with every corner of the window inside its clear part")
+    func dissolveClearsTheWindow() throws {
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 400), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let context = try #require(CGContext(
+            data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        let cover = AppearanceTransitionWindow(covering: window, picture: try #require(context.makeImage()))
+        defer {
+            cover.remove()
+            window.close()
+        }
+        let origin = CGPoint(x: window.frame.minX + 40, y: window.frame.maxY - 30)
+        let radius = AppearanceTransition.radius(from: origin, covering: [window.frame])
+        cover.dissolve(from: origin, radius: radius)
+
+        let edge = try #require(cover.picture.mask as? CAGradientLayer)
+        #expect(edge.type == .radial)
+        #expect(CGPoint(x: edge.frame.midX, y: edge.frame.midY) == CGPoint(x: 40, y: window.frame.height - 30))
+        let clear = try #require(edge.locations?.first).doubleValue * edge.frame.width / 2
+        #expect(clear >= radius - 0.01)
+        #expect(edge.animation(forKey: "clearing") != nil)
+    }
+
+    @MainActor
     @Test("Returning from Light to System clears both app and per-window appearance overrides without hanging")
     func systemAppearanceClearsOverridesAndStaysFast() {
         let saved = NSApplication.shared.appearance

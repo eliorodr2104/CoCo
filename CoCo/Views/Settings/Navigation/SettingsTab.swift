@@ -5,7 +5,6 @@ nonisolated enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
     case appearance
     case shortcuts
     case voice
-    case editor
     case projects
     case git
     case providers
@@ -16,15 +15,15 @@ nonisolated enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
-    /// The pane a window had open. One that no longer exists, or was never one, is the first.
+    /// The pane a window had open. What was the Editor's is in Appearance now; any other that does not exist is the first.
     init(stored: String) {
-        self = Self(rawValue: stored) ?? .general
+        self = Self(rawValue: stored) ?? (stored == "editor" ? .appearance : .general)
     }
 
     var group: SettingsGroup {
         switch self {
         case .general, .appearance, .shortcuts, .voice:       .app
-        case .editor, .projects, .git:                        .code
+        case .projects, .git:                                 .code
         case .providers, .mcpTools, .browser, .permissions:   .agents
         case .about:                                          .info
         }
@@ -36,7 +35,6 @@ nonisolated enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
         case .appearance:  "Appearance"
         case .shortcuts:   "Shortcuts"
         case .voice:       "Voice & Transcript"
-        case .editor:      "Editor"
         case .projects:    "Projects"
         case .git:         "Git & Worktrees"
         case .providers:   "Providers"
@@ -53,7 +51,6 @@ nonisolated enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
         case .appearance:  "paintpalette"
         case .shortcuts:   "keyboard"
         case .voice:       "mic"
-        case .editor:      "curlybraces"
         case .projects:    "folder"
         case .git:         "arrow.triangle.branch"
         case .providers:   "cpu"
@@ -67,10 +64,9 @@ nonisolated enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
     var subtitle: String {
         switch self {
         case .general:     "Sending, new chats and your usage history."
-        case .appearance:  "Light or dark, and a theme."
+        case .appearance:  "Theme, light or dark, and how your code looks and indents."
         case .shortcuts:   "The keys for CoCo’s own actions."
         case .voice:       "How a chat reads, and dictation."
-        case .editor:      "The font your code is set in, and how files look and indent."
         case .projects:    "Your folders, and what each one does its own way."
         case .git:         "How a chat’s Details show changes and worktrees."
         case .providers:   "The agents on this Mac, and how CoCo starts them."

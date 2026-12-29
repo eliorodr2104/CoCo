@@ -13,9 +13,11 @@ struct SettingsNavigationTests {
         }
         #expect(SettingsTab(stored: "") == .general)
         #expect(SettingsTab(stored: "telemetry") == .general)
+        // What the Editor's pane had is in Appearance now.
+        #expect(SettingsTab(stored: "editor") == .appearance)
         // Written by earlier versions: they must not change.
         #expect(SettingsTab.allCases.map(\.rawValue) == [
-            "general", "appearance", "shortcuts", "voice", "editor", "projects", "git", "providers", "mcpTools", "browser", "permissions", "about",
+            "general", "appearance", "shortcuts", "voice", "projects", "git", "providers", "mcpTools", "browser", "permissions", "about",
         ])
     }
 
@@ -43,7 +45,7 @@ struct SettingsNavigationTests {
         #expect(navigation.tab == .general && navigation.arrival == nil)
         navigation.query = "code font"
         navigation.openFirst()
-        #expect(navigation.tab == .editor && navigation.arrival?.item == .codeFont)
+        #expect(navigation.tab == .appearance && navigation.arrival?.item == .codeFont)
     }
 
     @Test("A project that is gone is this Mac again")

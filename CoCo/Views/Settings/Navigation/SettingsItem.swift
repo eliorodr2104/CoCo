@@ -9,14 +9,6 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
 
     case appearanceMode
     case theme
-
-    case shortcut(ShortcutAction)
-
-    case timestamps
-    case toolSteps
-    case bodyTextSize
-    case voiceInput
-
     case codeFont
     case codeSize
     case codeLineSpacing
@@ -26,6 +18,13 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
     case softWrap
     case lineNumbers
     case invisibles
+
+    case shortcut(ShortcutAction)
+
+    case timestamps
+    case toolSteps
+    case bodyTextSize
+    case voiceInput
 
     case knownProjects
     case projectOverrides
@@ -62,9 +61,9 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
     static let all: [SettingsItem] = [
         .sendWithCommandReturn, .usageOnNewChat, .usageHistory, .importedSessions, .guidedSetup,
         .appearanceMode, .theme,
+        .codeFont, .codeSize, .codeLineSpacing, .ligatures, .tabWidth, .indentWithSpaces, .softWrap, .lineNumbers, .invisibles,
     ] + ShortcutAction.allCases.map(SettingsItem.shortcut) + [
         .timestamps, .toolSteps, .bodyTextSize, .voiceInput,
-        .codeFont, .codeSize, .codeLineSpacing, .ligatures, .tabWidth, .indentWithSpaces, .softWrap, .lineNumbers, .invisibles,
         .knownProjects, .projectOverrides, .findProjects,
         .detailsComparison, .worktreeBase, .worktreeFolder, .diffLayout, .worktrees,
     ] + ModelProvider.allCases.map(SettingsItem.agent) + [
@@ -80,11 +79,11 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
     var tab: SettingsTab {
         switch self {
         case .sendWithCommandReturn, .usageOnNewChat, .usageHistory, .importedSessions, .guidedSetup: .general
-        case .appearanceMode, .theme:                                                                 .appearance
+        case .appearanceMode, .theme,
+             .codeFont, .codeSize, .codeLineSpacing, .ligatures,
+             .tabWidth, .indentWithSpaces, .softWrap, .lineNumbers, .invisibles:                      .appearance
         case .shortcut:                                                                               .shortcuts
         case .timestamps, .toolSteps, .bodyTextSize, .voiceInput:                                     .voice
-        case .codeFont, .codeSize, .codeLineSpacing, .ligatures,
-             .tabWidth, .indentWithSpaces, .softWrap, .lineNumbers, .invisibles:                      .editor
         case .knownProjects, .projectOverrides, .findProjects:                                        .projects
         case .detailsComparison, .worktreeBase, .worktreeFolder, .diffLayout, .worktrees:             .git
         case .agent, .proxyServer, .proxyKey, .proxyConnection, .proxyManagementKey:                  .providers
@@ -161,15 +160,15 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
         case .toolSteps:             "disclosure collapse transcript"
         case .bodyTextSize:          "font points transcript zoom"
         case .voiceInput:            "dictation microphone speech"
-        case .codeFont:              "typeface family monospaced"
-        case .codeSize:              "font points"
-        case .codeLineSpacing:       "font leading height"
-        case .ligatures:             "code arrows operators symbols JetBrains Mono Fira Code"
-        case .tabWidth:              "indentation columns size"
-        case .indentWithSpaces:      "indentation tabs"
-        case .softWrap:              "long lines word wrapping horizontal scroll"
-        case .lineNumbers:           "gutter"
-        case .invisibles:            "whitespace spaces tabs hidden characters"
+        case .codeFont:              "editor typeface family monospaced"
+        case .codeSize:              "editor font points"
+        case .codeLineSpacing:       "editor font leading height"
+        case .ligatures:             "editor code arrows operators symbols JetBrains Mono Fira Code"
+        case .tabWidth:              "editor indentation columns size"
+        case .indentWithSpaces:      "editor indentation tabs"
+        case .softWrap:              "editor long lines word wrapping horizontal scroll"
+        case .lineNumbers:           "editor gutter"
+        case .invisibles:            "editor whitespace spaces tabs hidden characters"
         case .knownProjects:         "folder repository remote"
         case .projectOverrides:      "inherit scope reset preferred provider"
         case .findProjects:          "discover folder add"

@@ -15,6 +15,9 @@ struct SettingsSidebar: View {
     @FocusState
     private var isSearching: Bool
 
+    @Environment(\.cocoTheme)
+    private var theme
+
     var body: some View {
         let search = navigation.search
 
@@ -49,6 +52,8 @@ struct SettingsSidebar: View {
             }
         }
         .listStyle(.sidebar)
+        // AppKit keeps the chosen row in the accent it was drawn with: another theme takes a new list.
+        .id(theme)
         .overlay {
             if search.matches.isEmpty {
                 ContentUnavailableView.search(text: navigation.query)

@@ -3,50 +3,43 @@ import SwiftUI
 
 /// Some code as the editor shows it, or as a chat does, with the settings of both as they are now.
 ///
-/// The editor in it is the real one. The theme it is in, and light or dark, can be changed right here to see the font on
-/// each. That is for the card alone, and gone with it.
-struct EditorPreviewCard: View {
+/// The editor in it is the real one. The font, light or dark, and the theme are set in the bar over it, for all of CoCo:
+/// it is the only place in Settings that has the last two.
+struct AppearancePreviewCard: View {
 
     enum Place: String, CaseIterable {
         case editor = "Editor"
         case chat   = "Chat"
     }
 
-    /// Of the code, without the controls over it.
+    private static let barPadding: CGFloat = 8
+
+    let services: AppServices
+
+    /// Of the sample, without the bar over it.
     let height: CGFloat
 
     @State
     private var place = Place.editor
-
-    /// None as long as they are the app's own.
-    @State
-    private var ownTheme: CoCoTheme?
-
-    @State
-    private var ownColorScheme: ColorScheme?
 
     /// It is made anew for another step of indentation, which its text has.
     @State
     private var document: EditorDocument?
 
     @Environment(\.cocoTheme)
-    private var appTheme
-
-    @Environment(\.colorScheme)
-    private var appColorScheme
+    private var theme
 
     @Environment(\.editorPreferences)
     private var preferences
 
-    private var theme      : CoCoTheme { ownTheme ?? appTheme }
-    private var colorScheme: ColorScheme { ownColorScheme ?? appColorScheme }
+    private let installedFonts = EditorFontFamily.allCases.filter(\.isInstalled)
 
     var body: some View {
         let shape = CoCoRadii.shape(CoCoRadii.codeBox)
 
         VStack(alignment: .leading, spacing: 6) {
             VStack(spacing: 0) {
-                controls
+                bar
                 Rectangle()
                     .fill(Color.primary.opacity(SettingsInk.hairline))
                     .frame(height: 1)
@@ -59,10 +52,13 @@ struct EditorPreviewCard: View {
                     .strokeBorder(Color.primary.opacity(0.14))
                     .allowsHitTesting(false)
             }
-            .environment(\.cocoTheme, theme)
-            .environment(\.colorScheme, colorScheme)
+            // Over the card and not in it, which would cut the open palette off.
+            .overlay(alignment: .topTrailing) {
+                ThemePalette(selection: theme, onSelect: choose)
+                    .padding(Self.barPadding)
+            }
 
-            Text("The theme and light or dark up here are only for this preview.")
+            Text("The font, mode and theme up here are for all of CoCo.")
                 .font(.system(size: 11))
                 .foregroundStyle(SettingsInk.quiet)
                 .padding(.horizontal, SettingsRowMetrics.inset)
@@ -72,8 +68,8 @@ struct EditorPreviewCard: View {
         }
     }
 
-    private var controls: some View {
-        HStack(spacing: 10) {
+    private var bar: some View {
+        HStack(spacing: 8) {
             SettingsSegmented(
                 title    : "Preview",
                 values   : Place.allCases,
@@ -81,64 +77,39 @@ struct EditorPreviewCard: View {
                 selection: $place
             )
             Spacer(minLength: 8)
-            themeMenu
-            SettingsSegmented(
-                title    : "Preview appearance",
-                values   : [ColorScheme.light, .dark],
-                label    : { $0 == .dark ? "Dark" : "Light" },
+            OnboardingFontMenu(
+                families : installedFonts,
                 selection: Binding(
-                    get: { colorScheme },
-                    set: { ownColorScheme = $0 == appColorScheme ? nil : $0 }
+                    get: { services.activeEditorFontFamily },
+                    set: { family in
+                        services.activeEditorFontFamily = family
+                        services.persistDeviceAppearanceAndEditor()
+                    }
                 )
             )
+            .help("Font of all code")
+            AppearanceModePicker(
+                title     : SettingsItem.appearanceMode.title,
+                selection : services.appearanceChoice,
+                transition: services.appearanceTransition
+            ) { choice in
+                services.appearanceChoice = choice
+                services.applyAppearance()
+                services.persistDeviceAppearanceAndEditor()
+            }
+            .help("Light or dark")
+            .settingsLanding(.appearanceMode, cornerRadius: CoCoRadii.mini)
+            // Where the palette is while it is closed.
+            Color.clear
+                .frame(width: ThemePalette.closedSize, height: ThemePalette.closedSize)
+                .settingsLanding(.theme, cornerRadius: ThemePalette.closedSize / 2)
         }
-        .padding(8)
+        .padding(Self.barPadding)
         // Its own shape: clipped along with the card, a plain color gets round corners at the bottom too.
         .background(
             Color(theme.surfaceColorName),
             in: UnevenRoundedRectangle(topLeadingRadius: CoCoRadii.codeBox, topTrailingRadius: CoCoRadii.codeBox)
         )
-    }
-
-    private var themeMenu: some View {
-        Menu {
-            Picker(
-                "Preview theme",
-                selection: Binding(
-                    get: { theme },
-                    set: { ownTheme = $0 == appTheme ? nil : $0 }
-                )
-            ) {
-                ForEach(CoCoTheme.allCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.inline)
-            .labelsHidden()
-        } label: {
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(Color(theme.accentColorName))
-                    .frame(width: 8, height: 8)
-                Text(theme.title)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.primary)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 8, weight: .semibold))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 10)
-            .frame(height: 24)
-            .background(Color.primary.opacity(SettingsInk.track), in: Capsule())
-            .contentShape(Capsule())
-        }
-        .menuStyle(.button)
-        .buttonStyle(SteadyButtonStyle())
-        .menuIndicator(.hidden)
-        // A switch style from around it, as in Settings, would leave the menu's items blank.
-        .toggleStyle(.automatic)
-        .fixedSize()
-        .help("Theme of this preview")
-        .accessibilityLabel("Preview theme")
-        .accessibilityValue(theme.title)
     }
 
     private var sample: some View {
@@ -152,9 +123,11 @@ struct EditorPreviewCard: View {
                             .id(document.id)
                     }
                 case .chat:
-                    SettingsChatSample(code: EditorSample.code(indentedBy: preferences.step))
+                    SettingsChatSample(code: EditorSample.reply(indentedBy: preferences.step))
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(16)
+                        // In the middle as long as there is room for all of it, else from its start.
+                        .frame(minHeight: height)
                 }
             }
             .clipped()
@@ -163,13 +136,21 @@ struct EditorPreviewCard: View {
                 VStack(spacing: 0) {
                     Color.black
                     LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                        .frame(height: 28)
+                        .frame(height: 16)
                 }
             }
             // Only to be looked at: the pane is to scroll with the pointer over it too.
             .allowsHitTesting(false)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Sample code in the \(place == .editor ? "editor" : "chat"), \(theme.title) theme")
+    }
+
+    /// The new colors open out of `frame`, where the theme was chosen.
+    private func choose(_ theme: CoCoTheme, from frame: CGRect) {
+        services.appearanceTransition.run(from: AppearanceTransition.origin(of: frame), changing: .theme) {
+            services.activeTheme = theme
+            services.persistDeviceAppearanceAndEditor()
+        }
     }
 }
 #endif

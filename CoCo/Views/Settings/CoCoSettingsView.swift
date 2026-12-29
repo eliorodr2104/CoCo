@@ -96,7 +96,6 @@ struct CoCoSettingsView: View {
         case .appearance:  AppearanceSettingsView(services: services)
         case .shortcuts:   ShortcutsSettingsView(services: services, isAskingToReset: $isAskingToResetShortcuts)
         case .voice:       VoiceTranscriptSettingsView(services: services)
-        case .editor:      EditorSettingsView(services: services)
         case .projects:    ProjectsSettingsView(services: services)
         case .git:         GitSettingsView(services: services)
         case .providers:   ProviderSettingsView(services: services) { providers = $0 }

@@ -8,6 +8,9 @@ class AppearanceTransitionWindow: NSWindow {
     private static let openingDuration: CFTimeInterval = 0.65
     private static let fadeDuration   : CFTimeInterval = 0.15
 
+    /// How wide the soft edge of a dissolve is, to the way it goes.
+    private static let edgeShare: CGFloat = 0.45
+
     let picture = CALayer()
 
     init(
@@ -60,6 +63,33 @@ class AppearanceTransitionWindow: NSWindow {
         opening.duration       = Self.openingDuration
         opening.timingFunction = CAMediaTimingFunction(controlPoints: 0.4, 0, 0.4, 1)
         hole.add(opening, forKey: "opening")
+    }
+
+    /// Clears the picture outwards from `origin`, on the screen, through a round gradient that widens as it goes.
+    func dissolve(
+        from origin: CGPoint,
+        radius     : CGFloat
+    ) {
+        let reach = max(radius, 1) * (1 + Self.edgeShare)
+        let edge  = CAGradientLayer()
+        edge.type       = .radial
+        edge.frame      = CGRect(
+            origin: CGPoint(x: origin.x - frame.minX, y: origin.y - frame.minY),
+            size  : .zero
+        ).insetBy(dx: -reach, dy: -reach)
+        edge.colors     = [CGColor.clear, CGColor(gray: 0, alpha: 0.5), CGColor.black]
+        edge.startPoint = CGPoint(x: 0.5, y: 0.5)
+        edge.endPoint   = CGPoint(x: 1, y: 1)
+        // At the end all of the window is inside the clear part.
+        let cleared = 1 / (1 + Self.edgeShare)
+        edge.locations  = [cleared, (cleared + 1) / 2, 1].map { NSNumber(value: $0) }
+        picture.mask    = edge
+
+        let clearing = CABasicAnimation(keyPath: "locations")
+        clearing.fromValue      = [0, 0.001, 0.002]
+        clearing.duration       = Self.openingDuration
+        clearing.timingFunction = CAMediaTimingFunction(controlPoints: 0.4, 0, 0.4, 1)
+        edge.add(clearing, forKey: "clearing")
     }
 
     /// Everything but a circle.
