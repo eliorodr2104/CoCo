@@ -224,24 +224,21 @@ struct ShellView: View {
             .toolbar(removing: .title)
             .toolbar {
                 ToolbarItem(placement: .navigation) {
-                    HStack(spacing: 0) {
-                        WorkspaceModePicker(model: model)
-                        if let heading {
-                            ChatTitle(
-                                title         : heading.title,
-                                project       : heading.project,
-                                git           : heading.git,
-                                toolbar       : toolbar,
-                                onRename      : heading.onRename,
-                                onChooseFolder: heading.onChooseFolder,
-                                onOpenGit     : { words in
-                                    shownChanges.selectComparison(.uncommitted)
-                                    diffCard.toggle(from: words)
-                                }
-                            )
-                            // A name half written belongs to its own chat.
-                            .id(heading.id)
-                        }
+                    if let heading {
+                        ChatTitle(
+                            title         : heading.title,
+                            project       : heading.project,
+                            git           : heading.git,
+                            toolbar       : toolbar,
+                            onRename      : heading.onRename,
+                            onChooseFolder: heading.onChooseFolder,
+                            onOpenGit     : { words in
+                                shownChanges.selectComparison(.uncommitted)
+                                diffCard.toggle(from: words)
+                            }
+                        )
+                        // A name half written belongs to its own chat.
+                        .id(heading.id)
                     }
                 }
                 .sharedBackgroundVisibility(.hidden)
@@ -257,6 +254,13 @@ struct ShellView: View {
                 }
 
                 HiddenTerminalsItem(model: model)
+
+                ToolbarItem(placement: .primaryAction) {
+                    WorkspaceModePicker(model: model)
+                }
+                .sharedBackgroundVisibility(.hidden)
+
+                ToolbarSpacer(.fixed, placement: .primaryAction)
 
                 ToolbarItem(placement: .primaryAction) {
                     contextButton
@@ -720,7 +724,7 @@ private struct TitleRoom: ViewModifier {
     let model: ShellModel
 
     private var taken: CGFloat {
-        WorkspaceModePicker.width
+        WorkspaceModePicker.width + 8
             + (model.services.updates.showsBadge ? UpdateBadge.width : 0)
             + (model.hiddenTerminals.isEmpty ? 0 : ActiveTerminalsBadge.width)
     }

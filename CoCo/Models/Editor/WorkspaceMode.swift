@@ -9,4 +9,11 @@ nonisolated enum WorkspaceMode: Sendable, Hashable, CaseIterable {
         case .files: "Files"
         }
     }
+
+    var symbol: String {
+        switch self {
+        case .chat : "bubble.left.and.bubble.right"
+        case .files: "folder"
+        }
+    }
 }

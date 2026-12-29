@@ -79,7 +79,7 @@ struct DetailsWindowTests {
     @Test("As they open and close, the chat's last button goes with the edge of its pane and never ahead of it")
     func way() async throws {
         bench.window.orderFrontRegardless()
-        try await bench.wait { bench.toolbarItems.count == 3 }
+        try await bench.wait { bench.toolbarItems.count == 4 }
         try await bench.rest()
         let closed = bench.toolbarItems
         for isOpen in [true, false] {
@@ -88,16 +88,16 @@ struct DetailsWindowTests {
             while ContinuousClock.now < limit {
                 let items = bench.toolbarItems
                 // Nothing is added or taken away: AppKit would move everything else at once for it.
-                try #require(items.count == 3)
-                let edge = min(bench.window.frame.width - model.toolbar.detailsWidth, closed[1].maxX)
+                try #require(items.count == 4)
+                let edge = min(bench.window.frame.width - model.toolbar.detailsWidth, closed[2].maxX)
                 // One of them can be a frame behind the other.
-                #expect(abs(items[1].maxX - edge) < 150, "\(items[1].maxX) at \(edge)")
+                #expect(abs(items[2].maxX - edge) < 150, "\(items[2].maxX) at \(edge)")
                 #expect(items[0].minX == closed[0].minX)
                 try await Task.sleep(for: .milliseconds(5))
             }
             // The toolbar's own room between two items is before the column.
-            let end = isOpen ? bench.window.frame.width - ChatInspector.width - 8 : closed[1].maxX
-            #expect(abs(bench.toolbarItems[1].maxX - end) <= 1)
+            let end = isOpen ? bench.window.frame.width - ChatInspector.width - 8 : closed[2].maxX
+            #expect(abs(bench.toolbarItems[2].maxX - end) <= 1)
         }
         #expect(bench.toolbarItems == closed)
         await bench.close()
@@ -109,7 +109,7 @@ struct DetailsWindowTests {
         let chat = model.sidebar.createThread(id: model.conversation.conversationID, in: nil, title: "Chat", status: .idle)
         model.sidebar.renameThread(chat.id, to: String(repeating: "A name longer than its place ", count: 6))
         model.showsDetails = true
-        try await bench.wait { bench.toolbarItems.count == 3 && strip != nil }
+        try await bench.wait { bench.toolbarItems.count == 4 && strip != nil }
         try await bench.rest()
 
         let split = try #require(bench.window.contentView.map(views)?.lazy.compactMap { $0 as? NSSplitView }.first {
@@ -125,8 +125,8 @@ struct DetailsWindowTests {
             bench.window.layoutIfNeeded()
             // What is before the column goes with its edge, and what is over it ends where it did.
             let shown = await itemsOnScreen()
-            #expect(abs(shown[1].maxX - items[1].maxX + step) <= 1, "Details \(step) wider")
-            #expect(abs(shown[2].maxX - items[2].maxX) <= 1, "Details \(step) wider")
+            #expect(abs(shown[2].maxX - items[2].maxX + step) <= 1, "Details \(step) wider")
+            #expect(abs(shown[3].maxX - items[3].maxX) <= 1, "Details \(step) wider")
             // Long enough for a few pictures.
             try await Task.sleep(for: .milliseconds(20))
             let title = try #require(bench.toolbarItems.first)
@@ -175,8 +175,8 @@ struct DetailsWindowTests {
 
     @Test("A docked terminal that runs is in the toolbar while Details are closed, and leaves it with its shell")
     func badge() async throws {
-        // The project, the context and Details.
-        try await bench.wait { bench.toolbarItems.count == 3 }
+        // The project, the mode switcher, the context and Details.
+        try await bench.wait { bench.toolbarItems.count == 4 }
         let without = bench.toolbarItems.count
         model.openNewTerminal()
         try await bench.wait { bench.toolbarItems.count == without + 1 }
