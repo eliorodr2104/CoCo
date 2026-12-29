@@ -194,18 +194,17 @@ struct EditorTabItem: View {
 
     /// The icon and the name, in the middle of `width`.
     private func title(in width: CGFloat) -> some View {
-        let icon = FileExtensionIcon.image(forExtension: (name as NSString).pathExtension, pointSize: 13)
-        let left = width - (icon.map { $0.size.width + Self.iconGap } ?? 0)
+        let icon = FileExtensionIcon.spec(forExtension: (name as NSString).pathExtension)
+        let left = width - (13 + Self.iconGap)
 
         return HStack(spacing: Self.iconGap) {
-            if let icon {
-                Image(nsImage: icon)
-                    .accessibilityHidden(true)
-                    .overlay(alignment: .bottomTrailing) {
-                        AgentDot(light: light)
-                            .offset(x: 3, y: 2.5)
-                    }
-            }
+            LanguageIcon(icon: icon, size: 12)
+                .frame(width: 13, height: 13)
+                .accessibilityHidden(true)
+                .overlay(alignment: .bottomTrailing) {
+                    AgentDot(light: light)
+                        .offset(x: 3, y: 2.5)
+                }
             // Another file in the same tab: its name sweeps over this one, and at once with Reduce Motion.
             MetalBlurText(
                 name,
