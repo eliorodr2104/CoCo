@@ -46,6 +46,34 @@ nonisolated enum FileExtensionIcon {
             return Spec(symbolName: "tablecells", colorName: "LangTable")
         case "xcodeproj", "xcworkspace", "xcassets":
             return Spec(symbolName: "folder", colorName: "LangFolder")
+        case "zig", "cc", "cxx", "hh":
+            return Spec(symbolName: "chevron.left.forwardslash.chevron.right", colorName: "LangSystems")
+        case "asm", "s":
+            return Spec(symbolName: "cpu", colorName: "LangSystems")
+        case "glsl", "vert", "frag", "wgsl", "hlsl":
+            return Spec(symbolName: "cube", colorName: "LangMetal")
+        case "java", "scala", "rb", "erl":
+            return Spec(symbolName: "chevron.left.forwardslash.chevron.right", colorName: "LangPDF")
+        case "kt", "kts", "cs", "fs", "php", "ex", "exs":
+            return Spec(symbolName: "chevron.left.forwardslash.chevron.right", colorName: "LangCSS")
+        case "dart", "lua", "clj", "r", "jl", "pl":
+            return Spec(symbolName: "chevron.left.forwardslash.chevron.right", colorName: "LangGo")
+        case "fish":
+            return Spec(symbolName: "terminal", colorName: "LangShell")
+        case "sql", "prisma":
+            return Spec(symbolName: "cylinder", colorName: "LangMarkdown")
+        case "graphql", "gql", "proto":
+            return Spec(symbolName: "point.3.connected.trianglepath.dotted", colorName: "LangImage")
+        case "vue", "svelte", "astro":
+            return Spec(symbolName: "chevron.left.forwardslash.chevron.right", colorName: "LangHTML")
+        case "ini", "nix", "tf":
+            return Spec(symbolName: "gearshape", colorName: "LangYAML")
+        case "cmake", "makefile":
+            return Spec(symbolName: "hammer", colorName: "LangYAML")
+        case "dockerfile":
+            return Spec(symbolName: "shippingbox", colorName: "LangTypeScript")
+        case "tex":
+            return Spec(symbolName: "doc.richtext", colorName: "LangMarkdown")
         default:
             return Spec(symbolName: "doc.text", colorName: "LangDefault")
         }
@@ -53,7 +81,11 @@ nonisolated enum FileExtensionIcon {
 
     /// Whether a name that ends in this is a file's, rather than a web address.
     static func isKnown(_ rawExtension: String) -> Bool {
-        ["txt", "log"].contains(rawExtension.lowercased()) || spec(forExtension: rawExtension).colorName != "LangDefault"
+        let ext = rawExtension.lowercased()
+        // These have an icon but are also web domains, as in `example.pl`.
+        guard !["cc", "fish", "pl", "tf"].contains(ext) else { return false }
+
+        return ["txt", "log"].contains(ext) || spec(forExtension: ext).colorName != "LangDefault"
     }
 
     static func fileExtension(from url: URL) -> String {
