@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import SwiftUI
 
 /// The tab of an open file: its icon, its name, and how it stands to the disk, where the pointer finds what closes it.
@@ -8,6 +9,9 @@ struct EditorTabItem: View {
     /// What a tab that is not chosen has under it, and has where the pointer is.
     static let quietFill = 0.03
     static let hoverFill = 0.07
+
+    private static let font   = NSFont.systemFont(ofSize: 12.5, weight: .medium)
+    private static let italic = NSFont(descriptor: font.fontDescriptor.withSymbolicTraits(.italic), size: 12.5) ?? font
 
     /// What there is to say of the file, in the place of the ×.
     enum Mark: Hashable {
@@ -58,9 +62,6 @@ struct EditorTabItem: View {
     @FocusState
     private var isCloseFocused: Bool
 
-    @Environment(\.appearsActive)
-    private var appearsActive
-
     @Environment(\.cocoTheme)
     private var theme
 
@@ -84,12 +85,17 @@ struct EditorTabItem: View {
                                     .offset(x: 3, y: 2.5)
                             }
                     }
-                    Text(name)
-                        .font(.system(size: 12.5, weight: .medium))
-                        .italic(isTransient)
-                        .foregroundStyle(isChosen ? Color.primary : SidebarInk.quiet)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                    // Another file in the same tab: its name sweeps over this one, and at once with Reduce Motion.
+                    MetalBlurText(
+                        name,
+                        font     : isTransient ? Self.italic : Self.font,
+                        textColor: isChosen ? .primary : SidebarInk.quiet,
+                        duration : 0.45
+                    )
+                    // The room it keeps for its letters, which the icon is not to be pushed by.
+                    .padding(.trailing, -6)
+                    // Clicks are for the tab.
+                    .allowsHitTesting(false)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
@@ -131,10 +137,9 @@ struct EditorTabItem: View {
         .frame(height: Self.height)
         .background {
             if isChosen {
-                Capsule()
-                    .fill(SettingsInk.thumb(in: colorScheme).opacity(appearsActive ? 1 : 0.7))
-                    .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5)
-                    .shadow(color: .black.opacity(0.12), radius: 0.5, y: 0.5)
+                // Clear glass on the band is as grey as the tabs beside it in the light appearance.
+                Color.clear
+                    .liquidGlassSurface(in: Capsule(), tint: SettingsInk.thumb(in: colorScheme))
                     .matchedGeometryEffect(id: "chosen", in: capsule)
             } else {
                 Capsule()

@@ -88,6 +88,35 @@ struct EditorSessionTests {
         #expect(session.tabs.map(\.name) == ["a.txt", "c.txt"] && session.transientID == nil)
     }
 
+    @Test("Two clicks give a file a tab of its own beside the glance before it, which the next glance takes")
+    func separates() throws {
+        let project = try ProjectFolder(["a.txt": "a", "b.txt": "b", "c.txt": "c"])
+        let session = session(project)
+        func names() -> [String] { session.tabs.map(\.name) }
+        func clickTwice(_ name: String) {
+            session.open(project.url(name), isTransient: true)
+            session.separateGlance(at: project.url(name))
+            session.open(project.url(name))
+        }
+
+        session.open(project.url("a.txt"), isTransient: true)
+        let first = try #require(session.active)
+        let slot  = first.slot
+        clickTwice("b.txt")
+        #expect(names() == ["a.txt", "b.txt"] && session.active?.name == "b.txt")
+        #expect(session.tabs[0] === first && first.slot == slot && session.transientID == first.id)
+
+        session.open(project.url("c.txt"), isTransient: true)
+        #expect(names() == ["c.txt", "b.txt"] && session.transientID == session.activeID)
+        #expect(session.tabs[0].slot == slot && session.tabs[1].slot != slot)
+
+        // One that was glanced at before stays where it is, and nothing that was long gone comes back.
+        clickTwice("c.txt")
+        #expect(names() == ["c.txt", "b.txt"] && session.transientID == nil)
+        session.open(project.url("a.txt"), isTransient: true)
+        #expect(names() == ["c.txt", "a.txt", "b.txt"] && session.transientID == session.activeID)
+    }
+
     @Test("A file that is glanced at can be typed in, and stays once it is; what an agent writes does not have it stay")
     func staysOnceTypedIn() async throws {
         let project = try ProjectFolder(["a.txt": "a\n", "b.txt": "b\n"])

@@ -18,6 +18,8 @@ final class EditorDocument: Identifiable {
     }
 
     let id = UUID()
+    /// Of the tab it is in. The next file that is glanced at takes that over, so its name changes in place.
+    var slot = UUID()
     /// The file as it was asked for. `file` is where that really is.
     let url      : URL
     let folder   : URL

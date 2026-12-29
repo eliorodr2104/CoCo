@@ -109,7 +109,8 @@ final class EditorTabItemTests: EditorBench {
             let tab = resolved(.primary).over(band, opacity: fill)
             #expect(resolved(SidebarInk.quiet).over(tab).contrast(with: tab) >= 4.5)
         }
-        let thumb = resolved(SettingsInk.thumb(in: scheme)).over(band)
+        // The glass itself is the system's. This is what it is with Reduce Transparency.
+        let thumb = resolved(SettingsInk.thumb(in: scheme)).over(resolved(Color(theme.surfaceColorName)))
         #expect(resolved(.primary).over(thumb).contrast(with: thumb) >= 4.5)
         // Of the ×, a sign and no word, at rest and lit.
         #expect(resolved(SidebarInk.quiet).over(thumb).contrast(with: thumb) >= 3)

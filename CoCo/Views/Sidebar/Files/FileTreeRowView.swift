@@ -21,6 +21,8 @@ struct FileTreeRowView: View {
     var light     : HunkGlow.Light?
     /// Opens the file for good, or folds the folder.
     let onPress   : () -> Void
+    /// The second of two clicks on a file, whose first was a glance.
+    let onSecondClick: () -> Void
     /// One click: opens the file for a look, or folds the folder.
     let onGlance  : () -> Void
     let menu      : FileTreeContextMenu
@@ -36,6 +38,13 @@ struct FileTreeRowView: View {
 
     private var node: FileTreeNode { row.node }
 
+    /// Only a mouse event has a count of clicks: to ask another for it is an exception.
+    private static var isSecondClick: Bool {
+        guard let event = NSApplication.shared.currentEvent, event.type == .leftMouseUp else { return false }
+
+        return event.clickCount == 2
+    }
+
     private var fillOpacity: Double {
         if isSelected { return appearsActive ? SidebarInk.selectedFill : 0.07 }
 
@@ -43,7 +52,10 @@ struct FileTreeRowView: View {
     }
 
     var body: some View {
-        Button(action: onGlance) {
+        // One place for both clicks, told apart by the event: the first waits for no second, and the second is no glance.
+        Button {
+            if !node.isFolder, Self.isSecondClick { onSecondClick() } else { onGlance() }
+        } label: {
             HStack(spacing: 0) {
                 icon
                     .frame(width: SidebarMetrics.rail)
@@ -91,8 +103,6 @@ struct FileTreeRowView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        // Beside the button, which so waits for no second click.
-        .simultaneousGesture(TapGesture(count: 2).onEnded { if !node.isFolder { onPress() } })
         .onKeyPress(.return) {
             onPress()
             return .handled

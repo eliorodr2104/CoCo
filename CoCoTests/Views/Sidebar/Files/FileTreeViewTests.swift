@@ -127,14 +127,15 @@ struct FileTreeViewTests {
             let point = CGPoint(x: 120, y: Self.height - top - (try place(of: name, in: window)))
             for count in 1...times {
                 for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                    NSApp.sendEvent(try #require(NSEvent.mouseEvent(
+                    // By way of the queue, as real ones come: the row asks the app for the event it is at.
+                    NSApp.postEvent(try #require(NSEvent.mouseEvent(
                         with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                         windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1
-                    )))
+                    )), atStart: false)
                 }
             }
         }
-        let names = session.tree.rows.filter { !$0.node.isFolder }.prefix(3).map(\.node.name)
+        let names = session.tree.rows.filter { !$0.node.isFolder }.prefix(4).map(\.node.name)
         try click(names[0])
         try await wait(in: window) { session.tabs.map(\.name) == [names[0]] && session.transientID != nil }
         try await Task.sleep(for: .milliseconds(600))
@@ -147,6 +148,16 @@ struct FileTreeViewTests {
         try click(names[2])
         try await wait(in: window) { session.tabs.map(\.name) == [names[1], names[2]] && session.transientID == session.activeID }
 
+        // Two clicks on one that is not open: it has a tab of its own, and the glance before keeps its own.
+        try await Task.sleep(for: .milliseconds(600))
+        try click(names[3], times: 2)
+        try await wait(in: window) { session.tabs.map(\.name) == [names[1], names[2], names[3]] }
+        #expect(session.active?.name == names[3] && session.transientID == session.tabs[1].id)
+        try await Task.sleep(for: .milliseconds(600))
+        try click(names[0])
+        try await wait(in: window) { session.tabs.map(\.name) == [names[1], names[0], names[3]] }
+        #expect(session.transientID == session.activeID)
+
         // A folder folds once for one click, and back for the second.
         let folder = try #require(session.tree.rows.first { $0.node.isFolder })
         try await Task.sleep(for: .milliseconds(600))
@@ -156,7 +167,7 @@ struct FileTreeViewTests {
         try click(folder.node.name, times: 2)
         try await Task.sleep(for: .milliseconds(300))
         #expect(session.tree.rows.first { $0.id == folder.id }?.isExpanded == true)
-        #expect(session.tabs.count == 2)
+        #expect(session.tabs.count == 3)
     }
 
     @Test("It goes to a file that is opened out of sight, and stays where it is for one in sight")

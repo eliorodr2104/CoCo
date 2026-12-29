@@ -19,6 +19,10 @@ final class EditorSession {
     /// ordinary tab from then on.
     private(set) var transientID: EditorDocument.ID?
 
+    /// What the last glance put out of its tab, and the file that has the tab now, until another one is opened.
+    @ObservationIgnored
+    private var displaced: (document: EditorDocument, by: EditorDocument.ID)?
+
     /// A tab that is to be closed and has something the file has not, which the person is asked about.
     var leavingID: EditorDocument.ID?
 
@@ -60,6 +64,7 @@ final class EditorSession {
     /// A transient one takes the place of the transient one before it, and stays only once something is done with it or
     /// it is asked for again for good. A file that has a tab already is shown there, whichever kind that is.
     func open(_ url: URL, line: Int? = nil, column: Int? = nil, isTransient: Bool = false) {
+        displaced = nil
         let path = url.standardizedFileURL.path(percentEncoded: false)
         if let tab = tabs.first(where: { $0.file?.path == path || $0.url == url }) {
             if !isTransient { keep(tab.id) }
@@ -80,7 +85,9 @@ final class EditorSession {
         document.onWork      = { [weak self] in self?.keep(id) }
         // What is not in its file yet is never put away unasked.
         if isTransient, let place = tabs.firstIndex(where: { $0.id == transientID && !$0.isUnsaved }) {
-            tabs[place] = document
+            document.slot = tabs[place].slot
+            displaced     = (tabs[place], id)
+            tabs[place]   = document
         } else {
             tabs.insert(document, at: tabs.firstIndex { $0.id == activeID }.map { $0 + 1 } ?? tabs.count)
         }
@@ -100,6 +107,18 @@ final class EditorSession {
             if activeID == document.id { show(twin, line: line, column: column) }
             remove(document.id)
         }
+    }
+
+    /// Gives a file that was just glanced at a tab of its own, and its tab back to the one it took that from.
+    ///
+    /// The first of two clicks is a glance, as nobody knows yet that there is a second.
+    func separateGlance(at url: URL) {
+        guard let displaced, let place = tabs.firstIndex(where: { $0.id == displaced.by && $0.url == url }) else { return }
+
+        tabs[place].slot = UUID()
+        tabs.insert(displaced.document, at: place)
+        transientID    = displaced.document.id
+        self.displaced = nil
     }
 
     private func show(_ document: EditorDocument, line: Int?, column: Int?) {

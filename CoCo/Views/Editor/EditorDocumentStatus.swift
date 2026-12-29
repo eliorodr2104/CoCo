@@ -12,7 +12,7 @@ struct EditorDocumentStatus: View {
     @Environment(\.cocoTheme)
     private var theme
 
-    private var isEmpty: Bool { document.offered.isEmpty && document.conflicts.isEmpty }
+    var isEmpty: Bool { document.offered.isEmpty && document.conflicts.isEmpty }
 
     var body: some View {
         let changes = document.offered

@@ -148,6 +148,11 @@ struct FileTreeView: View {
                     isSelected: line.row.node.path == selected,
                     light     : Self.light(of: line.row, among: lights),
                     onPress   : { press(line.row.node) },
+                    // The first was a glance, and may have put the one before it away.
+                    onSecondClick: {
+                        session.separateGlance(at: URL(filePath: line.row.node.path))
+                        press(line.row.node)
+                    },
                     onGlance  : { press(line.row.node, isTransient: true) },
                     menu      : FileTreeContextMenu(
                         node    : line.row.node,

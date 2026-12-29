@@ -3,6 +3,8 @@ import SwiftUI
 
 /// The open files in a row over the text, which they fill evenly and scroll in once they are too many, and what there is to
 /// do in the one that is shown. They lie in a band of their own, which keeps them apart from the text.
+///
+/// A file by itself has no tab, and the text its room. Only what there is to do in it is still there, when there is.
 struct EditorTabBar: View {
 
     /// Around the tabs, in the band.
@@ -25,17 +27,37 @@ struct EditorTabBar: View {
     @Environment(\.accessibilityReduceMotion)
     private var reducesMotion
 
+    private var status: EditorDocumentStatus? {
+        guard let document = session.active, document.phase == .open else { return nil }
+
+        return EditorDocumentStatus(document: document)
+    }
+
     var body: some View {
-        HStack(spacing: 0) {
-            tabs
-            if let document = session.active, document.phase == .open {
-                EditorDocumentStatus(document: document)
+        if session.tabs.count > 1 {
+            band {
+                tabs
+                status
             }
+        } else if let status {
+            // It stays without a height where it is empty, to tell VoiceOver once it is not.
+            band {
+                status
+                    .padding(.leading, status.isEmpty ? 0 : 4)
+                    .frame(height: status.isEmpty ? 0 : Self.height)
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .frame(height: status.isEmpty ? 0 : nil)
+            .opacity(status.isEmpty ? 0 : 1)
         }
-        .background(Color.primary.opacity(SettingsInk.track), in: Capsule())
-        .overlay { Capsule().strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5) }
-        .padding(.horizontal, 8)
-        .padding(.bottom, 6)
+    }
+
+    private func band(@ViewBuilder content: () -> some View) -> some View {
+        HStack(spacing: 0, content: content)
+            .background(Color.primary.opacity(SettingsInk.track), in: Capsule())
+            .overlay { Capsule().strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5) }
+            .padding(.horizontal, 8)
+            .padding(.bottom, 6)
     }
 
     private var tabs: some View {
@@ -51,7 +73,7 @@ struct EditorTabBar: View {
         ScrollViewReader { scroll in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: EditorTabLayout.spacing) {
-                    ForEach(session.tabs) { document in
+                    ForEach(session.tabs, id: \.slot) { document in
                         let path = document.file?.relativePath ?? document.name
                         EditorTabItem(
                             name       : document.name,
@@ -68,12 +90,12 @@ struct EditorTabBar: View {
                             onKeep     : { session.keep(document.id) }
                         )
                         .frame(width: layout.tabWidth)
-                        .id(document.id)
+                        .id(document.slot)
                         .transition(.opacity)
                     }
                 }
                 .frame(height: Self.height)
-                .animation(reducesMotion ? nil : .smooth(duration: 0.22), value: session.tabs.map(\.id))
+                .animation(reducesMotion ? nil : .smooth(duration: 0.22), value: session.tabs.map(\.slot))
                 .animation(reducesMotion ? nil : .spring(duration: 0.28, bounce: 0.12), value: session.activeID)
             }
             .contentMargins(.horizontal, Self.padding, for: .scrollContent)
@@ -92,9 +114,9 @@ struct EditorTabBar: View {
                 }
             }
             .onChange(of: session.activeID, initial: true) { old, new in
-                guard let new else { return }
+                guard new != nil, let slot = session.active?.slot else { return }
 
-                withAnimation(old == new || reducesMotion ? nil : .smooth(duration: 0.22)) { scroll.scrollTo(new) }
+                withAnimation(old == new || reducesMotion ? nil : .smooth(duration: 0.22)) { scroll.scrollTo(slot) }
             }
         }
     }
