@@ -47,6 +47,10 @@ final class EditorWorkspace {
     @ObservationIgnored
     var comments: CodeComments?
 
+    /// Known until the app quits, unless there is a file for them.
+    @ObservationIgnored
+    var recentFiles = RecentFilesStore(fileURL: nil)
+
     let files: EditorFileStore
 
     init(files: EditorFileStore) {
@@ -68,7 +72,7 @@ final class EditorWorkspace {
             return
         }
 
-        let new = EditorSession(folder: folder, files: files, comments: comments)
+        let new = EditorSession(folder: folder, files: files, comments: comments, recentFiles: recentFiles)
         new.activeAgent = { [weak self] in self?.activeAgent(folder) }
         sessions[key] = new
         session       = new

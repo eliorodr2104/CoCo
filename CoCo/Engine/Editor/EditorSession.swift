@@ -23,24 +23,30 @@ final class EditorSession {
     @ObservationIgnored
     private var displaced: (document: EditorDocument, by: EditorDocument.ID)?
 
+    /// The files that were opened last, the newest first.
+    private(set) var recents: [ProjectFile] = []
+
     /// A tab that is to be closed and has something the file has not, which the person is asked about.
     var leavingID: EditorDocument.ID?
 
     @ObservationIgnored
     var activeAgent: () -> ModelProvider? = { nil }
 
-    private let files   : EditorFileStore
-    private let comments: CodeComments?
+    private let files      : EditorFileStore
+    private let comments   : CodeComments?
+    private let recentFiles: RecentFilesStore
 
     init(
-        folder  : URL,
-        files   : EditorFileStore,
-        comments: CodeComments? = nil
+        folder     : URL,
+        files      : EditorFileStore,
+        comments   : CodeComments? = nil,
+        recentFiles: RecentFilesStore = RecentFilesStore(fileURL: nil)
     ) {
-        self.folder   = folder
-        self.files    = files
-        self.comments = comments
-        self.tree     = FileTreeModel(folder: folder)
+        self.folder      = folder
+        self.files       = files
+        self.comments    = comments
+        self.recentFiles = recentFiles
+        self.tree        = FileTreeModel(folder: folder)
     }
 
     var active : EditorDocument? { document(activeID) }
@@ -69,12 +75,16 @@ final class EditorSession {
         if let tab = tabs.first(where: { $0.file?.path == path || $0.url == url }) {
             if !isTransient { keep(tab.id) }
             show(tab, line: line, column: column)
-            guard case .failed = tab.phase else { return }
+            guard case .failed = tab.phase else {
+                Task { await noteRecent(tab) }
+                return
+            }
 
             // It may be there by now.
             Task {
                 await tab.open()
                 revealInTree(tab)
+                await noteRecent(tab)
             }
             return
         }
@@ -95,6 +105,7 @@ final class EditorSession {
         show(document, line: line, column: column)
         Task {
             await document.open()
+            await noteRecent(document)
             // Another one may have taken its place by now.
             guard tabs.contains(where: { $0 === document }) else { return }
 
@@ -119,6 +130,18 @@ final class EditorSession {
         tabs.insert(displaced.document, at: place)
         transientID    = displaced.document.id
         self.displaced = nil
+    }
+
+    /// Looks again for the files that were opened last: one may be gone by now.
+    func loadRecents() async {
+        recents = await recentFiles.files(in: folder)
+    }
+
+    private func noteRecent(_ document: EditorDocument) async {
+        guard document.phase == .open, let file = document.file else { return }
+
+        await recentFiles.note(file)
+        await loadRecents()
     }
 
     private func show(_ document: EditorDocument, line: Int?, column: Int?) {

@@ -1,5 +1,4 @@
 #if os(macOS)
-import AppKit
 import SwiftUI
 
 /// The end of the Edit menu: what can be done with the lines the caret is in, or those that are selected, with the words
@@ -55,7 +54,7 @@ struct EditorLineCommands: View {
         }
         .disabled(file?.search.isOpen != true)
         ShortcutMenuItem(.goToLine, symbol: "arrow.right.to.line", services: services) {
-            if let file { goToLine(in: file) }
+            file?.lineRequest = UUID()
         }
         .disabled(!isOpen)
 
@@ -73,23 +72,6 @@ struct EditorLineCommands: View {
             }
         }
         .disabled(file == nil)
-    }
-
-    private func goToLine(in file: EditorDocument) {
-        let alert = NSAlert()
-        alert.messageText = ShortcutAction.goToLine.title
-        alert.addButton(withTitle: "Go")
-        alert.addButton(withTitle: "Cancel")
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
-        field.placeholderString = "Line number"
-        field.setAccessibilityLabel("Line number")
-        alert.accessoryView = field
-        alert.window.initialFirstResponder = field
-        guard alert.runModal() == .alertFirstButtonReturn,
-              let line = Int(field.stringValue.trimmingCharacters(in: .whitespaces)) else { return }
-
-        file.reveal(line: line)
-        file.takeKeyboard()
     }
 }
 #endif

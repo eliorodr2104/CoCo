@@ -64,6 +64,17 @@ nonisolated struct TextLines: Sendable {
 
     var count: Int { bounds.count - 1 }
 
+    /// How many a person counts: what is behind the last break is a line too.
+    var lineCount: Int { isOpenEnded ? count : count + 1 }
+
+    /// What a line counted from 1 begins with, without the space around it. One can be as long as its file.
+    func beginning(of number: Int, upTo limit: Int = 200) -> String {
+        guard number > 0, number <= count else { return "" }
+
+        return String(decoding: slice((number - 1)..<number).prefix(limit), as: UTF16.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// Whether the last line has no break after it, so nothing can be put under it as it is.
     var isOpenEnded: Bool {
         units.last.map { !Self.breaks.contains($0) } ?? false

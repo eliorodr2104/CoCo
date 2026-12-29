@@ -51,6 +51,9 @@ final class EditorDocument: Identifiable {
 
     let search = EditorSearch()
 
+    /// The person is asked for a line to go to, while this is not nil. Another one each time they are.
+    var lineRequest: UUID?
+
     /// Kept for as long as the document, so going to another tab and back finds the caret, the undo and what was in sight
     /// as they were.
     @ObservationIgnored

@@ -144,6 +144,10 @@ final class ShellModel {
         }
         editor.activeAgent = { [weak self] in self?.agent(in: $0) }
         editor.comments    = conversation.comments
+        // Beside the chats, so what is not to be kept of those is not kept of these.
+        editor.recentFiles = RecentFilesStore(
+            fileURL: services.conversationStore.storageURL?.deletingLastPathComponent().appending(path: "recent-files.json")
+        )
         conversation.comments.onShow = { [weak self] in self?.show($0) }
         wireSidebar()
         followProviders()

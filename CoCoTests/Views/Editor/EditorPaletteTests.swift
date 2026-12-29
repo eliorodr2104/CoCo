@@ -1,0 +1,130 @@
+#if os(macOS)
+import AppKit
+import SwiftUI
+import Testing
+@testable import CoCo
+
+/// The bars of glass over the editor and in its place, typed in as a person does.
+@MainActor
+@Suite("Editor palettes", .serialized, .timeLimit(.minutes(1)))
+final class EditorPaletteTests: EditorBench {
+
+    /// On screen, where nobody sees it: what fades in a window that is not is never gone.
+    override init() {
+        super.init()
+        window.setFrameOrigin(CGPoint(x: -6000, y: -6000))
+        window.orderFrontRegardless()
+    }
+
+    /// The field that is written in, if one is.
+    private var field: NSTextView? {
+        (window.firstResponder as? NSTextView).flatMap { $0.isFieldEditor ? $0 : nil }
+    }
+
+    /// A window that is not shown is laid out only when it is asked to.
+    override func wait(sourceLocation: SourceLocation = #_sourceLocation, until isDone: () -> Bool) async throws {
+        try await super.wait(sourceLocation: sourceLocation) {
+            window.contentView?.layoutSubtreeIfNeeded()
+            return isDone()
+        }
+    }
+
+    private func type(_ words: String) throws {
+        let field = try #require(field)
+        field.insertText(words, replacementRange: NSRange(location: 0, length: field.string.utf16.count))
+    }
+
+    private func press(code: UInt16, _ character: String) throws {
+        window.sendEvent(try key(character, code: code))
+    }
+
+    private func pressReturn() throws { try press(code: 36, "\r") }
+    private func pressDown() throws { try press(code: 125, String(NSEvent.SpecialKey.downArrow.unicodeScalar)) }
+    private func pressEscape() throws { window.sendEvent(try escape()) }
+
+    private func pause(_ steps: Int = 15) async throws {
+        for _ in 0..<steps {
+            window.contentView?.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    @Test("A line is gone to with Return, one the file has not is refused, and Esc gives the keyboard back")
+    func goesToALine() async throws {
+        let folder   = try ProjectFolder(["a.txt": "one\ntwo\nthree\n"])
+        let document = EditorDocument(url: folder.url("a.txt"), folder: folder.root, files: EditorFileStore())
+        await document.open()
+        document.takeKeyboard()
+        window.contentView = NSHostingView(rootView: EditorDocumentView(document: document, onOpen: { _ in }))
+        try await wait { document.hasKeyboard }
+
+        document.lineRequest = UUID()
+        try await wait { self.field != nil }
+        try await pause()
+        try type("9")
+        try await pause()
+        try pressReturn()
+        try await pause()
+        #expect(document.lineRequest != nil && field != nil)
+
+        try type("3:3")
+        try await pause()
+        try pressReturn()
+        try await wait { document.lineRequest == nil && document.hasKeyboard }
+        #expect(document.surface?.selection == NSRange(location: 10, length: 0))
+
+        // Asked for again while it still fades, and once it is gone.
+        for steps in [5, 40] {
+            try await pause(steps)
+            document.lineRequest = UUID()
+            try await wait { self.field != nil }
+            #expect(field?.string.isEmpty == true)
+            try await pause()
+            #expect(document.lineRequest != nil && field != nil)
+            try pressEscape()
+            try await wait { document.lineRequest == nil && document.hasKeyboard }
+            #expect(document.surface?.selection == NSRange(location: 10, length: 0))
+        }
+    }
+
+    @Test("With no file open one is searched for, taken with the arrows, and offered again once it is closed")
+    func opensQuickly() async throws {
+        let folder    = try ProjectFolder(["Note.txt": "", "In/Notebook.txt": "", "Other.txt": ""])
+        let workspace = EditorWorkspace(files: EditorFileStore())
+        workspace.show(folder.root)
+        let session   = try #require(workspace.session)
+        window.contentView = NSHostingView(
+            rootView: EditorPane(editor: workspace, onChooseFolder: {}, onOpen: { _ in }, onReveal: { _ in })
+        )
+        try await wait { self.field != nil }
+        try await pause()
+
+        try type("note")
+        try await pause(50)
+        try pressDown()
+        try await pause()
+        try pressReturn()
+        try await wait { session.active?.phase == .open && session.recents.count == 1 }
+        #expect(session.active?.name == "Notebook.txt")
+        // The sidebar's own search is another one.
+        #expect(session.tree.query.isEmpty)
+
+        await session.closeAll()
+        try await wait { self.field != nil }
+        try await pause()
+        try type("x")
+        try await pause()
+        try pressEscape()
+        try await pause()
+        #expect(field?.string.isEmpty == true)
+        try pressReturn()
+        try await wait { session.active?.phase == .open }
+        #expect(session.active?.name == "Notebook.txt")
+
+        await session.closeAll()
+        try await wait { self.field != nil }
+        try pressEscape()
+        try await wait { self.field == nil }
+    }
+}
+#endif

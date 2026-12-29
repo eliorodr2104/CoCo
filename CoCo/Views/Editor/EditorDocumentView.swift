@@ -29,9 +29,20 @@ struct EditorDocumentView: View {
                             .transition(.opacity)
                     }
                     CodeEditor(document: document, onEscape: onEscape)
+                        .overlay {
+                            if let request = document.lineRequest {
+                                GoToLineView(document: document, request: request)
+                                    // One that still fades does not come back as it was.
+                                    .id(request)
+                                    .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                            }
+                        }
                 }
                 .animation(reducesMotion ? nil : .smooth(duration: 0.24), value: document.problem != nil)
                 .animation(reducesMotion ? nil : .smooth(duration: 0.18), value: document.search.isOpen)
+                .animation(reducesMotion ? nil : .smooth(duration: 0.18), value: document.lineRequest)
+                // Another tab is shown: it is not asked for there, nor once this one is back.
+                .onDisappear { document.lineRequest = nil }
             case .failed(let problem):
                 EditorFileNote(
                     problem : problem,

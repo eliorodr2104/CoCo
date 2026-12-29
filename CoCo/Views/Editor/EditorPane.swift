@@ -11,6 +11,9 @@ struct EditorPane: View {
     let onOpen        : (URL) -> Void
     let onReveal      : (URL) -> Void
 
+    @Environment(\.accessibilityReduceMotion)
+    private var reducesMotion
+
     var body: some View {
         VStack(spacing: 0) {
             if let session = editor.session {
@@ -23,11 +26,13 @@ struct EditorPane: View {
                 } else if session.tree.phase == .missing {
                     noFolder(title: "Project folder not found", message: "It was moved, renamed or deleted")
                 } else {
-                    InspectorNote(
-                        symbol : "doc.text",
-                        title  : "No file open",
-                        message: "Choose one in the sidebar, or a link to one in the chat"
-                    )
+                    EditorQuickOpen(session: session)
+                        .id(ObjectIdentifier(session))
+                        // Gone at once: it would take half of the pane from the file that comes.
+                        .transition(.asymmetric(
+                            insertion: .opacity.animation(reducesMotion ? nil : .easeOut(duration: 0.16)),
+                            removal  : .identity
+                        ))
                 }
             } else {
                 noFolder(title: "No project folder", message: "Choose one to see its files and to edit them")
