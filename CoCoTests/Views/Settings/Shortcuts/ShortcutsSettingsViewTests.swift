@@ -41,7 +41,7 @@ struct ShortcutsSettingsViewTests {
 
             MainActor.assumeIsolated {
                 // The items are filled in once the menu is up.
-                let timer = Timer(timeInterval: 0.2, repeats: false) { _ in
+                if let timer = CFRunLoopTimerCreateWithHandler(nil, CFAbsoluteTimeGetCurrent() + 0.2, 0, 0, 0, { _ in
                     MainActor.assumeIsolated {
                         titles = menu.items.map(\.title).filter { !$0.isEmpty }
                         if let other = menu.items.firstIndex(where: { $0.title == "⌘↩" }) {
@@ -49,8 +49,9 @@ struct ShortcutsSettingsViewTests {
                         }
                         menu.cancelTrackingWithoutAnimation()
                     }
+                }) {
+                    CFRunLoopAddTimer(CFRunLoopGetMain(), timer, .commonModes)
                 }
-                RunLoop.main.add(timer, forMode: .common)
             }
         }
         defer { NotificationCenter.default.removeObserver(observer) }
