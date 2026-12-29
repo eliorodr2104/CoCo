@@ -312,7 +312,9 @@ Third-party packages in the app, with their notices under `Settings > About`:
 
 The logos of the languages, on files and code blocks:
 
-- CC0 1.0: [Simple Icons](https://github.com/simple-icons/simple-icons) 16.42.0.
-- MIT: [Devicon](https://github.com/devicons/devicon) 2.18.0, for Bash, C#, Docker, Java, JavaScript, NixOS, Objective-C, PHP, R, Ruby, Rust, Sass, TeX, Vue, WebGPU, and Zig.
+- CC0 1.0: [Simple Icons](https://github.com/simple-icons/simple-icons) 16.42.0, and 13.21.0 for CSS, Docker, and Perl.
+- MIT: [Devicon](https://github.com/devicons/devicon) 2.18.0, for C#, JavaScript, NixOS, Objective-C, PHP, R, Ruby, Rust, Vue, WebGPU, and Zig.
+
+Many are without the badge they come in, and all are framed to weigh the same.
 
 The logos are trademarks of their owners, who do not endorse CoCo.

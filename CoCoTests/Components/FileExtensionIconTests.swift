@@ -9,9 +9,9 @@ struct FileExtensionIconTests {
 
     /// An ending of each language that has a logo.
     private nonisolated static let languages = [
-        "c", "cpp", "m", "rs", "zig", "go", "glsl", "wgsl", "js", "ts", "jsx", "html", "css", "scss", "vue", "svelte",
-        "astro", "py", "java", "scala", "rb", "erl", "kt", "cs", "fs", "php", "ex", "dart", "lua", "clj", "r", "jl", "pl",
-        "sh", "zsh", "md", "tex", "json", "yaml", "toml", "graphql", "prisma", "dockerfile", "nix", "tf", "cmake",
+        "c", "cpp", "m", "rs", "zig", "go", "wgsl", "js", "ts", "jsx", "html", "css", "vue", "svelte", "astro", "py",
+        "scala", "rb", "erl", "kt", "cs", "fs", "php", "ex", "dart", "lua", "clj", "r", "jl", "pl", "md", "toml",
+        "graphql", "prisma", "dockerfile", "nix", "tf", "cmake",
     ]
 
     @Test("Each language has a logo of its own, which is in the app and takes a color", arguments: languages)
@@ -33,7 +33,8 @@ struct FileExtensionIconTests {
     }
 
     @Test("What has no logo has a symbol that exists", arguments: [
-        "swift", "metal", "hlsl", "asm", "fish", "sql", "proto", "makefile", "ini", "png", "pdf", "csv", "xcodeproj", "",
+        "swift", "metal", "hlsl", "glsl", "asm", "scss", "java", "sh", "zsh", "fish", "tex", "json", "yaml", "sql", "proto",
+        "makefile", "ini", "png", "pdf", "csv", "xcodeproj", "",
     ])
     func symbols(ext: String) {
         let spec = FileExtensionIcon.spec(forExtension: ext)
@@ -44,6 +45,13 @@ struct FileExtensionIconTests {
         #expect(NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil)
         #expect(NSColor(named: spec.colorName) != nil)
         #expect((spec == FileExtensionIcon.spec(forExtension: "")) == ext.isEmpty)
+    }
+
+    @Test("Languages that sit side by side are told apart by color")
+    func colors() {
+        let names = ["swift", "c", "cpp", "m", "rs", "zig", "go", "py", "js", "ts", "jsx", "css", "rb", "lua", "clj", "r", "jl", "pl"]
+            .map { FileExtensionIcon.spec(forExtension: $0).colorName }
+        #expect(Set(names).count == names.count)
     }
 
     @Test("A logo is in its color for the appearance, and leaves what is around it alone", arguments: [
@@ -61,7 +69,7 @@ struct FileExtensionIconTests {
             NSRect(x: 0, y: 0, width: 13, height: 13).fill()
             icon.draw(in: NSRect(x: 0, y: 0, width: 13, height: 13))
             NSGraphicsContext.restoreGraphicsState()
-            tint = NSColor(named: "LangCSS")?.usingColorSpace(.sRGB)
+            tint = NSColor(named: "LangKotlin")?.usingColorSpace(.sRGB)
         }
         let color = try #require(tint)
         let solid = try #require(rep.colorAt(x: 4, y: 13)?.usingColorSpace(.sRGB))
@@ -81,7 +89,7 @@ struct FileExtensionIconTests {
         window.contentView = host
         window.orderFrontRegardless()
 
-        for ext in ["rs", "json", "", "swift", "py"] {
+        for ext in ["rs", "toml", "", "swift", "py"] {
             model.icon = FileExtensionIcon.spec(forExtension: ext)
             try await Task.sleep(for: .milliseconds(600))
             let still = SwapModel()

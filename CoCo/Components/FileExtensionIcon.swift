@@ -4,9 +4,13 @@ import AppKit
 /// Maps file extensions to the logo of their language, or to an SF Symbol for what has none, and to Asset Catalog colors
 /// (`Assets.xcassets/Languages`), adapting automatically to Light and Dark appearances.
 ///
-/// The logos in `Languages/Logos` are from Simple Icons 16.42.0 (CC0 1.0, https://simpleicons.org) and, for `LogoBash`,
-/// `LogoCSharp`, `LogoDocker`, `LogoJava`, `LogoJavaScript`, `LogoNixOS`, `LogoObjectiveC`, `LogoPHP`, `LogoR`,
-/// `LogoRuby`, `LogoRust`, `LogoSass`, `LogoTeX`, `LogoVue`, `LogoWebGPU` and `LogoZig`, from Devicon 2.18.0 (MIT,
+/// All are one family with Apple's `swift`: a single shape in a single color, without a badge around it, and with about as
+/// much ink. A logo that comes in a badge is only what the badge holds, and the `viewBox` of each leaves the more room
+/// around it the heavier it is. What is a word too small to read is a symbol instead.
+///
+/// The logos in `Languages/Logos` are from Simple Icons 16.42.0 (CC0 1.0, https://simpleicons.org), with `LogoCSS`,
+/// `LogoDocker` and `LogoPerl` from its 13.21.0, and, for `LogoCSharp`, `LogoJavaScript`, `LogoNixOS`, `LogoObjectiveC`,
+/// `LogoPHP`, `LogoR`, `LogoRuby`, `LogoRust`, `LogoVue`, `LogoWebGPU` and `LogoZig`, from Devicon 2.18.0 (MIT,
 /// https://devicon.dev). Simple Icons has some logos under licenses of their own: look in its `simple-icons.json` first.
 nonisolated enum FileExtensionIcon {
 
@@ -56,19 +60,19 @@ nonisolated enum FileExtensionIcon {
         case "metal", "hlsl":
             return Spec(glyph: .symbol("cube"), colorName: "LangMetal")
         case "glsl", "vert", "frag":
-            return Spec(glyph: .logo("LogoOpenGL"), colorName: "LangMetal")
+            return Spec(glyph: .symbol("cube.transparent"), colorName: "LangMetal")
         case "wgsl":
             return Spec(glyph: .logo("LogoWebGPU"), colorName: "LangMetal")
         case "c", "h":
-            return Spec(glyph: .logo("LogoC"), colorName: "LangSystems")
+            return Spec(glyph: .logo("LogoC"), colorName: "LangC")
         case "cpp", "hpp", "cc", "cxx", "hh":
-            return Spec(glyph: .logo("LogoCPlusPlus"), colorName: "LangSystems")
+            return Spec(glyph: .logo("LogoCPlusPlus"), colorName: "LangCPlusPlus")
         case "m", "mm":
-            return Spec(glyph: .logo("LogoObjectiveC"), colorName: "LangSystems")
+            return Spec(glyph: .logo("LogoObjectiveC"), colorName: "LangObjectiveC")
         case "rs":
-            return Spec(glyph: .logo("LogoRust"), colorName: "LangSystems")
+            return Spec(glyph: .logo("LogoRust"), colorName: "LangRust")
         case "zig":
-            return Spec(glyph: .logo("LogoZig"), colorName: "LangSystems")
+            return Spec(glyph: .logo("LogoZig"), colorName: "LangZig")
         case "go":
             return Spec(glyph: .logo("LogoGo"), colorName: "LangGo")
         case "asm", "s":
@@ -78,15 +82,15 @@ nonisolated enum FileExtensionIcon {
         case "ts", "tsx":
             return Spec(glyph: .logo("LogoTypeScript"), colorName: "LangTypeScript")
         case "jsx":
-            return Spec(glyph: .logo("LogoReact"), colorName: "LangGo")
+            return Spec(glyph: .logo("LogoReact"), colorName: "LangReact")
         case "html", "htm":
             return Spec(glyph: .logo("LogoHTML"), colorName: "LangHTML")
         case "css":
             return Spec(glyph: .logo("LogoCSS"), colorName: "LangCSS")
         case "scss", "sass":
-            return Spec(glyph: .logo("LogoSass"), colorName: "LangImage")
+            return Spec(glyph: .symbol("paintbrush.pointed"), colorName: "LangSass")
         case "vue":
-            return Spec(glyph: .logo("LogoVue"), colorName: "LangShell")
+            return Spec(glyph: .logo("LogoVue"), colorName: "LangVue")
         case "svelte":
             return Spec(glyph: .logo("LogoSvelte"), colorName: "LangHTML")
         case "astro":
@@ -94,67 +98,63 @@ nonisolated enum FileExtensionIcon {
         case "py":
             return Spec(glyph: .logo("LogoPython"), colorName: "LangPython")
         case "java":
-            return Spec(glyph: .logo("LogoJava"), colorName: "LangPDF")
+            return Spec(glyph: .symbol("cup.and.saucer"), colorName: "LangJava")
         case "scala":
-            return Spec(glyph: .logo("LogoScala"), colorName: "LangPDF")
+            return Spec(glyph: .logo("LogoScala"), colorName: "LangScala")
         case "rb":
-            return Spec(glyph: .logo("LogoRuby"), colorName: "LangPDF")
+            return Spec(glyph: .logo("LogoRuby"), colorName: "LangRuby")
         case "erl":
-            return Spec(glyph: .logo("LogoErlang"), colorName: "LangPDF")
+            return Spec(glyph: .logo("LogoErlang"), colorName: "LangErlang")
         case "kt", "kts":
-            return Spec(glyph: .logo("LogoKotlin"), colorName: "LangCSS")
+            return Spec(glyph: .logo("LogoKotlin"), colorName: "LangKotlin")
         case "cs":
-            return Spec(glyph: .logo("LogoCSharp"), colorName: "LangCSS")
+            return Spec(glyph: .logo("LogoCSharp"), colorName: "LangCSharp")
         case "fs":
-            return Spec(glyph: .logo("LogoFSharp"), colorName: "LangCSS")
+            return Spec(glyph: .logo("LogoFSharp"), colorName: "LangCSharp")
         case "php":
-            return Spec(glyph: .logo("LogoPHP"), colorName: "LangCSS")
+            return Spec(glyph: .logo("LogoPHP"), colorName: "LangPHP")
         case "ex", "exs":
-            return Spec(glyph: .logo("LogoElixir"), colorName: "LangCSS")
+            return Spec(glyph: .logo("LogoElixir"), colorName: "LangElixir")
         case "dart":
-            return Spec(glyph: .logo("LogoDart"), colorName: "LangGo")
+            return Spec(glyph: .logo("LogoDart"), colorName: "LangDart")
         case "lua":
-            return Spec(glyph: .logo("LogoLua"), colorName: "LangGo")
+            return Spec(glyph: .logo("LogoLua"), colorName: "LangLua")
         case "clj":
-            return Spec(glyph: .logo("LogoClojure"), colorName: "LangGo")
+            return Spec(glyph: .logo("LogoClojure"), colorName: "LangClojure")
         case "r":
-            return Spec(glyph: .logo("LogoR"), colorName: "LangGo")
+            return Spec(glyph: .logo("LogoR"), colorName: "LangR")
         case "jl":
-            return Spec(glyph: .logo("LogoJulia"), colorName: "LangGo")
+            return Spec(glyph: .logo("LogoJulia"), colorName: "LangJulia")
         case "pl":
-            return Spec(glyph: .logo("LogoPerl"), colorName: "LangGo")
-        case "sh", "bash":
-            return Spec(glyph: .logo("LogoBash"), colorName: "LangShell")
-        case "zsh":
-            return Spec(glyph: .logo("LogoZsh"), colorName: "LangShell")
-        case "fish":
+            return Spec(glyph: .logo("LogoPerl"), colorName: "LangPerl")
+        case "sh", "bash", "zsh", "fish":
             return Spec(glyph: .symbol("terminal"), colorName: "LangShell")
         case "md", "markdown":
             return Spec(glyph: .logo("LogoMarkdown"), colorName: "LangMarkdown")
         case "tex":
-            return Spec(glyph: .logo("LogoTeX"), colorName: "LangMarkdown")
+            return Spec(glyph: .symbol("x.squareroot"), colorName: "LangMarkdown")
         case "json":
-            return Spec(glyph: .logo("LogoJSON"), colorName: "LangJSON")
+            return Spec(glyph: .symbol("curlybraces"), colorName: "LangJSON")
         case "yaml", "yml":
-            return Spec(glyph: .logo("LogoYAML"), colorName: "LangYAML")
+            return Spec(glyph: .symbol("list.bullet.indent"), colorName: "LangYAML")
         case "toml":
-            return Spec(glyph: .logo("LogoTOML"), colorName: "LangYAML")
+            return Spec(glyph: .logo("LogoTOML"), colorName: "LangTOML")
         case "ini", "plist", "xml":
             return Spec(glyph: .symbol("gearshape"), colorName: "LangYAML")
         case "graphql", "gql":
-            return Spec(glyph: .logo("LogoGraphQL"), colorName: "LangImage")
+            return Spec(glyph: .logo("LogoGraphQL"), colorName: "LangGraphQL")
         case "proto":
             return Spec(glyph: .symbol("point.3.connected.trianglepath.dotted"), colorName: "LangImage")
         case "sql":
-            return Spec(glyph: .symbol("cylinder"), colorName: "LangMarkdown")
+            return Spec(glyph: .symbol("cylinder"), colorName: "LangSQL")
         case "prisma":
-            return Spec(glyph: .logo("LogoPrisma"), colorName: "LangMarkdown")
+            return Spec(glyph: .logo("LogoPrisma"), colorName: "LangPrisma")
         case "dockerfile":
-            return Spec(glyph: .logo("LogoDocker"), colorName: "LangTypeScript")
+            return Spec(glyph: .logo("LogoDocker"), colorName: "LangDocker")
         case "nix":
-            return Spec(glyph: .logo("LogoNixOS"), colorName: "LangYAML")
+            return Spec(glyph: .logo("LogoNixOS"), colorName: "LangNix")
         case "tf":
-            return Spec(glyph: .logo("LogoTerraform"), colorName: "LangYAML")
+            return Spec(glyph: .logo("LogoTerraform"), colorName: "LangTerraform")
         case "cmake":
             return Spec(glyph: .logo("LogoCMake"), colorName: "LangYAML")
         case "makefile":
