@@ -32,16 +32,33 @@ struct FileTreeViewTests {
         override var canBecomeKey: Bool { true }
     }
 
+    /// What is set can change while the list is on screen.
+    @Observable
+    final class Preferences {
+
+        var editor = EditorPreferences()
+    }
+
+    private struct Sidebar: View {
+
+        let preferences: Preferences
+        let files      : FileTreeView
+
+        var body: some View { files.environment(\.editorPreferences, preferences.editor) }
+    }
+
+    private let preferences = Preferences()
+
     private func show(in window: NSWindow? = nil) {
         (window ?? self.window).contentView = NSHostingView(
-            rootView: FileTreeView(
+            rootView: Sidebar(preferences: preferences, files: FileTreeView(
                 session       : session,
                 project       : "Notes",
                 toolbar       : ChatToolbarModel(service: GitWorkspaceService()),
-                onOpen        : { session.open($0, isTransient: $1) },
+                onOpen        : { session.open($0, isTransient: $1, revealsInTree: $2) },
                 onReveal      : { _ in },
                 onChooseFolder: {}
-            )
+            ))
         )
     }
 
@@ -112,29 +129,37 @@ struct FileTreeViewTests {
         window.close()
     }
 
-    @Test("One click glances at a file in the tab of the one before, and two have it stay")
-    func clicks() async throws {
+    /// The list in a window that takes clicks.
+    private func front() async throws -> NSWindow {
         let window = FrontWindow(contentRect: CGRect(x: -6000, y: -6000, width: 272, height: Self.height), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        defer { window.close() }
         show(in: window)
         window.orderFrontRegardless()
         try await wait(in: window) { session.tree.phase == .ready && session.tree.rows.count > 100 }
         try await Task.sleep(for: .milliseconds(200))
+        return window
+    }
 
-        func click(_ name: String, times: Int = 1) throws {
-            let top   = window.contentView?.safeAreaInsets.top ?? 0
-            let point = CGPoint(x: 120, y: Self.height - top - (try place(of: name, in: window)))
-            for count in 1...times {
-                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                    // By way of the queue, as real ones come: the row asks the app for the event it is at.
-                    NSApp.postEvent(try #require(NSEvent.mouseEvent(
-                        with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1
-                    )), atStart: false)
-                }
+    /// Clicks on a file, or so many points under the middle of its row.
+    private func click(_ name: String, times: Int = 1, down: CGFloat = 0, in window: NSWindow) throws {
+        let top   = window.contentView?.safeAreaInsets.top ?? 0
+        let point = CGPoint(x: 120, y: Self.height - top - (try place(of: name, in: window)) - down)
+        for count in 1...times {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                // By way of the queue, as real ones come: the row asks the app for the event it is at.
+                NSApp.postEvent(try #require(NSEvent.mouseEvent(
+                    with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1
+                )), atStart: false)
             }
         }
+    }
+
+    @Test("One click glances at a file in the tab of the one before, and two have it stay")
+    func clicks() async throws {
+        let window = try await front()
+        defer { window.close() }
+        func click(_ name: String, times: Int = 1) throws { try self.click(name, times: times, in: window) }
         let names = session.tree.rows.filter { !$0.node.isFolder }.prefix(4).map(\.node.name)
         try click(names[0])
         try await wait(in: window) { session.tabs.map(\.name) == [names[0]] && session.transientID != nil }
@@ -155,7 +180,7 @@ struct FileTreeViewTests {
         #expect(session.active?.name == names[3] && session.transientID == session.tabs[1].id)
         try await Task.sleep(for: .milliseconds(600))
         try click(names[0])
-        try await wait(in: window) { session.tabs.map(\.name) == [names[1], names[0], names[3]] }
+        try await wait(in: window) { session.tabs.map(\.name) == [names[1], names[3], names[0]] }
         #expect(session.transientID == session.activeID)
 
         // A folder folds once for one click, and back for the second.
@@ -168,6 +193,47 @@ struct FileTreeViewTests {
         try await Task.sleep(for: .milliseconds(300))
         #expect(session.tree.rows.first { $0.id == folder.id }?.isExpanded == true)
         #expect(session.tabs.count == 3)
+    }
+
+    @Test("Where one click is set to give a file its own tab, it does so at once, and a second changes nothing")
+    func oneClick() async throws {
+        let window = try await front()
+        defer { window.close() }
+        let names = session.tree.rows.filter { !$0.node.isFolder }.prefix(3).map(\.node.name)
+        try click(names[0], in: window)
+        try await wait(in: window) { session.tabs.map(\.name) == [names[0]] && session.transientID != nil }
+
+        preferences.editor.opensTabsWithOneClick = true
+        try await Task.sleep(for: .milliseconds(600))
+        try click(names[1], in: window)
+        try await wait(in: window) { session.tabs.map(\.name) == [names[0], names[1]] && session.active?.name == names[1] }
+        #expect(session.transientID == session.tabs[0].id)
+        try await Task.sleep(for: .milliseconds(600))
+        try click(names[2], times: 2, in: window)
+        try await wait(in: window) { session.active?.name == names[2] }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(session.tabs.map(\.name) == names && session.transientID == session.tabs[0].id)
+    }
+
+    @Test("A click on a row that is half out of sight does not move the list from under the next one")
+    func staysUnderThePointer() async throws {
+        let window = try await front()
+        defer { window.close() }
+        let name = try #require(session.tree.rows.dropFirst(40).first).node.name
+        let list = try #require(list(in: window))
+        // Its middle is 4 points under the lower edge.
+        list.contentView.scroll(to: CGPoint(x: 0, y: try place(of: name, in: window) + list.contentView.bounds.minY - Self.height - 4))
+        list.reflectScrolledClipView(list.contentView)
+        try await Task.sleep(for: .milliseconds(300))
+        let offset = session.tree.offset
+        try #require(offset > 0)
+
+        for times in [1, 2] {
+            try click(name, times: times, down: -10, in: window)
+            try await wait(in: window) { session.active?.phase == .open && session.transientID == (times == 1 ? session.activeID : nil) }
+            try await Task.sleep(for: .milliseconds(600))
+            #expect(session.tabs.map(\.name) == [name] && session.tree.offset == offset)
+        }
     }
 
     @Test("It goes to a file that is opened out of sight, and stays where it is for one in sight")

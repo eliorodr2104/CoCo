@@ -19,9 +19,10 @@ final class EditorSession {
     /// ordinary tab from then on.
     private(set) var transientID: EditorDocument.ID?
 
-    /// What the last glance put out of its tab, and the file that has the tab now, until another one is opened.
+    /// What the last glance put away and where that was, the file that came for it, and the one that was shown before,
+    /// until another one is opened.
     @ObservationIgnored
-    private var displaced: (document: EditorDocument, by: EditorDocument.ID)?
+    private var displaced: (document: EditorDocument, place: Int, by: EditorDocument.ID, shown: EditorDocument.ID?)?
 
     /// The files that were opened last, the newest first.
     private(set) var recents: [ProjectFile] = []
@@ -71,14 +72,16 @@ final class EditorSession {
     /// Shows a file in its tab, or in a new one beside the tab that is shown, on a line counted from 1 if there is one,
     /// ready to be typed in.
     ///
-    /// A transient one takes the place of the transient one before it, and stays only once something is done with it or
+    /// A transient one comes for the transient one before it, and stays only once something is done with it or
     /// it is asked for again for good. A file that has a tab already is shown there, whichever kind that is.
-    func open(_ url: URL, line: Int? = nil, column: Int? = nil, isTransient: Bool = false) {
+    ///
+    /// The tree goes to it, but not to one that was clicked there: what is under the pointer is to stay for a second click.
+    func open(_ url: URL, line: Int? = nil, column: Int? = nil, isTransient: Bool = false, revealsInTree: Bool = true) {
         displaced = nil
         let path = url.standardizedFileURL.path(percentEncoded: false)
         if let tab = tabs.first(where: { $0.file?.path == path || $0.url == url }) {
             if !isTransient { keep(tab.id) }
-            show(tab, line: line, column: column)
+            show(tab, line: line, column: column, revealsInTree: revealsInTree)
             guard case .failed = tab.phase else {
                 Task { await noteRecent(tab) }
                 return
@@ -87,7 +90,7 @@ final class EditorSession {
             // It may be there by now.
             Task {
                 await tab.open()
-                revealInTree(tab)
+                if revealsInTree { revealInTree(tab) }
                 await noteRecent(tab)
             }
             return
@@ -98,16 +101,19 @@ final class EditorSession {
         document.activeAgent = { [weak self] in self?.activeAgent() }
         document.onWork      = { [weak self] in self?.keep(id) }
         document.search.last = lastSearch
+        // Always beside the tab that is shown, so that a second click finds it where it is to stay.
+        var index = tabs.firstIndex { $0.id == activeID }.map { $0 + 1 } ?? tabs.count
         // What is not in its file yet is never put away unasked.
         if isTransient, let place = tabs.firstIndex(where: { $0.id == transientID && !$0.isUnsaved }) {
-            document.slot = tabs[place].slot
-            displaced     = (tabs[place], id)
-            tabs[place]   = document
-        } else {
-            tabs.insert(document, at: tabs.firstIndex { $0.id == activeID }.map { $0 + 1 } ?? tabs.count)
+            let last  = tabs.remove(at: place)
+            displaced = (last, place, id, activeID)
+            if place < index { index -= 1 }
+            // In the very same place it is the same tab, whose name changes.
+            if place == index { document.slot = last.slot }
         }
+        tabs.insert(document, at: index)
         if isTransient { transientID = id }
-        show(document, line: line, column: column)
+        show(document, line: line, column: column, revealsInTree: revealsInTree)
         Task {
             await document.open()
             await noteRecent(document)
@@ -116,23 +122,28 @@ final class EditorSession {
 
             // It may be open by another name of it, which is only known now.
             guard let file = document.file, let twin = tabs.first(where: { $0 !== document && $0.file == file }) else {
-                return revealInTree(document)
+                if revealsInTree { revealInTree(document) }
+                return
             }
 
             if transientID != document.id { keep(twin.id) }
-            if activeID == document.id { show(twin, line: line, column: column) }
+            if activeID == document.id { show(twin, line: line, column: column, revealsInTree: revealsInTree) }
             remove(document.id)
         }
     }
 
-    /// Gives a file that was just glanced at a tab of its own, and its tab back to the one it took that from.
+    /// Gives a file that was just glanced at a tab of its own, and brings the one it came for back to its place.
     ///
     /// The first of two clicks is a glance, as nobody knows yet that there is a second.
     func separateGlance(at url: URL) {
-        guard let displaced, let place = tabs.firstIndex(where: { $0.id == displaced.by && $0.url == url }) else { return }
+        guard let displaced, let index = tabs.firstIndex(where: { $0.id == displaced.by && $0.url == url }) else { return }
 
-        tabs[place].slot = UUID()
+        let document = tabs.remove(at: index)
+        let place    = min(displaced.place, tabs.count)
+        if document.slot == displaced.document.slot { document.slot = UUID() }
         tabs.insert(displaced.document, at: place)
+        // As if it had been opened for good at once.
+        tabs.insert(document, at: (tabs.firstIndex { $0.id == displaced.shown } ?? place) + 1)
         transientID    = displaced.document.id
         self.displaced = nil
     }
@@ -149,11 +160,11 @@ final class EditorSession {
         await loadRecents()
     }
 
-    private func show(_ document: EditorDocument, line: Int?, column: Int?) {
+    private func show(_ document: EditorDocument, line: Int?, column: Int?, revealsInTree: Bool) {
         activeID = document.id
         if let line { document.reveal(line: line, column: column) }
         document.takeKeyboard()
-        revealInTree(document)
+        if revealsInTree { revealInTree(document) }
     }
 
     private func revealInTree(_ document: EditorDocument) {

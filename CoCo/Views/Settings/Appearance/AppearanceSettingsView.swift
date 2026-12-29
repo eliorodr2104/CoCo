@@ -1,8 +1,8 @@
 #if os(macOS)
 import SwiftUI
 
-/// The theme, light or dark, the font of all code, and how the editor shows and indents a file (`COCO-008`). The sample on
-/// top follows every change, and has the theme, the mode and the font in its own bar.
+/// The theme, light or dark, the font of all code, and how the editor shows, indents and opens a file
+/// (`COCO-008`). The sample on top follows every change, and has the theme, the mode and the font in its own bar.
 struct AppearanceSettingsView: View {
 
     let services: AppServices
@@ -28,6 +28,7 @@ struct AppearanceSettingsView: View {
                 fontSection
                 indentationSection
                 displaySection
+                filesSection
             }
         }
         .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
@@ -87,6 +88,25 @@ struct AppearanceSettingsView: View {
             SettingsToggle(item: .softWrap, isOn: preference(\.wrapsLines))
             SettingsToggle(item: .lineNumbers, isOn: preference(\.showsLineNumbers))
             SettingsToggle(item: .invisibles, isOn: preference(\.showsInvisibles))
+        }
+    }
+
+    private var filesSection: some View {
+        SettingsSection(
+            title : "Files",
+            footer: "With a double click, one click previews a file in a temporary tab that the next file replaces. With a single click, every file you click in the sidebar gets its own tab."
+        ) {
+            SettingsRow(.openFiles) {
+                Picker(SettingsItem.openFiles.title, selection: preference(\.opensTabsWithOneClick)) {
+                    Text("Single click").tag(true)
+                    Text("Double click").tag(false)
+                }
+                .pickerStyle(.menu)
+                // The pane's switch style is not for the menu's items.
+                .toggleStyle(.automatic)
+                .tint(.primary)
+                .fixedSize()
+            }
         }
     }
 

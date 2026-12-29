@@ -39,10 +39,12 @@ struct SettingsSearchTests {
         // The editor has no pane of its own, and its settings are still found by its name.
         #expect(SettingsSearch("editor").matches.first { $0.tab == .appearance }?.items == [
             .codeFont, .codeSize, .codeLineSpacing, .ligatures, .tabWidth, .indentWithSpaces, .softWrap, .lineNumbers, .invisibles,
+            .openFiles,
         ])
         // Another word for it, and the name of its pane to say which.
         #expect(SettingsSearch("dictation").matches.contains { $0.items.contains(.voiceInput) })
         #expect(SettingsSearch("editor points").matches.map(\.items) == [[.codeSize]])
+        #expect(SettingsSearch("double click").matches.map(\.items) == [[.openFiles]])
         #expect(SettingsSearch("staged").matches.map(\.items) == [[.detailsComparison]])
         #expect(SettingsSearch("git folder").matches.contains { $0.items.contains(.worktreeFolder) })
     }

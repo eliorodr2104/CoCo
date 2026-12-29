@@ -23,7 +23,7 @@ struct FileTreeRowView: View {
     let onPress   : () -> Void
     /// The second of two clicks on a file, whose first was a glance.
     let onSecondClick: () -> Void
-    /// One click: opens the file for a look, or folds the folder.
+    /// One click: opens the file for a look, or for good where the settings say so, or folds the folder.
     let onGlance  : () -> Void
     let menu      : FileTreeContextMenu
 

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// How the editor shows a file and what its keys write, apart from the font's family, size and line spacing.
+/// How the editor opens and shows a file and what its keys write, apart from the font's family, size and line spacing.
 nonisolated struct EditorPreferences: Sendable, Hashable, Codable {
 
     static let tabWidths = [2, 4, 8]
@@ -15,6 +15,9 @@ nonisolated struct EditorPreferences: Sendable, Hashable, Codable {
     var showsLineNumbers  = true
     /// Spaces and tabs.
     var showsInvisibles   = false
+    /// Whether one click on a file in the sidebar gives it a tab of its own. Otherwise that takes two, and one is only for
+    /// a look, in a tab the next file takes.
+    var opensTabsWithOneClick = false
 
     init() {}
 
@@ -26,6 +29,7 @@ nonisolated struct EditorPreferences: Sendable, Hashable, Codable {
         wrapsLines        = try values.decodeIfPresent(Bool.self, forKey: .wrapsLines) ?? wrapsLines
         showsLineNumbers  = try values.decodeIfPresent(Bool.self, forKey: .showsLineNumbers) ?? showsLineNumbers
         showsInvisibles   = try values.decodeIfPresent(Bool.self, forKey: .showsInvisibles) ?? showsInvisibles
+        opensTabsWithOneClick = try values.decodeIfPresent(Bool.self, forKey: .opensTabsWithOneClick) ?? opensTabsWithOneClick
         if let width = try values.decodeIfPresent(Int.self, forKey: .tabWidth), Self.tabWidths.contains(width) { tabWidth = width }
     }
 

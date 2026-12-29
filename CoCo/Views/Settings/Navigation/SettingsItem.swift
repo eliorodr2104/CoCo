@@ -18,6 +18,7 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
     case softWrap
     case lineNumbers
     case invisibles
+    case openFiles
 
     case shortcut(ShortcutAction)
 
@@ -62,6 +63,7 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
         .sendWithCommandReturn, .usageOnNewChat, .usageHistory, .importedSessions, .guidedSetup,
         .appearanceMode, .theme,
         .codeFont, .codeSize, .codeLineSpacing, .ligatures, .tabWidth, .indentWithSpaces, .softWrap, .lineNumbers, .invisibles,
+        .openFiles,
     ] + ShortcutAction.allCases.map(SettingsItem.shortcut) + [
         .timestamps, .toolSteps, .bodyTextSize, .voiceInput,
         .knownProjects, .projectOverrides, .findProjects,
@@ -81,7 +83,7 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
         case .sendWithCommandReturn, .usageOnNewChat, .usageHistory, .importedSessions, .guidedSetup: .general
         case .appearanceMode, .theme,
              .codeFont, .codeSize, .codeLineSpacing, .ligatures,
-             .tabWidth, .indentWithSpaces, .softWrap, .lineNumbers, .invisibles:                      .appearance
+             .tabWidth, .indentWithSpaces, .softWrap, .lineNumbers, .invisibles, .openFiles:          .appearance
         case .shortcut:                                                                               .shortcuts
         case .timestamps, .toolSteps, .bodyTextSize, .voiceInput:                                     .voice
         case .knownProjects, .projectOverrides, .findProjects:                                        .projects
@@ -117,6 +119,7 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
         case .softWrap:              "Soft wrap"
         case .lineNumbers:           "Show line numbers"
         case .invisibles:            "Show invisibles"
+        case .openFiles:             "Open files in a new tab with"
         case .knownProjects:         "Known Projects"
         case .projectOverrides:      "Project Overrides"
         case .findProjects:          "Find my projects"
@@ -169,6 +172,7 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
         case .softWrap:              "editor long lines word wrapping horizontal scroll"
         case .lineNumbers:           "editor gutter"
         case .invisibles:            "editor whitespace spaces tabs hidden characters"
+        case .openFiles:             "editor single double click preview temporary permanent sidebar tree"
         case .knownProjects:         "folder repository remote"
         case .projectOverrides:      "inherit scope reset preferred provider"
         case .findProjects:          "discover folder add"

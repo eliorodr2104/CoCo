@@ -10,8 +10,8 @@ struct FileTreeView: View {
     let session       : EditorSession
     let project       : String
     let toolbar       : ChatToolbarModel
-    /// Whether its tab is only for a look, as after one click, comes with it.
-    let onOpen        : (URL, _ isTransient: Bool) -> Void
+    /// Whether its tab is only for a look, as after one click, comes with it, and whether the list is to go to it.
+    let onOpen        : (URL, _ isTransient: Bool, _ revealsInTree: Bool) -> Void
     let onReveal      : (URL) -> Void
     /// Links the project to its folder, once it is not where it was.
     let onChooseFolder: () -> Void
@@ -30,6 +30,9 @@ struct FileTreeView: View {
     @State
     private var viewport: CGFloat = 0
 
+    @Environment(\.editorPreferences)
+    private var preferences
+
     @Environment(\.accessibilityReduceMotion)
     private var reducesMotion
 
@@ -39,7 +42,7 @@ struct FileTreeView: View {
         session       : EditorSession,
         project       : String,
         toolbar       : ChatToolbarModel,
-        onOpen        : @escaping (URL, _ isTransient: Bool) -> Void,
+        onOpen        : @escaping (URL, _ isTransient: Bool, _ revealsInTree: Bool) -> Void,
         onReveal      : @escaping (URL) -> Void,
         onChooseFolder: @escaping () -> Void,
         git           : GitWorkspaceService? = nil,
@@ -54,7 +57,7 @@ struct FileTreeView: View {
         self.onChooseFolder = onChooseFolder
         _position           = State(initialValue: ScrollPosition(y: session.tree.offset))
         _menu               = State(initialValue: FileTreeMenuModel(
-            session: session, git: git, onOpen: { onOpen($0, false) }, onShowChanges: onShowChanges, onGitChanged: onGitChanged
+            session: session, git: git, onOpen: { onOpen($0, false, true) }, onShowChanges: onShowChanges, onGitChanged: onGitChanged
         ))
     }
 
@@ -170,11 +173,11 @@ struct FileTreeView: View {
                         session.separateGlance(at: URL(filePath: line.row.node.path))
                         press(line.row.node)
                     },
-                    onGlance  : { press(line.row.node, isTransient: true) },
+                    onGlance  : { press(line.row.node, isTransient: !preferences.opensTabsWithOneClick) },
                     menu      : FileTreeContextMenu(
                         node    : line.row.node,
                         model   : menu,
-                        onOpen  : { onOpen(URL(filePath: line.row.node.path), false) },
+                        onOpen  : { onOpen(URL(filePath: line.row.node.path), false, true) },
                         onReveal: { onReveal(URL(filePath: line.row.node.path)) }
                     )
                 )
@@ -194,7 +197,11 @@ struct FileTreeView: View {
     }
 
     private func press(_ node: FileTreeNode, isTransient: Bool = false) {
-        if node.isFolder { tree.toggle(node) } else { onOpen(URL(filePath: node.path), isTransient) }
+        guard !node.isFolder else { return tree.toggle(node) }
+
+        // The row is under the pointer, and stays there for a second click. The list goes to one that was searched for
+        // once all of it is back.
+        onOpen(URL(filePath: node.path), isTransient, tree.results != nil)
     }
 
     /// Goes to a file that is out of sight, and leaves the list alone for one that is not.

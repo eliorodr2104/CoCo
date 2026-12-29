@@ -39,6 +39,7 @@ struct PreferencesStoreTests {
         preferences.editor.wrapsLines        = false
         preferences.editor.showsLineNumbers  = false
         preferences.editor.showsInvisibles   = true
+        preferences.editor.opensTabsWithOneClick = true
         try await PreferencesStore(fileURL: file).saveApp(preferences)
         let reloaded = PreferencesStore(fileURL: file)
         await reloaded.load()
@@ -50,7 +51,7 @@ struct PreferencesStoreTests {
         // As the editor was before there was anything to set.
         let old = try editor(#"{"showsUsageOnNewChat":true}"#)
         #expect(old == EditorPreferences() && old.step == "    ")
-        #expect(old.usesLigatures && old.wrapsLines && old.showsLineNumbers && !old.showsInvisibles)
+        #expect(old.usesLigatures && old.wrapsLines && old.showsLineNumbers && !old.showsInvisibles && !old.opensTabsWithOneClick)
         let some = try editor(#"{"editor":{"tabWidth":0,"wrapsLines":false}}"#)
         #expect(some.tabWidth == 4 && !some.wrapsLines && some.showsLineNumbers)
     }

@@ -55,15 +55,19 @@ struct EditorSessionTests {
         session.open(project.url("c.txt"), isTransient: true)
         #expect(names() == ["a.txt", "c.txt", "b.txt"] && session.transientID == session.activeID)
 
-        // In its place, also while another tab is shown.
-        session.choose(session.tabs[2].id)
+        let slot = session.tabs[1].slot
         session.open(project.url("d.txt"), isTransient: true)
-        #expect(names() == ["a.txt", "d.txt", "b.txt"] && session.active?.name == "d.txt")
+        #expect(names() == ["a.txt", "d.txt", "b.txt"] && session.active?.name == "d.txt" && session.active?.slot == slot)
+
+        // Beside the tab that is shown, where it is to stay if there is a second click.
+        session.choose(session.tabs[2].id)
+        session.open(project.url("c.txt"), isTransient: true)
+        #expect(names() == ["a.txt", "b.txt", "c.txt"] && session.active?.name == "c.txt" && session.active?.slot != slot)
         try await wait { session.tabs.allSatisfy { $0.phase == .open } }
 
         session.open(project.url("b.txt"), isTransient: true)
-        #expect(names() == ["a.txt", "d.txt", "b.txt"] && session.active?.name == "b.txt")
-        #expect(session.transientID == session.tabs[1].id)
+        #expect(names() == ["a.txt", "b.txt", "c.txt"] && session.active?.name == "b.txt")
+        #expect(session.transientID == session.tabs[2].id)
 
         // By another name of one that is open, the slot is given up for that one.
         session.open(project.url("also a.txt"), isTransient: true)
@@ -107,14 +111,42 @@ struct EditorSessionTests {
         #expect(session.tabs[0] === first && first.slot == slot && session.transientID == first.id)
 
         session.open(project.url("c.txt"), isTransient: true)
-        #expect(names() == ["c.txt", "b.txt"] && session.transientID == session.activeID)
-        #expect(session.tabs[0].slot == slot && session.tabs[1].slot != slot)
+        #expect(names() == ["b.txt", "c.txt"] && session.transientID == session.activeID)
 
         // One that was glanced at before stays where it is, and nothing that was long gone comes back.
         clickTwice("c.txt")
-        #expect(names() == ["c.txt", "b.txt"] && session.transientID == nil)
+        #expect(names() == ["b.txt", "c.txt"] && session.transientID == nil)
         session.open(project.url("a.txt"), isTransient: true)
-        #expect(names() == ["c.txt", "a.txt", "b.txt"] && session.transientID == session.activeID)
+        #expect(names() == ["b.txt", "c.txt", "a.txt"] && session.transientID == session.activeID)
+    }
+
+    @Test("The first of two clicks puts a file where the second leaves it: beside the tab that was shown", arguments: [
+        // The glance before is on the right of the tab that is shown, right beside it, on the left of it, and it.
+        (["a", "b", "glance"], "a"), (["a", "glance", "b"], "a"), (["glance", "a", "b"], "b"), (["a", "glance", "b"], "glance"),
+    ])
+    func staysPut(tabs: [String], shown: String) throws {
+        let project = try ProjectFolder(["a": "", "b": "", "glance": "", "new": ""])
+        let session = session(project)
+        func names() -> [String] { session.tabs.map(\.name) }
+        for name in tabs { session.open(project.url(name), isTransient: name == "glance") }
+        try #require(names() == tabs)
+        session.choose(try #require(session.tabs.first { $0.name == shown }).id)
+        let glance   = try #require(session.tabs.first { $0.name == "glance" })
+        let expected = tabs.flatMap { $0 == shown ? [$0, "new"] : [$0] }
+
+        session.open(project.url("new"), isTransient: true)
+        let new = try #require(session.active)
+        #expect(names() == expected.filter { $0 != "glance" })
+        session.separateGlance(at: project.url("new"))
+        session.open(project.url("new"))
+        #expect(names() == expected && session.active === new)
+        #expect(session.transientID == glance.id && Set(session.tabs.map(\.slot)).count == 4)
+
+        // One that is open is only shown.
+        session.open(project.url("a"), isTransient: true)
+        session.separateGlance(at: project.url("a"))
+        session.open(project.url("a"))
+        #expect(names() == expected && session.active?.name == "a" && session.transientID == glance.id)
     }
 
     @Test("A file that is glanced at can be typed in, and stays once it is; what an agent writes does not have it stay")
