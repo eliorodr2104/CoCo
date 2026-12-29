@@ -13,7 +13,15 @@ final class EditorSearch {
     private(set) var isOpen = false
 
     var query = TextQuery() {
-        didSet { if query != oldValue { look(isNew: true) } }
+        didSet {
+            guard query != oldValue else { return }
+
+            // Other words, and not just more or fewer of them: what is marked for the last ones goes, and theirs arrive.
+            if !query.words.hasPrefix(oldValue.words), !oldValue.words.hasPrefix(query.words) {
+                document?.surface?.mark([], current: nil)
+            }
+            look(isNew: true)
+        }
     }
 
     /// Whether other words are to take their place, and which.

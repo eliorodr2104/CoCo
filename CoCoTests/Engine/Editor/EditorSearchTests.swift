@@ -70,6 +70,20 @@ struct EditorSearchTests {
         #expect(bench.search.current == 0)
     }
 
+    @Test("What is marked for other words goes at once, and stays while more of the same are typed")
+    func marksAnew() async throws {
+        let bench = try await Bench()
+        try await bench.look(for: "a")
+        let marked = bench.surface.marked
+        bench.search.query.words = "aa"
+        #expect(!marked.isEmpty && bench.surface.marked == marked)
+        try await bench.wait { !bench.search.isLooking }
+        bench.search.query.words = "bb"
+        #expect(bench.surface.marked.isEmpty && bench.surface.current == nil)
+        try await bench.wait { !bench.search.isLooking }
+        #expect(bench.surface.marked.count == 2)
+    }
+
     @Test("Words that are nowhere leave the person where they are, and no pattern says so")
     func findsNothing() async throws {
         let bench = try await Bench()

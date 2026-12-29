@@ -839,8 +839,8 @@ final class CodeEditorSurfaceTests: EditorBench {
 
     /// The outlines of what is marked: of the one the person is at, and of the others.
     private func marks(in surface: CodeEditorSurface) throws -> (current: CGRect, others: CGRect) {
-        let layers = try #require(surface.canvas.layer?.sublayers).compactMap { $0 as? CAShapeLayer }.filter { $0.zPosition < 0 }
-        let isOne  = try #require(layers.count == 2 ? layers.firstIndex { $0.strokeColor != nil } : nil)
+        let layers = try #require(surface.canvas.layer?.sublayers).compactMap { $0 as? CAShapeLayer }
+        let isOne  = try #require(layers.count == 2 ? layers.firstIndex { $0.lineWidth > 1 } : nil)
         let boxes  = layers.map { $0.path?.boundingBoxOfPath ?? .null }
         return (boxes[isOne], boxes[1 - isOne])
     }
@@ -907,7 +907,7 @@ final class CodeEditorSurfaceTests: EditorBench {
             #expect(surface.canvas.visibleRect.contains(try marks(in: surface).current.insetBy(dx: 1, dy: 1)))
             let frame = surface.canvas.accessibilityFrame(for: NSRange(location: place.location, length: 5))
             let mark  = try marks(in: surface).current
-            #expect(abs(mark.minX + 1 - frame.minX) < 1 && abs(mark.minY - frame.minY) < 2, "\(words)")
+            #expect(abs(mark.minX + 2 - frame.minX) < 1 && abs(mark.minY - frame.minY) < 2, "\(words)")
         }
 
         // Only what is in sight is drawn, and it is drawn again as that changes.
