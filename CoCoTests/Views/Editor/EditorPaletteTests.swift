@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import OSLog
 import SwiftUI
 import Testing
 @testable import CoCo
@@ -108,6 +109,7 @@ final class EditorPaletteTests: EditorBench {
         #expect(session.active?.name == "Notebook.txt")
         // The sidebar's own search is another one.
         #expect(session.tree.query.isEmpty)
+        #expect(session.suggestions.map(\.name) == ["Note.txt", "Other.txt"])
 
         await session.closeAll()
         try await wait { self.field != nil }
@@ -125,6 +127,50 @@ final class EditorPaletteTests: EditorBench {
         try await wait { self.field != nil }
         try pressEscape()
         try await wait { self.field == nil }
+    }
+
+    @Test("A project nothing was opened of yet offers where to begin, and Return takes the first of it")
+    func suggests() async throws {
+        let folder    = try ProjectFolder(["Sources/MyApp.swift": "", "README.md": ""])
+        let workspace = EditorWorkspace(files: EditorFileStore())
+        workspace.show(folder.root)
+        let session   = try #require(workspace.session)
+        // It is there before the files are gone to.
+        try await wait { session.suggestions.map(\.name) == ["README.md", "MyApp.swift"] }
+        window.contentView = NSHostingView(
+            rootView: EditorPane(editor: workspace, onChooseFolder: {}, onOpen: { _ in }, onReveal: { _ in })
+        )
+        try await wait { self.field != nil }
+        try await pause()
+        try pressReturn()
+        try await wait { session.active?.phase == .open }
+        #expect(session.active?.name == "README.md")
+    }
+
+    @Test("In the app's own window AppKit takes the height of the field of Go to Line as it comes and goes")
+    func keepsItsHeight() async throws {
+        let project = try ProjectFolder(["a.txt": "one\ntwo\n"])
+        let bench   = ShellBench(engine: BenchTerminalEngine(home: project.base))
+        ShellBench.openChat(in: project.root, of: bench.model)
+        bench.window.orderFrontRegardless()
+        try await bench.rest()
+        bench.model.openInEditor(project.url("a.txt"))
+        try await bench.wait { bench.model.editor.session?.active?.phase == .open }
+        try await bench.rest()
+
+        let document = try #require(bench.model.editor.session?.active)
+        for _ in 0..<3 {
+            document.lineRequest = UUID()
+            try await bench.wait { (bench.window.firstResponder as? NSTextView)?.isFieldEditor == true }
+            try await bench.rest()
+            document.lineRequest = nil
+            try await bench.rest()
+        }
+        let refused = try OSLogStore(scope: .currentProcessIdentifier).getEntries(
+            matching: NSPredicate(format: "composedMessage CONTAINS 'PlatformTextFieldAdaptor' AND composedMessage CONTAINS 'maximum length'")
+        )
+        #expect(refused.map(\.composedMessage).isEmpty)
+        await bench.close()
     }
 }
 #endif

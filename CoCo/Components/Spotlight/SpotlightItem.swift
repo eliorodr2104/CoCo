@@ -8,4 +8,6 @@ nonisolated struct SpotlightItem: Sendable, Hashable, Identifiable {
     let symbolName: String
     /// Of the icon, in the asset catalog.
     let colorName : String
+    /// Over it, on the first of a group.
+    var heading   : String?
 }

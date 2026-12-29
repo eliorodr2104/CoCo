@@ -27,6 +27,19 @@ final class EditorSession {
     /// The files that were opened last, the newest first.
     private(set) var recents: [ProjectFile] = []
 
+    /// Where to begin in the project, whether it was opened before or not.
+    private var entries: [ProjectFile] = []
+
+    /// With fewer recent files than this there are others to go with them.
+    private static let enoughRecents = 6
+
+    /// What to open while there are few recent files, none of them among those.
+    var suggestions: [ProjectFile] {
+        guard recents.count < Self.enoughRecents else { return [] }
+
+        return Array(entries.filter { !recents.contains($0) }.prefix(RecentFilesStore.limit - recents.count))
+    }
+
     /// A tab that is to be closed and has something the file has not, which the person is asked about.
     var leavingID: EditorDocument.ID?
 
@@ -150,7 +163,18 @@ final class EditorSession {
 
     /// Looks again for the files that were opened last: one may be gone by now.
     func loadRecents() async {
-        recents = await recentFiles.files(in: folder)
+        let found = await recentFiles.files(in: folder)
+        if recents != found { recents = found }
+    }
+
+    /// Looks again for all there is to open without searching for it. What was known stays until then.
+    func loadOffers() async {
+        await loadRecents()
+        guard recents.count < Self.enoughRecents else { return }
+
+        // Enough of them for those that are recent to be left out.
+        let found = await FileTreeReader.suggestions(in: folder, limit: RecentFilesStore.limit + Self.enoughRecents)
+        if entries != found { entries = found }
     }
 
     private func noteRecent(_ document: EditorDocument) async {

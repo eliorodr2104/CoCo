@@ -521,11 +521,16 @@ struct ShellView: View {
                     editor        : model.editor,
                     onChooseFolder: chooseFolderForFiles,
                     onOpen        : { model.workspace.open($0) },
-                    onReveal      : { model.workspace.reveal($0) }
+                    onReveal      : { model.workspace.reveal($0) },
+                    isKeyboardFree: { model.isKeyboardFree }
                 )
                 // An animation of its own: with one for all of the pane the composer's glass would arrive too, and the whole
-                // composer be drawn again at each step of that.
-                .transition(.opacity.animation(reducesMotion ? .easeOut(duration: 0.12) : .smooth(duration: 0.28)))
+                // composer be drawn again at each step of that. The glass there is while no file is open does not fade either.
+                .transition(
+                    model.editor.session.map { $0.active == nil } == true
+                        ? .identity
+                        : .opacity.animation(reducesMotion ? .easeOut(duration: 0.12) : .smooth(duration: 0.28))
+                )
             }
         }
         .modifier(TitleRoom(model: model))

@@ -103,6 +103,9 @@ final class ComposerTextView: NSTextView {
 
     var hasFocus: Bool { window?.firstResponder === self }
 
+    /// Whether it has the keyboard, or takes it as soon as it is in a window again.
+    var claimsFocus: Bool { hasFocus || window == nil && (hadFocus || awaitsFocus) }
+
     /// Takes the keyboard, as soon as it is in a window if it is not yet: a field that has only just
     /// appeared can be asked before that.
     func takeFocus() {

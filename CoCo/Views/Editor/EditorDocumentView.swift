@@ -34,7 +34,7 @@ struct EditorDocumentView: View {
                                 GoToLineView(document: document, request: request)
                                     // One that still fades does not come back as it was.
                                     .id(request)
-                                    .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                                    .transition(.opacity)
                             }
                         }
                 }

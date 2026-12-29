@@ -4,7 +4,8 @@ import SwiftUI
 /// One of the things a `SpotlightPalette` offers. All of the line is a button.
 struct SpotlightRow: View {
 
-    static let height: CGFloat = 38
+    static let height       : CGFloat = 38
+    static let headingHeight: CGFloat = 22
 
     let item      : SpotlightItem
     /// Whether ↩ is for this one.

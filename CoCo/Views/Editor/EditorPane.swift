@@ -10,6 +10,8 @@ struct EditorPane: View {
     /// Opens a file in the app the system has for it.
     let onOpen        : (URL) -> Void
     let onReveal      : (URL) -> Void
+    /// Whether the keyboard is free for the search there is while no file is open.
+    var isKeyboardFree: () -> Bool = { true }
 
     @Environment(\.accessibilityReduceMotion)
     private var reducesMotion
@@ -26,7 +28,7 @@ struct EditorPane: View {
                 } else if session.tree.phase == .missing {
                     noFolder(title: "Project folder not found", message: "It was moved, renamed or deleted")
                 } else {
-                    EditorQuickOpen(session: session)
+                    EditorQuickOpen(session: session, onOpen: onOpen, isKeyboardFree: isKeyboardFree)
                         .id(ObjectIdentifier(session))
                         // Gone at once: it would take half of the pane from the file that comes.
                         .transition(.asymmetric(

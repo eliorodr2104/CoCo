@@ -7,7 +7,10 @@ struct EditorQuickOpen: View {
     // ponytail: more than these are found by typing more, and not by scrolling.
     private static let limit = 50
 
-    let session: EditorSession
+    let session       : EditorSession
+    /// Opens what the editor has no text of in the app the system has for it.
+    let onOpen        : (URL) -> Void
+    let isKeyboardFree: () -> Bool
 
     /// Looks through the files as the sidebar does, and leaves the words that are typed there alone.
     @State
@@ -16,9 +19,15 @@ struct EditorQuickOpen: View {
     @FocusState
     private var isFocused: Bool
 
-    init(session: EditorSession) {
-        self.session = session
-        _finder      = State(initialValue: FileTreeModel(folder: session.folder))
+    init(
+        session       : EditorSession,
+        onOpen        : @escaping (URL) -> Void,
+        isKeyboardFree: @escaping () -> Bool
+    ) {
+        self.session        = session
+        self.onOpen         = onOpen
+        self.isKeyboardFree = isKeyboardFree
+        _finder             = State(initialValue: FileTreeModel(folder: session.folder))
     }
 
     private var isSearching: Bool { !finder.query.allSatisfy(\.isWhitespace) }
@@ -31,11 +40,10 @@ struct EditorQuickOpen: View {
                 symbolName: "magnifyingglass",
                 prompt    : "Search project files",
                 label     : "Open a file",
-                heading   : isSearching ? nil : "Recently Opened",
                 items     : items,
                 extra     : isSearching && finder.results?.isEmpty == true ? nothing : nil,
                 onSubmit  : { item in
-                    if let item { session.open(URL(filePath: item.id, directoryHint: .notDirectory)) }
+                    if let item { open(item) }
                 },
                 onDismiss : {
                     // Back to the bar first, and then out of it.
@@ -52,19 +60,38 @@ struct EditorQuickOpen: View {
         .onChange(of: session.tree.showsHidden, initial: true) { finder.showsHidden = session.tree.showsHidden }
         .task {
             // Whoever writes to an agent goes on with that.
-            if !(NSApplication.shared.keyWindow?.firstResponder is NSTextView) { isFocused = true }
-            await session.loadRecents()
-            await finder.load()
+            if isKeyboardFree() { isFocused = true }
+            await session.loadOffers()
+        }
+        // Not before there is something to look for: going to the files is to cost nothing here.
+        .task(id: isSearching) {
+            if isSearching { await finder.load() }
         }
         .onDisappear(perform: finder.rest)
     }
 
     private var items: [SpotlightItem] {
         guard isSearching else {
-            return session.recents.map { Self.item($0.path, in: ($0.relativePath as NSString).deletingLastPathComponent) }
+            return Self.items(session.recents, under: "Recently Opened") + Self.items(session.suggestions, under: "Suggested")
         }
 
         return (finder.results ?? []).prefix(Self.limit).map { Self.item($0.node.path, in: $0.folder) }
+    }
+
+    private func open(_ item: SpotlightItem) {
+        if FileTreeReader.isXcodePackage(item.title) {
+            onOpen(URL(filePath: item.id, directoryHint: .isDirectory))
+        } else {
+            session.open(URL(filePath: item.id, directoryHint: .notDirectory))
+        }
+    }
+
+    private static func items(_ files: [ProjectFile], under heading: String) -> [SpotlightItem] {
+        files.enumerated().map { index, file in
+            var item     = Self.item(file.path, in: (file.relativePath as NSString).deletingLastPathComponent)
+            item.heading = index == 0 ? heading : nil
+            return item
+        }
     }
 
     private static func item(_ path: String, in folder: String) -> SpotlightItem {

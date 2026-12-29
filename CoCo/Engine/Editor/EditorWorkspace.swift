@@ -80,6 +80,8 @@ final class EditorWorkspace {
         new.activeAgent = { [weak self] in self?.activeAgent(folder) }
         sessions[key] = new
         session       = new
+        // Before the files are gone to: a list that comes later has its glass grow while the window changes.
+        Task { await new.loadOffers() }
     }
 
     private static func key(of folder: URL) -> String { folder.standardizedFileURL.path(percentEncoded: false) }

@@ -6,9 +6,14 @@ import SwiftUI
 /// It is the bar alone for as long as there is nothing to go with it. `items` and `extra` come out from under the bar, in
 /// the same glass, and go back. The field keeps the keyboard all along: ↑ and ↓ go through the items, ↩ takes one, and Esc
 /// is `onDismiss`. Whoever shows it has the focus, and so says when it comes, and what happens once it is gone.
+///
+/// It may fade, and is never to be scaled: AppKit is given the height of the field over again at each step of that, rounded to
+/// the pixels it has then, and refuses it.
 struct SpotlightPalette: View {
 
     static let barHeight: CGFloat = 48
+
+    private static let fieldHeight: CGFloat = 22
 
     /// A capsule while there is only the bar.
     private static let shape = CoCoRadii.shape(barHeight / 2)
@@ -27,8 +32,6 @@ struct SpotlightPalette: View {
     /// What the field is for, to VoiceOver.
     let label     : String
     var hint      : SpotlightHint?
-    /// Over the items.
-    var heading   : String?
     var items     : [SpotlightItem] = []
     /// Whatever else there is to show, under the items.
     var extra     : AnyView?
@@ -65,6 +68,8 @@ struct SpotlightPalette: View {
         }
         .clipShape(Self.shape)
         .liquidGlassSurface(in: Self.shape, tint: ComposerBox.glassTint(theme))
+        // Whoever shows it says how it comes. The glass would have a motion of its own besides.
+        .glassEffectTransition(.identity)
         .animation(reducesMotion ? nil : .smooth(duration: 0.22), value: items.count)
         .animation(reducesMotion ? nil : .smooth(duration: 0.22), value: extra != nil)
         .onExitCommand(perform: onDismiss)
@@ -92,6 +97,7 @@ struct SpotlightPalette: View {
                 // `onSubmit` would have the items there were as the field got the keyboard, and not those that are shown.
                 .onKeyPress(keys: [.upArrow, .downArrow, .return, Self.enter]) { press($0.key) }
                 .accessibilityHint(hint?.words ?? "")
+                .frame(height: Self.fieldHeight)
             if let hint {
                 HStack(spacing: 4) {
                     if hint.isWarning {
@@ -112,31 +118,36 @@ struct SpotlightPalette: View {
     }
 
     private var list: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let heading {
-                Text(heading)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color(ComposerBox.quietLabel))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .accessibilityAddTraits(.isHeader)
-            }
-            ScrollViewReader { reader in
-                ScrollView {
-                    VStack(spacing: 0) {
-                        ForEach(items) { item in
+        ScrollViewReader { reader in
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(items) { item in
+                        VStack(alignment: .leading, spacing: 0) {
+                            if let heading = item.heading {
+                                Text(heading)
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(Color(ComposerBox.quietLabel))
+                                    .padding(.horizontal, 10)
+                                    .frame(height: SpotlightRow.headingHeight)
+                                    .accessibilityAddTraits(.isHeader)
+                            }
                             SpotlightRow(item: item, isSelected: item.id == selected?.id) { onSubmit(item) }
                         }
                     }
                 }
-                .scrollBounceBehavior(.basedOnSize)
-                // The arrows alone set it: the pointer is over a row that is in sight.
-                .onChange(of: chosenID) {
-                    if let id = selected?.id { reader.scrollTo(id) }
-                }
             }
-            .frame(maxHeight: CGFloat(min(items.count, Self.shownRows)) * SpotlightRow.height)
+            .scrollBounceBehavior(.basedOnSize)
+            // The arrows alone set it: the pointer is over a row that is in sight.
+            .onChange(of: chosenID) {
+                if let id = selected?.id { reader.scrollTo(id) }
+            }
         }
+        .frame(maxHeight: listHeight)
+    }
+
+    private var listHeight: CGFloat {
+        CGFloat(min(items.count, Self.shownRows)) * SpotlightRow.height
+            + CGFloat(items.count { $0.heading != nil }) * SpotlightRow.headingHeight
     }
 
     private func press(_ key: KeyEquivalent) -> KeyPress.Result {

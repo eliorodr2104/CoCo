@@ -1,6 +1,5 @@
 #if os(macOS)
 import AppKit
-import UniformTypeIdentifiers
 
 extension ShellModel {
 
@@ -50,6 +49,14 @@ extension ShellModel {
             if wasInFile || isFree { field?.takeFocus() }
             Task { await editor.save() }
         }
+    }
+
+    /// Whether nothing in the window is written in. The message is not either while it goes from one place to the other, and
+    /// goes on there.
+    var isKeyboardFree: Bool {
+        guard let field = conversation.field.view?.textView else { return true }
+
+        return !field.claimsFocus && !(field.window?.firstResponder is NSTextView)
     }
 
     /// Whether the chat is on screen: always in the middle, and beside the files while `Details` show it.
@@ -116,7 +123,7 @@ extension ShellModel {
         line   : Int?,
         column : Int?
     ) -> Bool {
-        guard terminalScope.workspaceURL != nil, !Self.hasOwnApp(file) else { return false }
+        guard terminalScope.workspaceURL != nil, !FileTreeReader.hasOwnApp(file.lastPathComponent) else { return false }
 
         Task {
             guard await !Self.isFolder(file) else {
@@ -199,15 +206,6 @@ extension ShellModel {
                 .compactMap(\.provider)
         )
         return agents.count == 1 ? agents.first : nil
-    }
-
-    /// Whether a file has nothing to read in it, by its name: a picture, a film, a PDF or an archive.
-    private static func hasOwnApp(_ file: URL) -> Bool {
-        // The system takes TypeScript for films.
-        guard !["ts", "mts"].contains(file.pathExtension.lowercased()),
-              let type = UTType(filenameExtension: file.pathExtension), !type.conforms(to: .text) else { return false }
-
-        return [UTType.image, .audiovisualContent, .pdf, .archive].contains(where: type.conforms)
     }
 
     /// Off the main thread: a file can be on a disk that takes its time.
