@@ -83,7 +83,6 @@ struct WorkspaceModePicker: View {
         }
         .padding(Self.inset)
         .fixedSize()
-        .liquidGlassSurface(in: Capsule())
         .animation(reducesMotion ? nil : .spring(duration: 0.28, bounce: 0.12), value: model.editor.mode)
         .animation(reducesMotion ? nil : .easeOut(duration: 0.12), value: hovered)
         .animation(reducesMotion ? nil : .easeOut(duration: 0.16), value: isAwaited)

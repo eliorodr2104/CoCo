@@ -10,13 +10,18 @@ struct InspectorAddMenu: View {
 
     var body: some View {
         Menu {
-            ForEach(GitSection.allCases, id: \.self) { section in
-                Button(section.title, systemImage: Self.symbol(of: section)) { onOpen(section) }
+            // macOS 27 hides the symbol of a menu item unless it is asked for. Set on the items only: on the menu it would
+            // put the title beside the plus.
+            Group {
+                ForEach(GitSection.allCases, id: \.self) { section in
+                    Button(section.title, systemImage: Self.symbol(of: section)) { onOpen(section) }
+                }
+                if let onNewTerminal {
+                    Divider()
+                    Button("New Terminal", systemImage: "terminal", action: onNewTerminal)
+                }
             }
-            if let onNewTerminal {
-                Divider()
-                Button("New Terminal", systemImage: "terminal", action: onNewTerminal)
-            }
+            .labelStyle(.titleAndIcon)
         } label: {
             Label("Open in Details", systemImage: "plus")
         }

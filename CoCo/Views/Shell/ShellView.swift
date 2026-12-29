@@ -255,10 +255,11 @@ struct ShellView: View {
 
                 HiddenTerminalsItem(model: model)
 
+                // On the toolbar's glass: it moves with its item in the step that moves the edge of `Details`, and glass that
+                // SwiftUI draws comes only after it.
                 ToolbarItem(placement: .primaryAction) {
                     WorkspaceModePicker(model: model)
                 }
-                .sharedBackgroundVisibility(.hidden)
 
                 ToolbarSpacer(.fixed, placement: .primaryAction)
 

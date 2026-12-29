@@ -33,6 +33,8 @@ final class DetailsSplitController: NSSplitViewController {
     private var toolbarRounds = 0
     /// Whether what is laid out by now is kept from the screen until the toolbar is as well.
     private(set) var isPictureHeld = false
+    /// The toolbar's view with the tabs and buttons of `Details`, told of when AppKit puts it somewhere.
+    private weak var toolbarRow: NSView?
 
     override func loadView() {
         // Not any later: the split view can not be another one once there is a view.
@@ -71,12 +73,16 @@ final class DetailsSplitController: NSSplitViewController {
 
     override func splitViewDidResizeSubviews(_ notification: Notification) {
         super.splitViewDidResizeSubviews(notification)
-        // Not their width: they slide in as wide as they are to be.
-        let edge = main.view.frame.width
+        // Not their width: they slide in as wide as they are to be. Nor the middle's view, which is inside this one and gets
+        // there only later in the same layout: the divider is a step ahead of it.
+        guard let middle = splitView.arrangedSubviews.first else { return }
+
+        let edge = middle.frame.width
         guard edge != toolbarEdge else { return }
 
         toolbarEdge = edge
         if (splitView as? DetailsSplitView)?.isPulled == true { holdPicture() }
+        placeBesideDivider()
         layOutToolbar()
     }
 
@@ -120,6 +126,43 @@ final class DetailsSplitController: NSSplitViewController {
 
         isPictureHeld = false
         CATransaction.commit()
+    }
+
+    /// Puts what the toolbar has before `Details` beside their divider, and their row at the window's edge, by hand. A step
+    /// of their way is taken as the picture is already on its way to the screen, where nothing holds it back, and SwiftUI
+    /// gives their row its width only after that: laid out by AppKit alone, the toolbar is a step behind the divider, and
+    /// has the row in the middle of the place it had. AppKit comes to the same places once it knows the width.
+    ///
+    /// Also heard from the row: AppKit can lay the toolbar out once more, with the old width, after the divider has moved.
+    @objc
+    private func placeBesideDivider() {
+        guard let window = view.window, let middle = splitView.arrangedSubviews.first,
+              // With something in the overflow menu there is no telling what is where.
+              let items = window.toolbar?.items, window.toolbar?.visibleItems?.count == items.count,
+              // Not the title, which begins where the middle does.
+              let space = items.firstIndex(where: { $0.itemIdentifier == .flexibleSpace }),
+              let row = items.last?.view, let item = row.superview, let bar = item.superview,
+              let button = items.dropLast().last?.view
+        else { return }
+
+        if toolbarRow !== row {
+            toolbarRow = row
+            NotificationCenter.default.addObserver(self, selector: #selector(placeBesideDivider), name: NSView.frameDidChangeNotification, object: row)
+        }
+        let inset  = InspectorToolbarPose.inset
+        let column = window.frame.width - middle.convert(middle.bounds, to: nil).maxX
+        let width  = InspectorToolbarPose(column: column).width + 2 * inset
+        let shift  = item.convert(item.bounds, to: nil).maxX - width - inset - button.convert(button.bounds, to: nil).maxX
+        if shift != 0 {
+            for other in items[space...].dropLast() {
+                // All of the item, with the glass the toolbar draws behind it.
+                var moved = other.view
+                while let view = moved, view.superview !== bar { moved = view.superview }
+                moved?.frame.origin.x += shift
+            }
+        }
+        let x = item.bounds.width - row.frame.width
+        if row.frame.origin.x != x { row.frame.origin.x = x }
     }
 
     private func placeToolbarItems() {

@@ -82,6 +82,17 @@ struct DetailsWindowTests {
         try await bench.wait { bench.toolbarItems.count == 4 }
         try await bench.rest()
         let closed = bench.toolbarItems
+        let split  = try #require(bench.window.contentView.map(views)?.lazy.compactMap { $0 as? DetailsSplitView }.first)
+        // Read as the split view says that its divider has moved, with nothing else having had a turn: what is on the screen
+        // next has them like this, at every step of the way.
+        var steps: [(edge: CGFloat, items: [CGRect])] = []
+        let observer = NotificationCenter.default.addObserver(forName: NSSplitView.didResizeSubviewsNotification, object: split, queue: nil) { _ in
+            MainActor.assumeIsolated {
+                let middle = split.arrangedSubviews[0]
+                steps.append((middle.convert(middle.bounds, to: nil).maxX, bench.toolbarItems))
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
         for isOpen in [true, false] {
             model.showsDetails = isOpen
             let limit = ContinuousClock.now + .milliseconds(700)
@@ -100,6 +111,14 @@ struct DetailsWindowTests {
             #expect(abs(bench.toolbarItems[2].maxX - end) <= 1)
         }
         #expect(bench.toolbarItems == closed)
+        #expect(Set(steps.map(\.edge)).count > 8, "\(steps.map(\.edge))")
+        for (edge, items) in steps {
+            try #require(items.count == 4)
+            // The context ring beside the edge, or where it is without them; the switcher beside it; `Details` at the window's.
+            #expect(abs(items[2].maxX - min(edge - 8, closed[2].maxX)) <= 1, "\(items[2].maxX) at \(edge)")
+            #expect(abs(items[2].minX - items[1].maxX - (closed[2].minX - closed[1].maxX)) <= 1, "\(items[1].maxX) at \(edge)")
+            #expect(abs(items[3].maxX - closed[3].maxX) <= 1, "\(items[3].maxX) at \(edge)")
+        }
         await bench.close()
     }
 
