@@ -95,13 +95,11 @@ struct EditorQuickOpen: View {
     }
 
     private static func item(_ path: String, in folder: String) -> SpotlightItem {
-        let icon = FileExtensionIcon.spec(forExtension: (path as NSString).pathExtension)
-        return SpotlightItem(
-            id        : path,
-            title     : (path as NSString).lastPathComponent,
-            detail    : folder,
-            symbolName: icon.symbolName,
-            colorName : icon.colorName
+        SpotlightItem(
+            id    : path,
+            title : (path as NSString).lastPathComponent,
+            detail: folder,
+            icon  : FileExtensionIcon.spec(forExtension: (path as NSString).pathExtension)
         )
     }
 

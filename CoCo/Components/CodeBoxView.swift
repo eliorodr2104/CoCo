@@ -99,9 +99,7 @@ struct CodeBoxView: View {
 
     private var headerBar: some View {
         HStack(spacing: 6) {
-            Image(systemName: spec.symbolName)
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(Color(nsColor: CodeLanguageStyle.iconColor(for: language)))
+            LanguageIcon(icon: spec.icon, size: 10.5, weight: .semibold)
 
             if let title, !title.isEmpty {
                 Text(title)

@@ -15,9 +15,7 @@ struct SpotlightRow: View {
     var body: some View {
         Button(action: onChoose) {
             HStack(spacing: 10) {
-                Image(systemName: item.symbolName)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(Color(item.colorName))
+                LanguageIcon(icon: item.icon, size: 14)
                     .frame(width: 22)
                 Text(verbatim: item.title)
                     .font(.system(size: 13.5, weight: .medium))

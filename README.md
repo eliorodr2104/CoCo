@@ -309,3 +309,10 @@ Third-party packages in the app, with their notices under `Settings > About`:
 - BSD 3-Clause: [SwiftTreeSitter](https://github.com/tree-sitter/swift-tree-sitter), [TextStory](https://github.com/ChimeHQ/TextStory), and [Rearrange](https://github.com/ChimeHQ/Rearrange).
 - Apache 2.0: [swift-collections](https://github.com/apple/swift-collections).
 - Unicode License: the [ICU](https://github.com/unicode-org/icu) headers inside tree-sitter.
+
+The logos of the languages, on files and code blocks:
+
+- CC0 1.0: [Simple Icons](https://github.com/simple-icons/simple-icons) 16.42.0.
+- MIT: [Devicon](https://github.com/devicons/devicon) 2.18.0, for Bash, C#, Docker, Java, JavaScript, NixOS, Objective-C, PHP, R, Ruby, Rust, Sass, TeX, Vue, WebGPU, and Zig.
+
+The logos are trademarks of their owners, who do not endorse CoCo.

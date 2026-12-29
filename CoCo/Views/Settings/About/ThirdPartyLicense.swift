@@ -16,12 +16,14 @@ nonisolated enum ThirdPartyLicense: String, Sendable, CaseIterable, Identifiable
     case textStory        = "TextStory"
     case rearrange        = "Rearrange"
     case swiftCollections = "swift-collections"
+    /// Some of the logos of languages.
+    case devicon          = "Devicon"
 
     var id: Self { self }
 
     var license: String {
         switch self {
-        case .swiftTerm, .sparkle, .codeEditTextView                     : "MIT License"
+        case .swiftTerm, .sparkle, .codeEditTextView, .devicon           : "MIT License"
         case .treeSitter, .treeSitterSwift, .treeSitterC, .treeSitterJSON: "MIT License"
         case .swiftTreeSitter, .textStory, .rearrange                    : "BSD 3-Clause License"
         case .icu                                                        : "Unicode License"
@@ -43,6 +45,7 @@ nonisolated enum ThirdPartyLicense: String, Sendable, CaseIterable, Identifiable
         case .textStory       : URL(string: "https://github.com/ChimeHQ/TextStory")
         case .rearrange       : URL(string: "https://github.com/ChimeHQ/Rearrange")
         case .swiftCollections: URL(string: "https://github.com/apple/swift-collections")
+        case .devicon         : URL(string: "https://github.com/devicons/devicon")
         }
     }
 

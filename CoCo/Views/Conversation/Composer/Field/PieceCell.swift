@@ -16,7 +16,7 @@ final class PieceCell: NSTextAttachmentCell {
     private static let inset       : CGFloat = 11
 
     private let name   : String
-    private let symbol : String
+    private let glyph  : FileExtensionIcon.Glyph
     private let lines  : [NSAttributedString]
     private let count  : Int
     // Read by the layout too, which is of no actor.
@@ -39,14 +39,14 @@ final class PieceCell: NSTextAttachmentCell {
         let language: String?
         switch piece.kind {
         case .command:
-            (name, symbol, language) = ("Command", "terminal", "sh")
+            (name, glyph, language) = ("Command", .symbol("terminal"), "sh")
         case .output:
-            (name, symbol, language) = ("Output", "text.alignleft", nil)
+            (name, glyph, language) = ("Output", .symbol("text.alignleft"), nil)
         case .code(let code, let file):
             let spec = CodeLanguageStyle.spec(for: code)
-            (name, symbol, language) = (file.map { ($0 as NSString).lastPathComponent } ?? spec.displayName, spec.symbolName, code)
+            (name, glyph, language) = (file.map { ($0 as NSString).lastPathComponent } ?? spec.displayName, spec.icon.glyph, code)
         case .excerpt, .passage, .failure, .comment:
-            (name, symbol, language) = ("From the chat", "quote.opening", nil)
+            (name, glyph, language) = ("From the chat", .symbol("quote.opening"), nil)
         }
         let all = piece.text.split(separator: "\n", omittingEmptySubsequences: false)
         count   = all.count
@@ -62,7 +62,7 @@ final class PieceCell: NSTextAttachmentCell {
     required init(coder: NSCoder) {
         lines   = []
         name   = ""
-        symbol  = ""
+        glyph   = .symbol("")
         count   = 0
         isBlock = false
         natural = .zero
@@ -167,9 +167,7 @@ final class PieceCell: NSTextAttachmentCell {
     }
 
     private func drawIcon(in slot: NSRect) {
-        let configuration = NSImage.SymbolConfiguration(pointSize: 10.5, weight: .medium)
-            .applying(NSImage.SymbolConfiguration(paletteColors: [TranscriptColors.quoteText]))
-        guard let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(configuration) else { return }
+        guard let icon = glyph.image(pointSize: 10.5, weight: .medium, tint: TranscriptColors.quoteText, description: nil) else { return }
 
         icon.draw(
             in            : NSRect(

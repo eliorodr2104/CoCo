@@ -207,11 +207,9 @@ struct FileTreeRowView: View {
     }
 
     private var icon: some View {
-        let spec = Self.iconSpec(forName: isDraft ? typed : name)
+        let spec = node.isFolder ? FileExtensionIcon.folder : Self.iconSpec(forName: isDraft ? typed : name)
 
-        return Image(systemName: node.isFolder ? "folder" : spec.symbolName)
-            .font(.system(size: 11.5, weight: .medium))
-            .foregroundStyle(Color(nsColor: FileExtensionIcon.color(named: node.isFolder ? "LangFolder" : spec.colorName)))
+        return LanguageIcon(icon: spec, size: 11.5)
             .opacity(node.isHidden ? 0.7 : 1)
             .contentTransition(reducesMotion ? .identity : .symbolEffect(.replace))
             // Only a draft's kind changes under the eye.

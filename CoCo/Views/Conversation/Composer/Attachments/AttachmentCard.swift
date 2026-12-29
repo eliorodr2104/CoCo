@@ -161,13 +161,13 @@ struct AttachmentCard: View {
     }
 
     private func symbol(size: CGFloat) -> some View {
-        let spec = FileExtensionIcon.spec(
-            forExtension: (attachment.name as NSString).pathExtension
+        LanguageIcon(
+            icon: preview.isFolder
+                ? FileExtensionIcon.folder
+                : FileExtensionIcon.spec(forExtension: (attachment.name as NSString).pathExtension),
+            size: size
         )
-        return Image(systemName: preview.isFolder ? "folder" : spec.symbolName)
-            .font(.system(size: size, weight: .medium))
-            .foregroundStyle(Color(nsColor: FileExtensionIcon.color(named: preview.isFolder ? "LangFolder" : spec.colorName)))
-            .accessibilityHidden(true)
+        .accessibilityHidden(true)
     }
 
     private var removeButton: some View {

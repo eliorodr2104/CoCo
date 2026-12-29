@@ -43,8 +43,8 @@ struct InspectorTabItem: View {
             Button(action: onChoose) {
                 HStack(spacing: 5) {
                     if let state { TerminalStatusMark(state: state) }
-                    if let fileExtension, let icon = FileExtensionIcon.image(forExtension: fileExtension, pointSize: 13) {
-                        Image(nsImage: icon)
+                    if let fileExtension {
+                        LanguageIcon(icon: FileExtensionIcon.spec(forExtension: fileExtension), size: 12)
                             .accessibilityHidden(true)
                     }
                     Text(name)

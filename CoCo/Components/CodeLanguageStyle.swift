@@ -1,7 +1,7 @@
 #if os(macOS)
 import AppKit
 
-/// Shared metrics, display names, and SF Symbol specs for Xcode-style code boxes used across both
+/// Shared metrics, display names, and icons for Xcode-style code boxes used across both
 /// agent Markdown code blocks and error terminal recovery command boxes.
 /// All tint colors come from `Assets.xcassets/Languages` so Light and Dark adapt automatically.
 nonisolated enum CodeLanguageStyle {
@@ -9,8 +9,7 @@ nonisolated enum CodeLanguageStyle {
     struct Spec: Sendable, Hashable {
 
         let displayName: String
-        let symbolName : String
-        let colorName  : String
+        let icon       : FileExtensionIcon.Spec
         let isShell    : Bool
     }
 
@@ -34,45 +33,43 @@ nonisolated enum CodeLanguageStyle {
 
         switch normalized {
         case "swift":
-            return Spec(displayName: "Swift", symbolName: "swift", colorName: "LangSwift", isShell: false)
+            return Spec(displayName: "Swift", icon: FileExtensionIcon.spec(forExtension: "swift"), isShell: false)
         case "bash", "sh", "zsh", "shell":
-            return Spec(displayName: normalized == "sh" ? "sh" : normalized == "zsh" ? "zsh" : "bash", symbolName: "terminal", colorName: "LangShell", isShell: true)
+            return Spec(displayName: normalized == "sh" ? "sh" : normalized == "zsh" ? "zsh" : "bash", icon: FileExtensionIcon.spec(forExtension: normalized == "shell" ? "sh" : normalized), isShell: true)
         case "python", "py":
-            return Spec(displayName: "Python", symbolName: "chevron.left.forwardslash.chevron.right", colorName: "LangPython", isShell: false)
+            return Spec(displayName: "Python", icon: FileExtensionIcon.spec(forExtension: "py"), isShell: false)
         case "javascript", "js", "mjs", "cjs":
-            return Spec(displayName: "JavaScript", symbolName: "curlybraces", colorName: "LangJavaScript", isShell: false)
+            return Spec(displayName: "JavaScript", icon: FileExtensionIcon.spec(forExtension: "js"), isShell: false)
         case "typescript", "ts", "tsx", "jsx":
-            return Spec(displayName: "TypeScript", symbolName: "chevron.left.forwardslash.chevron.right", colorName: "LangTypeScript", isShell: false)
+            return Spec(displayName: "TypeScript", icon: FileExtensionIcon.spec(forExtension: normalized == "typescript" ? "ts" : normalized), isShell: false)
         case "json":
-            return Spec(displayName: "JSON", symbolName: "curlybraces", colorName: "LangJSON", isShell: false)
+            return Spec(displayName: "JSON", icon: FileExtensionIcon.spec(forExtension: "json"), isShell: false)
         case "yaml", "yml":
-            return Spec(displayName: "YAML", symbolName: "gearshape", colorName: "LangYAML", isShell: false)
+            return Spec(displayName: "YAML", icon: FileExtensionIcon.spec(forExtension: "yaml"), isShell: false)
         case "html", "htm":
-            return Spec(displayName: "HTML", symbolName: "chevron.left.forwardslash.chevron.right", colorName: "LangHTML", isShell: false)
+            return Spec(displayName: "HTML", icon: FileExtensionIcon.spec(forExtension: "html"), isShell: false)
         case "css", "scss", "sass":
-            return Spec(displayName: "CSS", symbolName: "paintbrush", colorName: "LangCSS", isShell: false)
+            return Spec(displayName: "CSS", icon: FileExtensionIcon.spec(forExtension: normalized), isShell: false)
         case "metal":
-            return Spec(displayName: "Metal", symbolName: "cube", colorName: "LangMetal", isShell: false)
+            return Spec(displayName: "Metal", icon: FileExtensionIcon.spec(forExtension: "metal"), isShell: false)
         case "md", "markdown":
-            return Spec(displayName: "Markdown", symbolName: "doc.richtext", colorName: "LangMarkdown", isShell: false)
+            return Spec(displayName: "Markdown", icon: FileExtensionIcon.spec(forExtension: "md"), isShell: false)
         case "rust", "rs":
-            return Spec(displayName: "Rust", symbolName: "chevron.left.forwardslash.chevron.right", colorName: "LangSystems", isShell: false)
+            return Spec(displayName: "Rust", icon: FileExtensionIcon.spec(forExtension: "rs"), isShell: false)
         case "go":
-            return Spec(displayName: "Go", symbolName: "chevron.left.forwardslash.chevron.right", colorName: "LangGo", isShell: false)
+            return Spec(displayName: "Go", icon: FileExtensionIcon.spec(forExtension: "go"), isShell: false)
         case "c", "h":
-            return Spec(displayName: "C", symbolName: "chevron.left.forwardslash.chevron.right", colorName: "LangSystems", isShell: false)
+            return Spec(displayName: "C", icon: FileExtensionIcon.spec(forExtension: "c"), isShell: false)
         case "cpp", "cc", "cxx", "hpp":
-            return Spec(displayName: "C++", symbolName: "chevron.left.forwardslash.chevron.right", colorName: "LangSystems", isShell: false)
+            return Spec(displayName: "C++", icon: FileExtensionIcon.spec(forExtension: "cpp"), isShell: false)
         case "sql":
-            return Spec(displayName: "SQL", symbolName: "cylinder", colorName: "LangMarkdown", isShell: false)
+            return Spec(displayName: "SQL", icon: FileExtensionIcon.spec(forExtension: "sql"), isShell: false)
         case "":
-            return Spec(displayName: "Code", symbolName: "chevron.left.forwardslash.chevron.right", colorName: "LangDefault", isShell: false)
+            return Spec(displayName: "Code", icon: FileExtensionIcon.Spec(glyph: .symbol("chevron.left.forwardslash.chevron.right"), colorName: "LangDefault"), isShell: false)
         default:
-            let fallback = FileExtensionIcon.spec(forExtension: normalized)
             return Spec(
                 displayName: names[normalized] ?? rawLanguage?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "Code",
-                symbolName : fallback.symbolName,
-                colorName  : fallback.colorName,
+                icon       : FileExtensionIcon.spec(forExtension: normalized),
                 isShell    : false
             )
         }
@@ -84,26 +81,17 @@ nonisolated enum CodeLanguageStyle {
         return name == ext && name.count <= 4 ? name.uppercased() : name
     }
 
-    static func iconColor(for rawLanguage: String?) -> NSColor {
-        FileExtensionIcon.color(named: spec(for: rawLanguage).colorName)
-    }
-
     static func image(
         for rawLanguage: String?,
         pointSize      : CGFloat
     ) -> NSImage? {
-        let iconSpec = spec(for: rawLanguage)
-        let color    = iconColor(for: rawLanguage)
-        let config   = NSImage.SymbolConfiguration(
-            pointSize: max(10, pointSize),
-            weight   : .semibold
-        ).applying(
-            NSImage.SymbolConfiguration(paletteColors: [color])
+        let spec = spec(for: rawLanguage)
+        return spec.icon.glyph.image(
+            pointSize  : max(10, pointSize),
+            weight     : .semibold,
+            tint       : FileExtensionIcon.color(named: spec.icon.colorName),
+            description: spec.displayName
         )
-        return NSImage(
-            systemSymbolName        : iconSpec.symbolName,
-            accessibilityDescription: iconSpec.displayName
-        )?.withSymbolConfiguration(config)
     }
 
     /// Line numbers are the code's own face, a point smaller.

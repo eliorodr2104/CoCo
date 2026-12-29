@@ -60,8 +60,8 @@ struct QuoteLabel: View {
 
     @ViewBuilder
     private var icon: some View {
-        if let anchor = quote.anchor, let icon = FileExtensionIcon.image(forExtension: anchor.fileExtension, pointSize: 12) {
-            Image(nsImage: icon)
+        if let anchor = quote.anchor {
+            LanguageIcon(icon: FileExtensionIcon.spec(forExtension: anchor.fileExtension), size: 11)
         } else {
             Image(systemName: "quote.opening")
                 .font(.system(size: 11, weight: .medium))

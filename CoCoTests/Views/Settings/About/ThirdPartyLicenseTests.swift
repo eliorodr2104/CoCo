@@ -33,7 +33,7 @@ struct ThirdPartyLicenseTests {
         let root = URL(filePath: #filePath).pathComponents.dropLast(5).joined(separator: "/")
         let file = URL(filePath: root + "/CoCo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved")
         let used = try JSONDecoder().decode(Resolved.self, from: Data(contentsOf: file)).pins.map(\.identity)
-        let told = ThirdPartyLicense.allCases.filter { $0 != .icu }.compactMap { $0.repository?.lastPathComponent.lowercased() }
+        let told = ThirdPartyLicense.allCases.filter { $0 != .icu && $0 != .devicon }.compactMap { $0.repository?.lastPathComponent.lowercased() }
         #expect(Set(used) == Self.tools.union(told))
 
         let texts = Bundle.main.urls(forResourcesWithExtension: "txt", subdirectory: nil)?.map(\.lastPathComponent) ?? []

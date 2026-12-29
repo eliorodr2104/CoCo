@@ -22,23 +22,7 @@ nonisolated enum RowIcon: Sendable, Hashable {
         trailing: CGFloat,
         color   : NSColor
     ) -> NSImage {
-        let source = source
-        let image  = NSImage(size: CGSize(width: side + trailing, height: side), flipped: false) { frame in
-            guard let source, let context = NSGraphicsContext.current?.cgContext else { return true }
-
-            let scale = side / max(source.size.width, source.size.height, 1)
-            let size  = CGSize(width: source.size.width * scale, height: source.size.height * scale)
-            // Only the shape is taken from it: the colour lets some through, which must be the ground and not the icon.
-            context.beginTransparencyLayer(in: frame, auxiliaryInfo: nil)
-            source.draw(in: CGRect(x: (side - size.width) / 2, y: (side - size.height) / 2, width: size.width, height: size.height))
-            color.setFill()
-            frame.fill(using: .sourceIn)
-            context.endTransparencyLayer()
-            return true
-        }
-        // Its colour follows the appearance, so it is drawn anew each time.
-        image.cacheMode = .never
-        return image
+        (source ?? NSImage()).tinted(color, side: side, trailing: trailing)
     }
 }
 #endif

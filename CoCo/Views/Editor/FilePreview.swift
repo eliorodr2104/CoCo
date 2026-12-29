@@ -35,10 +35,8 @@ struct FilePreview: View {
 
     private var head: some View {
         HStack(spacing: 9) {
-            if let icon = FileExtensionIcon.image(forExtension: (document.name as NSString).pathExtension, pointSize: 18) {
-                Image(nsImage: icon)
-                    .accessibilityHidden(true)
-            }
+            LanguageIcon(icon: FileExtensionIcon.spec(forExtension: (document.name as NSString).pathExtension), size: 17)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(document.name)
                     .font(.system(size: 13, weight: .semibold))
