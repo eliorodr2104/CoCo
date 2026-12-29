@@ -1,0 +1,5 @@
+Details Divider Drag FPS: native AppKit NSSplitView for Details, live-drag comment card coalescing, Transcript row redraw suppression, and single-draw toolbar updates (Chat drag ~2x smoother, Files +70%, fast mouse 5 to 188-205 frames)
+Toolbar Stability & Menu Icons: eliminated toolbar vibration during Details open/close (0 frames off divider), moved icon-only Chat | Files switcher left of context button on native toolbar glass, and restored SF Symbols in Details + menu
+Sidebar Polish: tighter 8 pt spacing between project groups, SF Symbols and destructive roles in context menus, project Pin/Unpin, Archive/Unarchive, Rename, Copy Path, macOS Force Touch inline rename, and 10 pt chat captions
+Settings Consistency: native menu pickers across Appearance, Shortcuts, and Git & Worktrees, reordered Appearance cards, Find button label in Projects, Separate worktrees label, and footer-based layouts for Browser, Permissions & Diagnostics, and About
+Bug Fixes: fixed blank/unclickable inline Menu pickers in Send Message and Appearance Mode caused by the custom Settings toggle style
