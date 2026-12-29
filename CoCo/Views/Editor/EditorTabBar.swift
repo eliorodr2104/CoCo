@@ -1,8 +1,8 @@
 #if os(macOS)
 import SwiftUI
 
-/// The open files in a row over the text, which scrolls once they are too many, and what there is to do in the one that is
-/// shown. They lie in a band of their own, which keeps them apart from the text.
+/// The open files in a row over the text, which they fill evenly and scroll in once they are too many, and what there is to
+/// do in the one that is shown. They lie in a band of their own, which keeps them apart from the text.
 struct EditorTabBar: View {
 
     /// Around the tabs, in the band.
@@ -39,23 +39,35 @@ struct EditorTabBar: View {
     }
 
     private var tabs: some View {
+        GeometryReader { bar in
+            strip(EditorTabLayout(count: session.tabs.count, width: bar.size.width - 2 * Self.padding))
+        }
+        .frame(height: Self.height)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Open files")
+    }
+
+    private func strip(_ layout: EditorTabLayout) -> some View {
         ScrollViewReader { scroll in
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
+                HStack(spacing: EditorTabLayout.spacing) {
                     ForEach(session.tabs) { document in
                         let path = document.file?.relativePath ?? document.name
                         EditorTabItem(
-                            name    : document.name,
-                            path    : path,
-                            mark    : EditorTabItem.Mark(document),
-                            light   : document.glow.latest,
-                            isChosen: document.id == session.activeID,
-                            capsule : capsule,
-                            onChoose: { session.choose(document.id) },
-                            onClose : { Task { await session.close(document.id) } },
-                            onReveal: { onReveal(document.file?.url ?? document.url) },
-                            onCopy  : { Self.copy(path) }
+                            name       : document.name,
+                            path       : path,
+                            mark       : EditorTabItem.Mark(document),
+                            light      : document.glow.latest,
+                            isChosen   : document.id == session.activeID,
+                            isTransient: document.id == session.transientID,
+                            capsule    : capsule,
+                            onChoose   : { session.choose(document.id) },
+                            onClose    : { Task { await session.close(document.id) } },
+                            onReveal   : { onReveal(document.file?.url ?? document.url) },
+                            onCopy     : { Self.copy(path) },
+                            onKeep     : { session.keep(document.id) }
                         )
+                        .frame(width: layout.tabWidth)
                         .id(document.id)
                         .transition(.opacity)
                     }
@@ -65,6 +77,7 @@ struct EditorTabBar: View {
                 .animation(reducesMotion ? nil : .spring(duration: 0.28, bounce: 0.12), value: session.activeID)
             }
             .contentMargins(.horizontal, Self.padding, for: .scrollContent)
+            .scrollDisabled(!layout.isScrolling)
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             .onScrollGeometryChange(for: Hidden.self) { scroll in
                 Hidden(before: scroll.visibleRect.minX > 1, after: scroll.visibleRect.maxX < scroll.contentSize.width - 1)
@@ -84,9 +97,6 @@ struct EditorTabBar: View {
                 withAnimation(old == new || reducesMotion ? nil : .smooth(duration: 0.22)) { scroll.scrollTo(new) }
             }
         }
-        .frame(height: Self.height)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Open files")
     }
 
     private nonisolated struct Hidden: Equatable {

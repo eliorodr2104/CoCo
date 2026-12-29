@@ -5,7 +5,6 @@ import SwiftUI
 struct EditorTabItem: View {
 
     static let height: CGFloat = 28
-    private static let nameWidth: CGFloat = 200
     /// What a tab that is not chosen has under it, and has where the pointer is.
     static let quietFill = 0.03
     static let hoverFill = 0.07
@@ -38,12 +37,16 @@ struct EditorTabItem: View {
     /// Of the agent that is at the file.
     var light   : HunkGlow.Light?
     let isChosen: Bool
+    /// The next file that is glanced at takes its place.
+    var isTransient = false
     /// The capsule under the chosen one, which goes from tab to tab.
     let capsule : Namespace.ID
     let onChoose: () -> Void
     let onClose : () -> Void
     let onReveal: () -> Void
     let onCopy  : () -> Void
+    /// Has a transient one stay.
+    var onKeep  : () -> Void = {}
 
     @State
     private var isHovered = false
@@ -83,18 +86,19 @@ struct EditorTabItem: View {
                     }
                     Text(name)
                         .font(.system(size: 12.5, weight: .medium))
+                        .italic(isTransient)
                         .foregroundStyle(isChosen ? Color.primary : SidebarInk.quiet)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .frame(maxWidth: Self.nameWidth, alignment: .leading)
                 }
-                .frame(maxHeight: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .simultaneousGesture(TapGesture(count: 2).onEnded(onKeep))
             .help(([path] + [AgentDot.words(for: light)].compactMap(\.self)).joined(separator: "\n"))
             .accessibilityLabel(name)
-            .accessibilityValue([mark?.words, AgentDot.words(for: light)].compactMap(\.self).joined(separator: ", "))
+            .accessibilityValue([isTransient ? "Temporary" : nil, mark?.words, AgentDot.words(for: light)].compactMap(\.self).joined(separator: ", "))
             .accessibilityAddTraits(isChosen ? .isSelected : [])
 
             ZStack {
@@ -140,9 +144,9 @@ struct EditorTabItem: View {
         }
         // The capsule goes under the names on its way.
         .zIndex(isChosen ? -1 : 0)
-        .fixedSize(horizontal: true, vertical: false)
         .onHover { isHovered = $0 }
         .contextMenu {
+            if isTransient { Button("Keep Tab Open", action: onKeep) }
             Button("Close Tab", action: onClose)
             Divider()
             Button("Reveal in Finder", action: onReveal)

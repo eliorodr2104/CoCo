@@ -43,6 +43,72 @@ struct EditorSessionTests {
         #expect(session.active?.name == "a.txt")
     }
 
+    @Test("A glance takes the tab of the one before, and a file that is open keeps the tab it has")
+    func glances() async throws {
+        let project = try ProjectFolder(["a.txt": "a", "b.txt": "b", "c.txt": "c", "d.txt": "d"])
+        try project.link("also a.txt", to: project.url("a.txt"))
+        let session = session(project)
+        func names() -> [String] { session.tabs.map(\.name) }
+
+        for name in ["a.txt", "b.txt"] { session.open(project.url(name)) }
+        session.choose(session.tabs[0].id)
+        session.open(project.url("c.txt"), isTransient: true)
+        #expect(names() == ["a.txt", "c.txt", "b.txt"] && session.transientID == session.activeID)
+
+        // In its place, also while another tab is shown.
+        session.choose(session.tabs[2].id)
+        session.open(project.url("d.txt"), isTransient: true)
+        #expect(names() == ["a.txt", "d.txt", "b.txt"] && session.active?.name == "d.txt")
+        try await wait { session.tabs.allSatisfy { $0.phase == .open } }
+
+        session.open(project.url("b.txt"), isTransient: true)
+        #expect(names() == ["a.txt", "d.txt", "b.txt"] && session.active?.name == "b.txt")
+        #expect(session.transientID == session.tabs[1].id)
+
+        // By another name of one that is open, the slot is given up for that one.
+        session.open(project.url("also a.txt"), isTransient: true)
+        try await wait { names() == ["a.txt", "b.txt"] }
+        #expect(session.active?.name == "a.txt" && session.transientID == nil)
+    }
+
+    @Test("A second click has the tab stay, and the next glance has one of its own")
+    func keeps() async throws {
+        let project = try ProjectFolder(["a.txt": "a", "b.txt": "b", "c.txt": "c"])
+        let session = session(project)
+        session.open(project.url("a.txt"), isTransient: true)
+        let first = try #require(session.active)
+        session.open(project.url("a.txt"))
+        #expect(session.active === first && session.transientID == nil)
+
+        session.open(project.url("b.txt"), isTransient: true)
+        session.open(project.url("c.txt"))
+        #expect(session.tabs.map(\.name) == ["a.txt", "b.txt", "c.txt"])
+        #expect(session.transientID == session.tabs[1].id)
+        await session.close(session.tabs[1].id)
+        #expect(session.tabs.map(\.name) == ["a.txt", "c.txt"] && session.transientID == nil)
+    }
+
+    @Test("A file that is glanced at can be typed in, and stays once it is; what an agent writes does not have it stay")
+    func staysOnceTypedIn() async throws {
+        let project = try ProjectFolder(["a.txt": "a\n", "b.txt": "b\n"])
+        let session = session(project)
+        session.open(project.url("a.txt"), isTransient: true)
+        let document = try #require(session.active)
+        try await wait { document.phase == .open }
+        #expect(!document.isPreview && document.isWritable && session.transientID == document.id)
+
+        try project.write("theirs\n", to: "a.txt")
+        try await wait { document.storage.string == "theirs\n" }
+        #expect(session.transientID == document.id)
+
+        document.storage.replaceCharacters(in: NSRange(location: 0, length: 0), with: "mine ")
+        #expect(session.transientID == nil)
+        session.open(project.url("b.txt"), isTransient: true)
+        #expect(session.tabs.map(\.name) == ["a.txt", "b.txt"])
+        await session.save()
+        #expect(project.text("a.txt") == "mine theirs\n")
+    }
+
     @Test("A file that could not be read is tried again when it is asked for again")
     func triesAgain() async throws {
         let project = try ProjectFolder()

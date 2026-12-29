@@ -58,6 +58,10 @@ final class EditorDocument: Identifiable {
     @ObservationIgnored
     var activeAgent: () -> ModelProvider? = { nil }
 
+    /// The person does something with the file: types in it, or writes of its lines.
+    @ObservationIgnored
+    var onWork: () -> Void = {}
+
     /// What was said of its lines, and of those of other files. Nil where nothing can be.
     let comments: CodeComments?
     /// The folder as a comment has it. To ask for that takes a look at the disk.
@@ -605,6 +609,7 @@ final class EditorDocument: Identifiable {
         guard !isApplying else { return }
 
         isTyped = true
+        onWork()
         if saveState != .edited { saveState = .edited }
         saver.noteChange()
     }

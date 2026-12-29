@@ -168,14 +168,15 @@ extension ShellModel {
 
     /// Opens a file in the editor, which comes on screen for it.
     func openInEditor(
-        _ file: URL,
-        line  : Int? = nil,
-        column: Int? = nil
+        _ file     : URL,
+        line       : Int? = nil,
+        column     : Int? = nil,
+        isTransient: Bool = false
     ) {
         guard let folder = terminalScope.workspaceURL else { return }
 
         editor.show(folder)
-        editor.session?.open(file, line: line, column: column)
+        editor.session?.open(file, line: line, column: column, isTransient: isTransient)
         editor.closePreview()
         go(to: .files)
     }

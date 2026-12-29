@@ -10,7 +10,8 @@ struct FileTreeView: View {
     let session       : EditorSession
     let project       : String
     let toolbar       : ChatToolbarModel
-    let onOpen        : (URL) -> Void
+    /// Whether its tab is only for a look, as after one click, comes with it.
+    let onOpen        : (URL, _ isTransient: Bool) -> Void
     let onReveal      : (URL) -> Void
     /// Links the project to its folder, once it is not where it was.
     let onChooseFolder: () -> Void
@@ -35,7 +36,7 @@ struct FileTreeView: View {
         session       : EditorSession,
         project       : String,
         toolbar       : ChatToolbarModel,
-        onOpen        : @escaping (URL) -> Void,
+        onOpen        : @escaping (URL, _ isTransient: Bool) -> Void,
         onReveal      : @escaping (URL) -> Void,
         onChooseFolder: @escaping () -> Void
     ) {
@@ -128,6 +129,7 @@ struct FileTreeView: View {
                     isSelected: line.row.node.path == selected,
                     light     : Self.light(of: line.row, among: lights),
                     onPress   : { press(line.row.node) },
+                    onGlance  : { press(line.row.node, isTransient: true) },
                     onReveal  : { onReveal(URL(filePath: line.row.node.path)) },
                     onCopyPath: { copyPath(of: line.row.node) }
                 )
@@ -146,8 +148,8 @@ struct FileTreeView: View {
         return row.isExpanded ? nil : lights.filter { $0.key.hasPrefix("\(row.node.path)/") }.values.max { $0.number < $1.number }
     }
 
-    private func press(_ node: FileTreeNode) {
-        if node.isFolder { tree.toggle(node) } else { onOpen(URL(filePath: node.path)) }
+    private func press(_ node: FileTreeNode, isTransient: Bool = false) {
+        if node.isFolder { tree.toggle(node) } else { onOpen(URL(filePath: node.path), isTransient) }
     }
 
     private func copyPath(of node: FileTreeNode) {

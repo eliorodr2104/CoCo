@@ -571,7 +571,7 @@ struct ShellView: View {
                 session       : session,
                 project       : project.name,
                 toolbar       : toolbar,
-                onOpen        : { model.openInEditor($0) },
+                onOpen        : { model.openInEditor($0, isTransient: $1) },
                 onReveal      : { model.workspace.reveal($0) },
                 onChooseFolder: chooseFolderForFiles
             )

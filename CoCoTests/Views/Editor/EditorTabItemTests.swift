@@ -32,6 +32,7 @@ final class EditorTabItemTests: EditorBench {
                 onCopy        : {},
                 isCloseHovered: isCloseHovered
             )
+            .frame(width: 160)
             .environment(\.colorScheme, .light)
         }
     }

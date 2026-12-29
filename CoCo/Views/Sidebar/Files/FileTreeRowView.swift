@@ -19,8 +19,10 @@ struct FileTreeRowView: View {
     let isSelected: Bool
     /// Of the agent that is at the file, or at one in a folder that is closed.
     var light     : HunkGlow.Light?
-    /// Opens the file, or folds the folder.
+    /// Opens the file for good, or folds the folder.
     let onPress   : () -> Void
+    /// One click: opens the file for a look, or folds the folder.
+    let onGlance  : () -> Void
     let onReveal  : () -> Void
     let onCopyPath: () -> Void
 
@@ -42,7 +44,7 @@ struct FileTreeRowView: View {
     }
 
     var body: some View {
-        Button(action: onPress) {
+        Button(action: onGlance) {
             HStack(spacing: 0) {
                 icon
                     .frame(width: SidebarMetrics.rail)
@@ -90,6 +92,12 @@ struct FileTreeRowView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // Beside the button, which so waits for no second click.
+        .simultaneousGesture(TapGesture(count: 2).onEnded { if !node.isFolder { onPress() } })
+        .onKeyPress(.return) {
+            onPress()
+            return .handled
+        }
         .onHover { isHovered = $0 }
         .help(folder.map { $0.isEmpty ? node.name : "\($0)/\(node.name)" } ?? node.name)
         .accessibilityElement(children: .ignore)
@@ -99,7 +107,7 @@ struct FileTreeRowView: View {
                 .compactMap(\.self).joined(separator: ", ")
         )
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction(.default, onPress)
+        .accessibilityAction(.default, onGlance)
         .accessibilityActions { menu }
         .contextMenu { menu }
     }

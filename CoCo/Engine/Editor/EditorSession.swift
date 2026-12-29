@@ -15,6 +15,10 @@ final class EditorSession {
     private(set) var tabs    : [EditorDocument] = []
     private(set) var activeID: EditorDocument.ID?
 
+    /// The tab whose place the next file that is only glanced at takes. It can be typed in like any other, and is an
+    /// ordinary tab from then on.
+    private(set) var transientID: EditorDocument.ID?
+
     /// A tab that is to be closed and has something the file has not, which the person is asked about.
     var leavingID: EditorDocument.ID?
 
@@ -52,9 +56,13 @@ final class EditorSession {
 
     /// Shows a file in its tab, or in a new one beside the tab that is shown, on a line counted from 1 if there is one,
     /// ready to be typed in.
-    func open(_ url: URL, line: Int? = nil, column: Int? = nil) {
+    ///
+    /// A transient one takes the place of the transient one before it, and stays only once something is done with it or
+    /// it is asked for again for good. A file that has a tab already is shown there, whichever kind that is.
+    func open(_ url: URL, line: Int? = nil, column: Int? = nil, isTransient: Bool = false) {
         let path = url.standardizedFileURL.path(percentEncoded: false)
         if let tab = tabs.first(where: { $0.file?.path == path || $0.url == url }) {
+            if !isTransient { keep(tab.id) }
             show(tab, line: line, column: column)
             guard case .failed = tab.phase else { return }
 
@@ -67,16 +75,28 @@ final class EditorSession {
         }
 
         let document = EditorDocument(url: url, folder: folder, files: files, comments: comments)
+        let id       = document.id
         document.activeAgent = { [weak self] in self?.activeAgent() }
-        tabs.insert(document, at: tabs.firstIndex { $0.id == activeID }.map { $0 + 1 } ?? tabs.count)
+        document.onWork      = { [weak self] in self?.keep(id) }
+        // What is not in its file yet is never put away unasked.
+        if isTransient, let place = tabs.firstIndex(where: { $0.id == transientID && !$0.isUnsaved }) {
+            tabs[place] = document
+        } else {
+            tabs.insert(document, at: tabs.firstIndex { $0.id == activeID }.map { $0 + 1 } ?? tabs.count)
+        }
+        if isTransient { transientID = id }
         show(document, line: line, column: column)
         Task {
             await document.open()
+            // Another one may have taken its place by now.
+            guard tabs.contains(where: { $0 === document }) else { return }
+
             // It may be open by another name of it, which is only known now.
             guard let file = document.file, let twin = tabs.first(where: { $0 !== document && $0.file == file }) else {
                 return revealInTree(document)
             }
 
+            if transientID != document.id { keep(twin.id) }
             if activeID == document.id { show(twin, line: line, column: column) }
             remove(document.id)
         }
@@ -93,6 +113,11 @@ final class EditorSession {
         guard let file = document.file else { return }
 
         Task { await tree.reveal(file.path) }
+    }
+
+    /// Has a transient tab stay.
+    func keep(_ id: EditorDocument.ID) {
+        if transientID == id { transientID = nil }
     }
 
     func choose(_ id: EditorDocument.ID) {
@@ -125,6 +150,7 @@ final class EditorSession {
         let hadKeyboard = tabs[index].hasKeyboard
         tabs.remove(at: index)
         if leavingID == id { leavingID = nil }
+        keep(id)
         guard activeID == id else { return }
 
         // The one that takes its place under the pointer, or else the last.
