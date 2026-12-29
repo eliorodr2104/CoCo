@@ -70,7 +70,8 @@ struct SpotlightPalette: View {
         .liquidGlassSurface(in: Self.shape, tint: ComposerBox.glassTint(theme))
         // Whoever shows it says how it comes. The glass would have a motion of its own besides.
         .glassEffectTransition(.identity)
-        .animation(reducesMotion ? nil : .smooth(duration: 0.22), value: items.count)
+        // Not for each other count: with more rows than are seen at once the bar is as high as it was.
+        .animation(reducesMotion ? nil : .smooth(duration: 0.22), value: listHeight)
         .animation(reducesMotion ? nil : .smooth(duration: 0.22), value: extra != nil)
         .onExitCommand(perform: onDismiss)
         .onChange(of: text) { chosenID = nil }
@@ -118,10 +119,14 @@ struct SpotlightPalette: View {
     }
 
     private var list: some View {
-        ScrollViewReader { reader in
+        let selectedID = selected?.id
+
+        return ScrollViewReader { reader in
             ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(items) { item in
+                // Only the rows in sight, each by its place: with every key that is typed there are other items, and a row that
+                // is there takes the next one for much less than it costs to make another.
+                LazyVStack(spacing: 0) {
+                    ForEach(items.enumerated(), id: \.offset) { _, item in
                         VStack(alignment: .leading, spacing: 0) {
                             if let heading = item.heading {
                                 Text(heading)
@@ -131,15 +136,18 @@ struct SpotlightPalette: View {
                                     .frame(height: SpotlightRow.headingHeight)
                                     .accessibilityAddTraits(.isHeader)
                             }
-                            SpotlightRow(item: item, isSelected: item.id == selected?.id) { onSubmit(item) }
+                            SpotlightRow(item: item, isSelected: item.id == selectedID) { onSubmit(item) }
                         }
                     }
                 }
+                // The bar grows around them. With its animation each of their words would be drawn anew at every step of that, on
+                // its way from what it was.
+                .transaction { $0.animation = nil }
             }
             .scrollBounceBehavior(.basedOnSize)
             // The arrows alone set it: the pointer is over a row that is in sight.
             .onChange(of: chosenID) {
-                if let id = selected?.id { reader.scrollTo(id) }
+                if let index = items.firstIndex(where: { $0.id == selected?.id }) { reader.scrollTo(index) }
             }
         }
         .frame(maxHeight: listHeight)

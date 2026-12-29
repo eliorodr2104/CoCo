@@ -129,6 +129,45 @@ final class EditorPaletteTests: EditorBench {
         try await wait { self.field == nil }
     }
 
+    @Test("The arrows bring what they choose into sight, and other words begin at the top of what is found again")
+    func scrollsToTheChosen() async throws {
+        let files     = (10..<50).map { "Note\($0).txt" }
+        let folder    = try ProjectFolder(Dictionary(uniqueKeysWithValues: files.map { ($0, "") }))
+        let workspace = EditorWorkspace(files: EditorFileStore())
+        workspace.show(folder.root)
+        let session   = try #require(workspace.session)
+        window.contentView = NSHostingView(
+            rootView: EditorPane(editor: workspace, onChooseFolder: {}, onOpen: { _ in }, onReveal: { _ in })
+        )
+        try await wait { self.field != nil }
+        try await pause()
+        let content = try #require(window.contentView)
+        /// How far down the list is, while there is more of it than can be seen.
+        func offset() -> CGFloat? {
+            views(NSScrollView.self, under: content)
+                .first { ($0.documentView?.frame.height ?? 0) > $0.frame.height + 1 && $0.frame.height > SpotlightRow.height }?
+                .contentView.bounds.minY
+        }
+
+        try type("note")
+        try await wait { offset() == 0 }
+        for _ in 0..<20 {
+            try pressDown()
+            try await pause(1)
+        }
+        // The 21st of them, with eight in sight.
+        try await wait { (offset() ?? 0) >= 13 * SpotlightRow.height - 1 }
+        try type("note1")
+        try await wait { (offset() ?? 0) <= 1 }
+        try type("note")
+        try await pause(50)
+        for _ in 0..<20 { try pressDown() }
+        try await pause()
+        try pressReturn()
+        try await wait { session.active?.phase == .open }
+        #expect(session.active?.name == "Note30.txt")
+    }
+
     @Test("A project nothing was opened of yet offers where to begin, and Return takes the first of it")
     func suggests() async throws {
         let folder    = try ProjectFolder(["Sources/MyApp.swift": "", "README.md": ""])
