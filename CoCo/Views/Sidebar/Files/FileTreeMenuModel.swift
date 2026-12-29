@@ -34,6 +34,9 @@ final class FileTreeMenuModel {
     private(set) var apps        : [App] = []
     private(set) var xcodeProject: URL?
 
+    /// The path of the row whose name is being written.
+    var renaming: String?
+
     private var workspace: GitWorkspace?
     /// The repository's root with every link followed, as the tree's paths are.
     private var repository = ""
@@ -211,22 +214,28 @@ final class FileTreeMenuModel {
         }
     }
 
-    func rename(_ node: FileTreeNode) async {
-        guard let name = ask("Rename “\(node.name)”", button: "Rename", value: node.name) else { return }
+    /// The field of `node` is done; a nil name leaves it as it was.
+    func endRename(_ node: FileTreeNode, to name: String?) async {
+        // Another row may have its field by now.
+        if renaming == node.path { renaming = nil }
+        guard let name else { return }
 
         do {
             try await save(under: node.path)
-            let wasActive = session.active.map { isUnder($0, node.path) } == true ? session.active?.file?.path : nil
             let new = try FileTreeActions.rename(URL(filePath: node.path), to: name)
             guard new.path != node.path else { return }
 
+            // Their tabs open again under the new name. Nothing is awaited in between, for no click to come first.
+            let active = session.activeID
+            let moved  = session.tabs.filter { isUnder($0, node.path) }
+                .map { (id: $0.id, path: $0.file?.path ?? $0.path, isTransient: $0.id == session.transientID) }
             closeTabs(under: node.path)
-            await tree.load()
-            if let wasActive {
-                onOpen(URL(filePath: new.path + wasActive.dropFirst(node.path.count)))
-            } else {
-                await tree.reveal(new.path)
+            for tab in moved.filter({ $0.id != active }) + moved.filter({ $0.id == active }) {
+                session.open(URL(filePath: new.path + tab.path.dropFirst(node.path.count)), isTransient: tab.isTransient)
             }
+            if let active, session.tabs.contains(where: { $0.id == active }) { session.choose(active) }
+            await tree.load()
+            if !moved.contains(where: { $0.id == active }) { await tree.reveal(new.path) }
         } catch {
             report(error)
         }

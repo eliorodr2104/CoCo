@@ -124,14 +124,17 @@ struct FailureRow: View {
         }
         .onDisappear { flight?.places[failure.id] = nil }
         .contextMenu {
-            if let onAsk {
-                Button("Ask to fix", action: onAsk)
-            } else {
-                Button("Edit Request") { onEdit(frame) }
+            Group {
+                if let onAsk {
+                    Button("Ask to fix", systemImage: "wrench.and.screwdriver", action: onAsk)
+                } else {
+                    Button("Edit Request", systemImage: "pencil") { onEdit(frame) }
+                }
+                Button("Show Failure", systemImage: "exclamationmark.triangle", action: onReveal)
+                Divider()
+                Button(onAsk == nil ? "Remove" : "Dismiss", systemImage: onAsk == nil ? "trash" : "xmark", role: .destructive, action: onRemove)
             }
-            Button("Show Failure", action: onReveal)
-            Divider()
-            Button(onAsk == nil ? "Remove" : "Dismiss", role: .destructive, action: onRemove)
+            .menuIcons()
         }
     }
 }

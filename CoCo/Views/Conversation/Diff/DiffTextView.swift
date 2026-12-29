@@ -428,9 +428,15 @@ final class DiffTextView: NSTextView {
         if let hovered, selectedLines == nil, let document { setSelectedRange(document.range(of: hovered)) }
         guard selectedLines != nil else { return nil }
 
-        menu.addItem(withTitle: "Add to Message", action: #selector(takePiece), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "Write a Note", action: #selector(writeNote), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "Copy", action: #selector(copy(_:)), keyEquivalent: "").target = self
+        for (title, symbol, action) in [
+            ("Add to Message", "text.append", #selector(takePiece)),
+            ("Write a Note", "note.text", #selector(writeNote)),
+            ("Copy", "document.on.document", #selector(copy(_:))),
+        ] {
+            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.image  = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        }
         return menu
     }
 

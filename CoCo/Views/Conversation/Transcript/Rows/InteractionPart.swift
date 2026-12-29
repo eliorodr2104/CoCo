@@ -32,11 +32,14 @@ extension View {
             onPlace(placed)
         }
         .contextMenu {
-            Button("Add to Message") { onAdd(part) }
-            Button("Copy") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(part.text, forType: .string)
+            Group {
+                Button("Add to Message", systemImage: "text.append") { onAdd(part) }
+                Button("Copy", systemImage: "document.on.document") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(part.text, forType: .string)
+                }
             }
+            .menuIcons()
         }
         .accessibilityAction(named: "Add to your message") { onAdd(part) }
     }

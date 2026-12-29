@@ -166,10 +166,13 @@ struct ChangeTree: View {
         .frame(height: Self.headHeight)
         .contentShape(Rectangle())
         .contextMenu {
-            Button("Refresh", action: changes.refresh)
-            if let root = changes.workspace?.rootURL {
-                Button("Reveal in Finder") { onReveal(root) }
+            Group {
+                Button("Refresh", systemImage: "arrow.clockwise", action: changes.refresh)
+                if let root = changes.workspace?.rootURL {
+                    Button("Reveal in Finder", systemImage: "folder") { onReveal(root) }
+                }
             }
+            .menuIcons()
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
@@ -236,26 +239,29 @@ struct ChangeTree: View {
             },
             onPress    : { words in card.press(file, of: changes, from: words) }
         )
-        .contextMenu { menu(for: file) }
+        .contextMenu { menu(for: file).menuIcons() }
     }
 
     @ViewBuilder
     private func menu(for change: GitFileChange) -> some View {
-        Button(changes.isReviewed(change) ? "Mark as Not Reviewed" : "Mark as Reviewed") {
+        Button(
+            changes.isReviewed(change) ? "Mark as Not Reviewed" : "Mark as Reviewed",
+            systemImage: changes.isReviewed(change) ? "circle" : "checkmark.circle"
+        ) {
             changes.toggleReviewed(change)
         }
         .disabled(!changes.canReview(change))
         if let file = changes.url(of: change) {
             Divider()
             if let onEdit {
-                Button("Open in Editor") { onEdit(file) }
+                Button("Open in Editor", systemImage: "square.and.pencil") { onEdit(file) }
                     .disabled(change.status == .deleted)
             }
-            Button("Open") { onOpen(file) }
+            Button("Open", systemImage: "arrow.up.forward.square") { onOpen(file) }
                 .disabled(change.status == .deleted)
-            Button("Reveal in Finder") { onReveal(file) }
+            Button("Reveal in Finder", systemImage: "folder") { onReveal(file) }
                 .disabled(change.status == .deleted)
-            Button("Copy Path") {
+            Button("Copy Path", systemImage: "document.on.document") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(file.path(percentEncoded: false), forType: .string)
             }

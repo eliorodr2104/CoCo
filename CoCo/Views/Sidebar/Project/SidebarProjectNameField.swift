@@ -1,18 +1,25 @@
 #if os(macOS)
 import SwiftUI
 
-/// The project's name being written, where the name was. Return or a click elsewhere keeps it, Escape and an empty name
+/// A project's name being written, or a file's, where the name was. Return or a click elsewhere keeps it, Escape and an empty name
 /// do not.
 struct SidebarProjectNameField: View {
 
     private static let shape = CoCoRadii.shape(CoCoRadii.mini)
 
-    let name : String
+    let name    : String
+    let font    : Font
+    let label   : String
+    /// How much of the name is selected at first, in UTF-16; nil is all of it.
+    let selected: Int?
     /// Called once, with nil when the name stays as it was.
-    let onEnd: (String?) -> Void
+    let onEnd   : (String?) -> Void
 
     @State
     private var text: String
+
+    @State
+    private var selection: TextSelection?
 
     @State
     private var hasEnded = false
@@ -23,22 +30,31 @@ struct SidebarProjectNameField: View {
     @Environment(\.cocoTheme)
     private var theme
 
-    init(name: String, onEnd: @escaping (String?) -> Void) {
-        self.name  = name
-        self.onEnd = onEnd
-        _text      = State(initialValue: name)
+    init(
+        name    : String,
+        font    : Font = .system(size: 12, weight: .semibold),
+        label   : String = "Project name",
+        selected: Int? = nil,
+        onEnd   : @escaping (String?) -> Void
+    ) {
+        self.name     = name
+        self.font     = font
+        self.label    = label
+        self.selected = selected
+        self.onEnd    = onEnd
+        _text         = State(initialValue: name)
     }
 
     var body: some View {
-        TextField("Name", text: $text)
+        TextField("Name", text: $text, selection: $selection)
             .textFieldStyle(.plain)
-            .font(.system(size: 12, weight: .semibold))
+            .font(font)
             .focused($isFocused)
             // Taking the keyboard selects all of it.
             .onAppear { isFocused = true }
             .onSubmit { end(keeping: true) }
             .onChange(of: isFocused) { _, isFocused in
-                if !isFocused { end(keeping: true) }
+                if isFocused { select() } else { end(keeping: true) }
             }
             // Scrolled away, or its group was closed.
             .onDisappear { end(keeping: true) }
@@ -52,7 +68,18 @@ struct SidebarProjectNameField: View {
             }
             // A button does not take the keyboard, so a click on one says nothing to the field.
             .background { OutsideDismissal(isActive: true, onDismiss: { end(keeping: false) }, onOutside: { end(keeping: true) }) }
-            .accessibilityLabel("Project name")
+            .accessibilityLabel(label)
+    }
+
+    /// After the field has selected all of it, which it does as it takes the keyboard.
+    private func select() {
+        guard let selected else { return }
+
+        Task {
+            guard let range = Range(NSRange(location: 0, length: selected), in: text) else { return }
+
+            selection = TextSelection(range: range)
+        }
     }
 
     private func end(keeping: Bool) {

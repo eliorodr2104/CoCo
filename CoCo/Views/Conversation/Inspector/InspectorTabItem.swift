@@ -84,7 +84,10 @@ struct InspectorTabItem: View {
         .fixedSize(horizontal: true, vertical: false)
         .onHover { isHovered = $0 }
         .contextMenu {
-            if let onClose { Button(state == nil ? "Close Tab" : "Close Terminal", action: onClose) }
+            if let onClose {
+                Button(state == nil ? "Close Tab" : "Close Terminal", systemImage: "xmark", action: onClose)
+                    .menuIcons()
+            }
         }
         .accessibilityElement(children: .contain)
     }

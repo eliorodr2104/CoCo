@@ -24,8 +24,7 @@ struct FileTreeContextMenu: View {
             }
             git
         }
-        // Without it macOS 27 leaves the symbols out of a menu.
-        .labelStyle(.titleAndIcon)
+        .menuIcons()
     }
 
     @ViewBuilder
@@ -53,7 +52,7 @@ struct FileTreeContextMenu: View {
     private var managing: some View {
         Button("New File…", systemImage: "doc.badge.plus") { Task { await model.newFile(at: node) } }
         Button("New Folder…", systemImage: "folder.badge.plus") { Task { await model.newFolder(at: node) } }
-        Button("Rename…", systemImage: "pencil") { Task { await model.rename(node) } }
+        Button("Rename", systemImage: "pencil") { model.renaming = node.path }
         Button("Duplicate", systemImage: "plus.rectangle.on.rectangle") { Task { await model.duplicate(node) } }
         Button("Move to Trash", systemImage: "trash", role: .destructive) { Task { await model.trash(node) } }
     }

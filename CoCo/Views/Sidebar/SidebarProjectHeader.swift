@@ -157,7 +157,7 @@ struct SidebarProjectHeader: View {
                     .accessibilityHidden(true)
             }
         }
-        .contextMenu { menu }
+        .contextMenu { menu.menuIcons() }
     }
 
     /// An empty one does not open.

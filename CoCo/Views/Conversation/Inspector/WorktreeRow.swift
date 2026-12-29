@@ -68,21 +68,24 @@ struct WorktreeRow: View {
         .contentShape(Rectangle())
         .help(path)
         .contextMenu {
-            if !isHere {
-                Button("New Chat Here", action: onOpen)
+            Group {
+                if !isHere {
+                    Button("New Chat Here", systemImage: "plus.bubble", action: onOpen)
+                        .disabled(state == .missing)
+                }
+                Button("Reveal in Finder", systemImage: "folder", action: onReveal)
                     .disabled(state == .missing)
+                Button("Copy Path", systemImage: "document.on.document") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(path, forType: .string)
+                }
+                if !worktree.isPrimary {
+                    Divider()
+                    Button("Remove Worktree…", systemImage: "trash", role: .destructive, action: onRemove)
+                        .disabled(obstacle != nil)
+                }
             }
-            Button("Reveal in Finder", action: onReveal)
-                .disabled(state == .missing)
-            Button("Copy Path") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(path, forType: .string)
-            }
-            if !worktree.isPrimary {
-                Divider()
-                Button("Remove Worktree…", role: .destructive, action: onRemove)
-                    .disabled(obstacle != nil)
-            }
+            .menuIcons()
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(branch)

@@ -72,6 +72,7 @@ struct TerminalCardHeader: View {
     private var more: some View {
         Menu {
             Button("End Terminal", systemImage: "xmark.octagon", role: .destructive, action: onEnd)
+                .menuIcons()
         } label: {
             Image(systemName: "ellipsis")
                 .font(.system(size: 11, weight: .semibold))

@@ -27,34 +27,35 @@ extension TranscriptController {
         let bubbles = selectedBubbleRows
 
         let menu = NSMenu()
-        func add(_ title: String, _ run: @escaping @MainActor () -> Void) {
+        func add(_ title: String, _ symbol: String, _ run: @escaping @MainActor () -> Void) {
             let item = NSMenuItem(title: title, action: #selector(runMenuItem(_:)), keyEquivalent: "")
+            item.image             = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
             item.target            = self
             item.representedObject = MenuAction(run: run)
             menu.addItem(item)
         }
         if textSelection?.isEmpty == false {
-            add("Copy") { [weak self] in self?.copySelection() }
+            add("Copy", "document.on.document") { [weak self] in self?.copySelection() }
         }
         if let passage = passage(ofRow: index) {
-            add("Quote…") { [weak self] in self?.quote(passage) }
+            add("Quote…", "quote.opening") { [weak self] in self?.quote(passage) }
         } else if row.item.isQuotable {
-            add("Reply") { [weak self] in self?.reply(toRow: index) }
+            add("Reply", "arrowshape.turn.up.left") { [weak self] in self?.reply(toRow: index) }
         }
         if bubbles.count > 1 {
-            add("Copy \(bubbles.count) Messages") { [weak self] in self?.copySelection() }
+            add("Copy \(bubbles.count) Messages", "document.on.document") { [weak self] in self?.copySelection() }
         } else if row.item.messageID != nil {
-            add("Copy Message") { [weak self] in self?.put(row.item.copyText) }
-            add("Ask Again") { [weak self] in self?.perform(.replay, in: id) }
-            add("Fork From Here") { [weak self] in self?.perform(.fork, in: id) }
+            add("Copy Message", "document.on.document") { [weak self] in self?.put(row.item.copyText) }
+            add("Ask Again", "arrow.clockwise") { [weak self] in self?.perform(.replay, in: id) }
+            add("Fork From Here", "arrow.triangle.branch") { [weak self] in self?.perform(.fork, in: id) }
         }
         if row.item.messageID != nil {
-            add("Select Message") { [weak self] in self?.click(id, modifiers: []) }
+            add("Select Message", "checkmark.circle") { [weak self] in self?.click(id, modifiers: []) }
         }
         let actions = RowAction.actions(in: row.text)
         if let block, actions.contains(.copyBlock(index: block)) {
-            add(row.text.blocks[block].isCompleteCode ? "Copy Code" : "Copy Output") { [weak self] in self?.perform(.copyBlock(index: block), in: id) }
-            add("Add to Message") { [weak self] in self?.perform(.addPiece(block: block), in: id) }
+            add(row.text.blocks[block].isCompleteCode ? "Copy Code" : "Copy Output", "document.on.document") { [weak self] in self?.perform(.copyBlock(index: block), in: id) }
+            add("Add to Message", "text.append") { [weak self] in self?.perform(.addPiece(block: block), in: id) }
         }
         let link = actions.first { action in
             guard case .openLink(_, let linkBlock, let range) = action, linkBlock == block, let offset
@@ -64,19 +65,19 @@ extension TranscriptController {
         if let link, case .openLink(let destination, _, _) = link {
             if let file = FileReference(destination) {
                 if let url = url(of: file) {
-                    add("Open File") { [weak self] in self?.perform(link, in: id) }
+                    add("Open File", "doc.text") { [weak self] in self?.perform(link, in: id) }
                     if onOpenFile != nil {
-                        add("Open in Default App") { [weak self] in self?.workspace.open(url, line: file.line) }
+                        add("Open in Default App", "arrow.up.forward.app") { [weak self] in self?.workspace.open(url, line: file.line) }
                     }
-                    add("Reveal in Finder") { [weak self] in self?.workspace.reveal(url) }
+                    add("Reveal in Finder", "folder") { [weak self] in self?.workspace.reveal(url) }
                 }
-                add("Copy Path") { [weak self] in self?.put(self?.url(of: file)?.path ?? file.path) }
+                add("Copy Path", "document.on.document") { [weak self] in self?.put(self?.url(of: file)?.path ?? file.path) }
                 return menu
             }
             if RowAction.openableURL(destination) != nil {
-                add("Open Link") { [weak self] in self?.perform(link, in: id) }
+                add("Open Link", "safari") { [weak self] in self?.perform(link, in: id) }
             }
-            add("Copy Link") { [weak self] in self?.put(destination) }
+            add("Copy Link", "link") { [weak self] in self?.put(destination) }
         }
         return menu.items.isEmpty ? nil : menu
     }

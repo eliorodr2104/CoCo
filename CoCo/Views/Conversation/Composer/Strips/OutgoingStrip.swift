@@ -116,6 +116,7 @@ struct OutgoingStrip: View {
         .gesture(reordering(message, at: index), isEnabled: canMove(message))
         .contextMenu {
             menu(for: message, at: index)
+                .menuIcons()
         }
         .accessibilityHidden(!isExpanded && index > 0)
         .transition(.asymmetric(insertion: .opacity, removal: message.isSteered ? .identity : .opacity))
@@ -163,17 +164,17 @@ struct OutgoingStrip: View {
         for message: OutgoingMessage,
         at index   : Int
     ) -> some View {
-        Button("Send Now") { onSendNow(message.id) }
-        Button("Edit") { onEdit(message.id) }
+        Button("Send Now", systemImage: "paperplane") { onSendNow(message.id) }
+        Button("Edit", systemImage: "pencil") { onEdit(message.id) }
         if !message.isSteered {
             let place = index - steeredCount
-            Button("Move Up") { onMove(message.id, place - 1) }
+            Button("Move Up", systemImage: "arrow.up") { onMove(message.id, place - 1) }
                 .disabled(place == 0)
-            Button("Move Down") { onMove(message.id, place + 1) }
+            Button("Move Down", systemImage: "arrow.down") { onMove(message.id, place + 1) }
                 .disabled(index == messages.count - 1)
         }
         Divider()
-        Button("Remove", role: .destructive) { onDrop(message.id) }
+        Button("Remove", systemImage: "trash", role: .destructive) { onDrop(message.id) }
     }
 }
 #endif

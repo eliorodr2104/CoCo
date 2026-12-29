@@ -38,7 +38,8 @@ struct ChatTitle: View {
                         .contentShape(Rectangle())
                         .onTapGesture(count: 2) { isRenaming = true }
                         .contextMenu {
-                            Button("Rename") { isRenaming = true }
+                            Button("Rename", systemImage: "pencil") { isRenaming = true }
+                                .menuIcons()
                         }
                         .accessibilityAction(named: "Rename") { isRenaming = true }
                 }

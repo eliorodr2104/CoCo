@@ -30,7 +30,7 @@ struct CommitTree: View {
                         .onHover { isOver in
                             if isOver { pointed = index } else if pointed == index { pointed = nil }
                         }
-                        .contextMenu { menu(for: graph.rows[index].commit) }
+                        .contextMenu { menu(for: graph.rows[index].commit).menuIcons() }
                     }
                 }
                 .padding(.horizontal, ChangeTree.margin)
@@ -50,10 +50,10 @@ struct CommitTree: View {
 
     @ViewBuilder
     private func menu(for commit: GitHistory.Commit) -> some View {
-        Button("New Worktree from Here…") { onBranch(commit) }
+        Button("New Worktree from Here…", systemImage: "arrow.triangle.branch") { onBranch(commit) }
         Divider()
-        Button("Copy Hash") { copy(commit.hash) }
-        Button("Copy Message") { copy(commit.subject) }
+        Button("Copy Hash", systemImage: "number") { copy(commit.hash) }
+        Button("Copy Message", systemImage: "document.on.document") { copy(commit.subject) }
     }
 
     private func copy(_ words: String) {

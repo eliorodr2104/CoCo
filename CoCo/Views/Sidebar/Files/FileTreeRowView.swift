@@ -51,23 +51,69 @@ struct FileTreeRowView: View {
         return isHovered ? 0.05 : 0
     }
 
+    private var isRenaming: Bool { menu.model.renaming == node.path }
+
     var body: some View {
+        Group {
+            if isRenaming {
+                field
+            } else {
+                button
+            }
+        }
+        .onHover { isHovered = $0 }
+    }
+
+    private var field: some View {
+        HStack(spacing: 0) {
+            mark.accessibilityHidden(true)
+            SidebarProjectNameField(
+                name    : node.name,
+                font    : .system(size: 13),
+                label   : node.isFolder ? "Folder name" : "File name",
+                selected: Self.selectedLength(of: node)
+            ) { name in
+                Task { await menu.model.endRename(node, to: name) }
+            }
+            .padding(.trailing, SidebarMetrics.rowPadding)
+        }
+        .padding(.leading, SidebarMetrics.rowPadding + CGFloat(row.depth) * Self.step)
+        .frame(height: Self.height)
+        .background(alignment: .leading) { rails }
+    }
+
+    /// A file's name without its extension, so that writing over it keeps what kind of file it is.
+    nonisolated static func selectedLength(of node: FileTreeNode) -> Int {
+        (node.isFolder ? node.name : (node.name as NSString).deletingPathExtension).utf16.count
+    }
+
+    private var mark: some View {
+        icon
+            .frame(width: SidebarMetrics.rail)
+            .overlay(alignment: .bottomTrailing) {
+                AgentDot(light: light)
+                    .offset(x: 1, y: 2.5)
+            }
+            .padding(.trailing, SidebarMetrics.railGap - 1)
+    }
+
+    private var button: some View {
         // One place for both clicks, told apart by the event: the first waits for no second, and the second is no glance.
         Button {
             if !node.isFolder, Self.isSecondClick { onSecondClick() } else { onGlance() }
         } label: {
             HStack(spacing: 0) {
-                icon
-                    .frame(width: SidebarMetrics.rail)
-                    .overlay(alignment: .bottomTrailing) {
-                        AgentDot(light: light)
-                            .offset(x: 1, y: 2.5)
-                    }
-                    .padding(.trailing, SidebarMetrics.railGap - 1)
+                mark
                 Text(node.name)
                     .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
                     .foregroundStyle(node.isHidden ? AnyShapeStyle(SidebarInk.quiet) : AnyShapeStyle(.primary))
                     .truncationMode(.middle)
+                    .background {
+                        // Under the pointer is the only place for a press, and nothing lies over it there.
+                        if isHovered {
+                            DeepPressReader { menu.model.renaming = node.path }
+                        }
+                    }
                     .layoutPriority(1)
                 Spacer(minLength: 6)
                 if let folder, !folder.isEmpty {
@@ -107,7 +153,6 @@ struct FileTreeRowView: View {
             onPress()
             return .handled
         }
-        .onHover { isHovered = $0 }
         .help(folder.map { $0.isEmpty ? node.name : "\($0)/\(node.name)" } ?? node.name)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(node.name)

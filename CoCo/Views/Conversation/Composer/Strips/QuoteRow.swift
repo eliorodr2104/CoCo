@@ -48,10 +48,13 @@ struct QuoteRow: View {
             frame = $0
         }
         .contextMenu {
-            Button(edit, action: open)
-            Button(isComment ? "Show in File" : "Show Message", action: onReveal)
-            Divider()
-            Button("Remove", role: .destructive, action: onRemove)
+            Group {
+                Button(edit, systemImage: "pencil", action: open)
+                Button(isComment ? "Show in File" : "Show Message", systemImage: isComment ? "doc.text.magnifyingglass" : "bubble.left", action: onReveal)
+                Divider()
+                Button("Remove", systemImage: "trash", role: .destructive, action: onRemove)
+            }
+            .menuIcons()
         }
     }
 

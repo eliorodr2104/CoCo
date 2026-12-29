@@ -86,7 +86,7 @@ struct SidebarThreadRow: View {
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction(.default, action)
         .accessibilityActions { menu }
-        .contextMenu { menu }
+        .contextMenu { menu.menuIcons() }
     }
 
     @ViewBuilder
