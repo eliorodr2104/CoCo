@@ -1,8 +1,8 @@
 <h1 align="center">CoCo</h1>
 
-<p align="center"><strong>Work with coding agents and review their diffs in one native macOS app.</strong></p>
+<p align="center"><strong>Edit code alongside your agents in one native macOS app.</strong></p>
 
-<p align="center">CoCo connects to Claude Code, Codex, Antigravity, Gemini, and other ACP-compatible agents. Follow edits as they happen, approve actions in the chat, and switch agents without losing the conversation.</p>
+<p align="center">CoCo connects to Claude Code, Codex, Antigravity, Gemini, and other ACP-compatible agents. Review diffs as they come in, approve actions in the chat, or switch agents mid-conversation.</p>
 
 <p align="center">
   <a href="https://github.com/eliorodr2104/CoCo/releases/tag/v0.1.2"><img src="https://img.shields.io/badge/Release-v0.1.2-7C3AED?style=flat-square" alt="Download CoCo v0.1.2" /></a>
@@ -16,9 +16,9 @@
 
 **[CoCo v0.1.2](https://github.com/eliorodr2104/CoCo/releases/tag/v0.1.2)** requires **macOS 26.0 or later** on Apple Silicon.
 
-**Already on v0.0.3–v0.1.1? Update directly from the toolbar** with signed binary `.delta` updates.
+**Already on v0.0.3–v0.1.1?** Update from the toolbar. CoCo downloads a signed binary patch when one is available.
 
-- **[`CoCo-0.1.2-arm64.dmg`](https://github.com/eliorodr2104/CoCo/releases/download/v0.1.2/CoCo-0.1.2-arm64.dmg)** · [SHA-256 checksum](https://github.com/eliorodr2104/CoCo/releases/download/v0.1.2/CoCo-0.1.2-arm64.dmg.sha256)
+- **[`CoCo-0.1.2-arm64.dmg`](https://github.com/eliorodr2104/CoCo/releases/download/v0.1.2/CoCo-0.1.2-arm64.dmg)** (11.93 MB) · [SHA-256 checksum](https://github.com/eliorodr2104/CoCo/releases/download/v0.1.2/CoCo-0.1.2-arm64.dmg.sha256)
 
 Save both files in the same folder. From there, verify the disk image.
 
@@ -42,12 +42,67 @@ xattr -dr com.apple.quarantine /Applications/CoCo.app
 
 <p align="center">
   <sub><a href="https://github.com/eliorodr2104/CoCo/releases/download/v0.0.1/coco-showcase-4k120.mp4"><strong>Watch the walkthrough (4K · 120 fps · HEVC, 95 s)</strong></a><br>
-  Follow a chat from onboarding through tool calls, Git diffs, and Ask to fix. See how to quote text in the composer, check Context &amp; Usage, review Diff &amp; Details, filter the Living Glass Sidebar, configure CLIProxyAPI in Settings, and switch between light and dark themes.</sub>
+  Follow a chat from onboarding through tool calls, Git diffs, and Ask to fix. See how to quote text in the composer, check Context &amp; Usage, review Diff &amp; Details, filter the Living Glass Sidebar, configure CLIProxyAPI in Settings, and switch between light and dark themes.<br>
+  This recording predates the Files workspace.</sub>
 </p>
+
+## Key Features
+
+### Chat | Files
+
+In **v0.1.2**, press `⌘⇧E` to switch from `Chat` to `Files`. The sidebar shows the project tree, the native editor opens in the middle, and the chat moves to `Details`. Switch back without losing your draft, scroll position, or running turn.
+
+- **Open a file from chat.** Click a file link to preview it at the line the agent mentioned. Choose `Open in Editor` to edit that line in `Files`.
+- **Edit the same file.** CoCo saves half a second after you stop typing. If the agent edits the file too, CoCo runs a three-way merge line by line. For each conflict, choose `Accept Agent` or `Keep Mine` on the inline card.
+- **Undo one change.** A neon outline in the agent’s color marks each new block. Put the caret in a block and press `⌥⌘Z` to undo just that hunk. Your edits elsewhere stay put.
+- **Comment on lines.** Select code and press `⌥⌘C`, or click the `+` in the gutter. CoCo quotes the lines with your note. Send it now or collect several comments in your next message. The reply streams under the code and in chat.
+- **Find and replace.** With the editor focused, `⌘F` searches the file and `⌥⌘F` opens Replace. Elsewhere in the workspace, `⌘F` searches the sidebar.
+
+### Agents and chat
+
+- **Setup.** CoCo finds local CLIs and guides you through sign-in, project folders, and MCP servers. Point Claude Code or Codex at CLIProxyAPI, Ollama, OpenRouter, or your own server. CoCo lists models from `/v1/models` and binds each Keychain entry to its server.
+- **Composer.** Type `/` to find commands and skills. Pick a model, reasoning effort, and permission mode (`Ask`, `Edits`, `Plan`, or `Strict`). Queue a message or steer a running turn. Paste or drop files and images. If a send fails, the attachments stay in the draft.
+- **Questions and plans.** Answer Claude Code’s `AskUserQuestion` prompts and ACP forms in chat. Expand a step in `Live Plan` to see what the agent is working on.
+- **Transcript.** Follow streaming command output and review edits as inline diffs. Select several passages to quote, each with its own note. If a command fails, choose `Ask to fix`.
+- **Usage.** Click the context ring in the toolbar to see token counts, costs, and limits as the provider reports them. An empty chat shows a usage dashboard.
+
+### Projects, Git, and the terminal
+
+- **Living Glass Sidebar.** Filter chats by `Status`, `Provider`, or `Last active`. The sidebar flags chats that need a reply. Active turns keep running when you switch chats.
+- **Projects.** Right-click a project to pin it, archive it, rename it, or choose `Copy Path`. On a Force Touch trackpad, press firmly on the name to edit it in place.
+- **Git review.** Compare uncommitted or staged changes, or diff against `main`. Open a diff over the composer and quote lines from a hunk. In `Details`, browse the commit graph or create and remove worktrees.
+- **Terminal.** Open a shell in the project folder. Dock it in `Details` or keep it on a floating card. Click `Run` under a suggested fix to run that command in its own terminal. If you have a Nerd Font installed, CoCo uses it for terminal icons.
+
+### Settings and updates
+
+- **Settings.** Press `⌘F` in Settings to find an option. Set defaults for `This Mac` or override them per project. `Reset` clears an override. Choose the send key in `Shortcuts`, find local folders in `Projects`, or set the default comparison in `Git & Worktrees`.
+- **Permissions.** Review saved rules and redacted connection events in `Permissions & Diagnostics`. MCP settings warn you when a secret’s destination changes. `Browser` shows how web links open.
+- **Local storage.** CoCo writes projects, threads, messages, drafts, and usage records atomically to JSON files with `0600` permissions. Secrets go in the macOS Keychain.
+- **Updates.** [Sparkle 2](https://sparkle-project.org) checks the [GitHub release feed](https://github.com/eliorodr2104/CoCo/releases/latest/download/appcast.xml) daily. Check manually in `About` or follow the download in the toolbar. You choose when to restart. CoCo sends no system profile.
+- **Installer cleanup.** When you launch CoCo from `Applications`, it offers to eject the disk image and move the DMG to the Trash.
+
+## On main
+
+[Build from source](#build-from-source) to try these changes on `main` (`c57ef51`).
+
+- **Preview tabs.** Click once in the file tree to reuse the preview tab. Double-click a file or start editing to keep it open. With one tab, the bar stays hidden. With more, tabs expand to fill the bar, then scroll when space runs out. A glass pill marks the active tab.
+- **Quick Open and Go to Line.** An empty editor shows a Spotlight-style glass panel with up to eight recent files per project. Type to search, or press `⌃G` in an open file and enter a line number or `line:column` to preview the code before you jump.
+- **File tree.** Right-click to create a file or folder, rename it in place, duplicate it, or move it to the Trash. Force Touch also starts a rename. Copy a full or relative path, reveal the item in Finder, or choose `Open in New Tab` for a file.
+- **Open in Xcode.** Send the selected item to Xcode or choose `Open Project in Xcode`. CoCo looks for a workspace or project in the root folder and one level down.
+- **Open With.** Choose an installed editor or `Default App`. If opening the file with its default app could run it, CoCo reveals it in Finder.
+- **Git in the file tree.** Right-click a changed file or folder to `Stage`, `Unstage`, `Discard Changes`, or `Show Changes in Details`. CoCo asks before discarding unstaged edits.
+- **Find and Replace.** Matches glow briefly when they appear. Their outlines stay visible around the selection. The search bar expands to show the replacement field and two neutral, bordered buttons, `Replace` and `All`.
+- **Shortcuts.** Customize 16 editor shortcuts in `Settings > Shortcuts`. Defaults follow Xcode 27 for actions such as toggling a line comment (`⌘/`), duplicating a selection (`⌘D`), and moving between tabs (`⇧⌘[` and `⇧⌘]`).
+- **Appearance.** Switch the live preview between `Editor` and `Chat` in light or dark mode. Pick Graphite, Tokyo Night, Nord, Monokai, Gruvbox, or Solarized from the radial palette. A gradient sweeps out from the selected swatch.
+- **Editor preferences.** In the same pane, set tab width, soft wrap, line numbers, and invisibles. Turn on ligatures for fonts such as JetBrains Mono or Fira Code.
 
 ## Benchmarks
 
-These measurements come from a **Release** build of `CoCo.app` on an **Apple M4 with 16 GB of RAM**, running **macOS 27.3 (26C62)** with **Xcode 27.3 (27C47)**. The app ran with an isolated temporary `HOME` and made no live provider calls.
+In [v0.1.2](packaging/updates/0.1.2.txt), `Details` uses AppKit’s `NSSplitView`. During divider drags, the app drew about twice as many frames in `Chat` and 70% more in `Files`. When opening and closing `Details`, the toolbar stayed aligned with the divider in every recorded frame.
+
+### Earlier M4 measurements
+
+The tables below predate the editor. They cover a **Release** build of `CoCo.app` on an **Apple M4 with 16 GB of RAM**, running **macOS 27.3 (26C62)** with **Xcode 27.3 (27C47)**. The app ran with an isolated temporary `HOME` and made no live provider calls.
 
 A CoreGraphics probe used `CGWindowListCopyWindowInfo` to time the first window. The other measurements used `du`, `ps`, `footprint`, `sample` (5 s), and `xctrace` (Time Profiler, 250 ms microhang threshold).
 
@@ -80,39 +135,15 @@ The table shows unique frames per second **while recording** the built-in displa
 | `QuoteCard` + `Details` resize | 83–91 fps *(was 42–45)* | 40–73 ms/s *(was 94–108)* |
 | `/` command popup (260 commands) | 83–96 fps | n/a |
 
-## Key Features
-
-- **Agent connections.** `ACPClient` uses JSON-RPC over stdio. `ClaudeSessionClient` exchanges stream-JSON with Claude Code, and `CodexAppServerClient` talks to `codex app-server`. `ProviderPermissionBridge` routes requests to the chat and sends your decisions back to the agent.
-- **API profiles.** Point Claude Code or Codex at CLIProxyAPI, Ollama, OpenRouter, or your own server. CoCo discovers models at `/v1/models` and binds each Keychain entry to its server.
-- **Questions and plans.** Answer Claude Code’s `AskUserQuestion` prompts and ACP `elicitation/create` forms in the chat. If the agent withdraws a question, the card closes. Expand a step in `Live Plan` to see what the agent is working on.
-- **Edits and commands.** Review each edit as an inline diff and read command output as it streams in. Collapsed diffs still show how many lines changed. Notices replace secrets with `[hidden]`.
-- **AppKit transcript.** `TranscriptHost` limits how much of the timeline it lays out and prepares text ahead of display. File links and actions have their own hit targets. Code blocks use syntax highlighting, and inline Git graphs show where branches merge. Failed commands offer an `Ask to fix` prompt. Metal and Core Animation progress indicators respect Reduce Motion.
-- **Composer.** Type `/` to find commands and skills. Category badges distinguish them in the list. Pick a permission mode (`Ask`, `Edits`, `Plan`, or `Strict`) and handle approvals in the chat. Use the keyboard to pick a model and reasoning effort, queue a message, or steer a running turn. Paste files and images or drop them anywhere on the composer. Drafts save attachment thumbnails. If a send fails, the attachments stay in the composer.
-- **Quotes.** Select several passages, add a note to each, and bring them into the composer. Metal animates the selections as they move from the transcript into the draft.
-- **Chat toolbar.** Rename the thread or click the context ring to open usage charts in `Context & Usage`. Track cost and limits as the provider reports them. An empty chat shows a usage dashboard. The transcript blurs as it scrolls under the toolbar. A divider marks agent changes. When you switch models, the chat shows both names in a pill.
-- **Git review.** The diff card opens over the composer. Compare uncommitted or staged changes, or diff against `main`. Review individual hunks and quote selected code. The `Details` tree on the right groups `Changes`, `Commits`, and `Worktrees` with nested guides and status marks.
-- **Chat and Files.** Press `⌘⇧E` to go from `Chat` to `Files`. The sidebar turns into the project’s file tree, the middle into a native editor with tabs, and the chat moves to `Details` with its draft and running turn. Edits save half a second after you stop typing. When an agent writes the file you’re editing, CoCo merges both sides line by line and asks only about lines you both changed. What the agent wrote lights up for a few seconds, and each change has its own `Undo` (`⌘⌥Z`), which leaves the rest of the file alone. To comment on lines, press `⌘⌥C` or the `+` beside a line. Send the comment at once, or add it to your next message with others. The answer appears under the lines as it streams in, and in the chat. In `Chat`, a file link opens a read-only preview at its line, and `Open in Editor` takes you to the same line in `Files`.
-- **Living Glass Sidebar.** The sidebar groups threads by project and flags chats that need a reply. Search the tree or filter by `Status`, `Provider`, or `Last active`. Pinned and archived chats have their own sections, and whole projects can be pinned, archived, or renamed in place. Hovering highlights a branch, and the selection follows the tree indentation. Only the active window animates the lights, with a limit on how many can run at once.
-- **Settings (`COCO-008`).** Search the `NavigationSplitView` sidebar with `⌘F`. Use the sliding segmented controls to set defaults for `This Mac` or override them per project. `Reset` clears an override in one click. Provider setup keeps `Advanced` options collapsed. MCP settings warn when a secret's destination changes. Permissions use plain language, and diagnostics redact sensitive values.
-- **Onboarding and themes.** CoCo finds local CLIs and walks you through sign-in, workspace folders, and MCP setup. Preview all six themes in light or dark mode (`Graphite`, `Tokyo Night`, `Nord`, `Monokai`, `Gruvbox`, and `Solarized`). A glass droplet animation leads into the first chat.
-- **Local storage.** CoCo writes projects, threads, messages, drafts, and usage records atomically to JSON files with `0600` permissions. It stores secrets in the macOS Keychain. Active turns keep running when you switch chats.
-- **Updates.** [Sparkle 2](https://sparkle-project.org) checks the [GitHub release feed](https://github.com/eliorodr2104/CoCo/releases/latest/download/appcast.xml) once a day. The toolbar shows download progress, speed, and signature verification. You choose when to restart. CoCo sends no system profile. To set up signing, see [packaging/updates](packaging/updates/README.md).
-- **Installer cleanup.** When you launch CoCo from `Applications`, it offers to eject the disk image and move the DMG to the Trash.
-- **Tests.** `CoCoTests` mirrors the source tree. For v0.1.2, the suite covers 1,752 tests across 311 suites (6 opt-in live suites).
-
 ## Why CoCo
 
-When an agent says it fixed a bug, the next thing you want to see is the diff. CoCo keeps the conversation open while you follow changes by folder, inspect a hunk, or check the commit graph. You can quote the lines you want the agent to revisit and send them back in the same thread.
-
-CoCo is written in Swift with SwiftUI, AppKit, and Metal. AppKit handles text layout and scrolling in the transcript without a bundled browser.
+When an agent says it fixed a bug, the next thing you want to see is the diff. Open it over the composer, quote a line, and ask for another pass. If you already know the fix, edit the file while the agent keeps working.
 
 Your existing CLI logins work in CoCo. You can switch providers mid-conversation without a separate CoCo account or a markup on tokens.
 
-The Git inspector, commit graph, worktree views, and file editor are available now. M3 also tracks the in-app PTY terminal.
-
 ## Philosophy
 
-When you review a change, you should be able to tell what you’re approving and where it will run. CoCo ties each permission request to a project and a turn. If a change needs another pass, you can quote the exact lines you want to discuss.
+You should be able to tell what you’re approving and where it will run. CoCo ties each permission request to a project and a turn.
 
 ## Technical Details
 
@@ -141,26 +172,52 @@ For API profiles, CoCo sets `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST=1` for Claude 
 
 <br>
 
-The app has a fixed set of source directories under `CoCo/`.
+CoCo is written in Swift with SwiftUI, AppKit, and Metal. AppKit handles text layout and scrolling in the transcript. The native editor uses `CodeEditTextView` and `SwiftTreeSitter` with bundled Swift, C, and JSON grammars.
+
+- **Autosave.** `FileWriteGate` uses a `Mutex` to queue saves per file. A write to one file doesn’t hold up another. `LineMerge` compares the last shared text, the editor buffer, and the file on disk.
+- **Code comments.** Comments and transcript quotes use the same `MessageQuote` type. A code comment also tracks its lines as you edit.
+- **Sidebar.** Project groups sit 8 pt apart. On `main`, menus use `.labelStyle(.titleAndIcon)` and `.tint(.primary)` to keep symbols visible in the text color on macOS 27.
+- **Preview tabs on `main`.** `MetalBlurText` animates the filename as one preview replaces another. With Reduce Motion on, the name changes immediately.
+
+**Selected paths on `main`**
 
 ```text
 CoCo/
-  Core/            Protocols, transport contracts, line merge, layout & motion utilities
-  Engine/          ACP/CLI clients, CLIProxyAPI, Git, file editing, persistence, onboarding & settings services
-  Models/          Sendable value types and domain models
-  Views/           SwiftUI shells, AppKit transcript, composer, editor, inspector, sidebar, onboarding, settings
-  Components/      Reusable native surfaces, Metal shaders, icons, motion views
-  Assets.xcassets/ Themes, syntax palettes, provider marks
-  AppIcon.icon/    Native Icon Composer bundle (frameless editor, concentric continuous curves)
-CoCoTests/         Unit tests mirroring CoCo/ (1,752 tests)
-CoCoUITests/       UI tests mirroring CoCo/
+  MyApp.swift          App entry point
+  Core/                Protocols, system integration, layout and motion
+    Editor/            Line diffs, three-way merge and hunk history
+  Engine/              Agent clients, Git, terminal, storage and updates
+    Editor/            Documents, file access, search, comments and recent files
+  Models/              Sendable value types
+    Editor/            Files, selections, conflicts and agent changes
+  Views/
+    Conversation/      Transcript, composer, diffs, inspector and terminal
+    Editor/            Native editor, tabs, Quick Open and Go to Line
+    Settings/
+      Appearance/      Editor and chat previews, theme palette
+      Shortcuts/       Shortcut recorder and bindings
+    Shell/             Workspace modes, toolbar and Details split view
+    Sidebar/
+      Files/           File tree, context menu and file operations
+      Project/         Project actions and Force Touch rename
+  Components/          Shared views, Metal shaders and icons
+    Spotlight/         Glass search panel, results and hints
+  Assets.xcassets/     Themes, syntax palettes and provider marks
+  AppIcon.icon/        Icon Composer bundle
+CoCoTests/             Unit tests and opt-in live suites
+CoCoUITests/           UI tests
 packaging/
-  dmg/             Graphite horizon installer background & layout scripts
-  icon/            Deterministic icon generator & SVG layers
+  app/                 App information property list
+  dmg/                 Installer background and layout
+  icon/                Icon generator and SVG layers
+  updates/             Release notes and Sparkle setup
+scripts/               DMG, appcast and signing tools
 docs/
-  onboarding/      Bridge matrix, discovery, auth & verification guide
-  roadmap/         Architecture roadmap & launch playbook
-  issues/          Milestone backlog (COCO-001 … COCO-022)
+  assets/              Walkthrough thumbnail
+  issues/              Milestone backlog and acceptance criteria
+  onboarding/          Agent setup and live checks
+  providers/           CLIProxyAPI setup
+  roadmap/             Architecture audit and launch playbook
 ```
 
 [AGENTS.md](AGENTS.md) covers the project conventions.
@@ -169,13 +226,13 @@ docs/
 - Keep one type per file. Split large types into `Type+Part.swift` extensions.
 - Create concrete services only in the composition root (`MyApp`, `ShellModel`, or `AppServices`).
 - Guard AppKit code with `#if os(macOS)`.
-- The release workflow (`.github/workflows/release-dmg.yml`) builds the DMG on `xcode-27` arm64 runners and sets up `MetalToolchain` automatically.
-- Sparkle checks the EdDSA signature of each update before installation. Starting with v0.0.3 → v0.0.4, CI can build signed binary patches (`.delta`) with `generate_appcast --delta-compression lzma`.
+- The [release workflow](.github/workflows/release-dmg.yml) strips debug symbols from the arm64 Release build on an `xcode-27` runner and archives the `.dSYM` separately.
+- Sparkle verifies the EdDSA signature before installing an update. CI can generate signed `.delta` patches for up to three previous releases. See [update signing](packaging/updates/README.md).
 
 </details>
 
 <details>
-<summary><strong>Memory profiling findings</strong></summary>
+<summary><strong>Memory profiling from the earlier M4 benchmarks</strong></summary>
 
 <br>
 
@@ -185,22 +242,32 @@ docs/
 
 </details>
 
+## Roadmap
+
+**v0.1.2** ships with the [native editor](#key-features), inline code review, Git worktrees, and a docked or floating terminal. See [On main](#on-main) for changes not yet in a release.
+
+### Planned for v0.2.0
+
+- **Xcode projects.** Discover schemes in `.xcodeproj` and `.xcworkspace` files. Pick a scheme and choose `Run`, `Build`, or `Test` from the sidebar.
+- **Diagnostics.** Show error and warning counts in the toolbar. Color files in the tree by severity.
+- **Swift editing.** Connect to `sourcekit-lsp` over JSON-RPC for autocomplete and diagnostics. Add semantic highlighting for SwiftUI and an AppKit completion popover rendered with Metal.
+
 <details>
-<summary><strong>Roadmap (M1–M7)</strong></summary>
+<summary><strong>Milestones (M1–M7)</strong></summary>
 
 <br>
 
-[docs/issues/INDEX.md](docs/issues/INDEX.md) tracks seven milestones.
+The [issue index](docs/issues/INDEX.md) tracks work across releases.
 
-1. **M1 · Foundations, Toolbar & Provider Hub** *(in progress)* covers test targets, MCP management, onboarding, durable storage, workspace identity, attachments, toolbar usage charts, `CLIProxyAPI` discovery, the app icon, DMG packaging, and signed updates.
-2. **M2 · Sidebar UI/UX Rework** *(done)* added the Living Glass tree, a selection capsule aligned with each node, a pill-shaped search field, compact filters, alerts for waiting chats, and `Pinned` and `Archived` sections.
-3. **M3 · File Inspector & In-App Terminal** *(in progress)* covers the `Chat | Files` workspace with its native editor and file tree (`COCO-016`) and a PTY terminal.
-4. **M4 · Settings UI/UX Rework** *(done)* added native macOS settings, sliding segmented controls, scope and override badges, guided provider and MCP setup, and clearer permissions and diagnostics (`COCO-008`).
-5. **M5 · Real Provider Chat, Direct APIs & Proxy** *(in progress)* routes API profiles through Claude Code and Codex. Live server verification and direct `OpenAI API` and `Anthropic API` support remain open.
-6. **M6 · Multi-Agent UI/UX & Orchestration** *(backlog)* covers monitoring parallel agents, tracking delegated tasks, routing permissions, comparing providers, and handing off work (`COCO-021`).
-7. **M7 · Power Features & Productivity** *(backlog)* includes transcript search (`⌘F`), worktree and PR views, reusable prompts and skills, a command palette (`⌘K`), context compaction, and an opt-in preview.
+1. **M1 · Foundations and providers.** Onboarding, storage, attachments, and MCP management have shipped. Provider readiness, recovery, and permission checks remain open.
+2. **M2 · Sidebar.** Shipped the project tree, chat filters, and pinned and archived sections.
+3. **M3 · Files and terminal.** Both have shipped. [Remaining checks](docs/issues/COCO-016-file-inspector.md) cover live replies to code comments across providers, accessibility in the signed app, and typing and scrolling at 120 Hz.
+4. **M4 · Settings.** Shipped per-project overrides, guided provider setup, and diagnostics.
+5. **M5 · APIs and proxies.** API profiles use the Claude Code and Codex bridges. Live server checks and direct OpenAI and Anthropic API support remain open.
+6. **M6 · Delegated tasks.** Track parallel agents, route approvals, compare providers, and hand off work.
+7. **M7 · Productivity.** Search full transcripts, review diffs by turn, inspect pull requests, save prompts, and open a command palette. Context compaction and an opt-in project preview are also planned.
 
-See [docs/roadmap/ARCHITECTURE_AUDIT.md](docs/roadmap/ARCHITECTURE_AUDIT.md) for design decisions and [docs/roadmap/LAUNCH_PLAYBOOK.md](docs/roadmap/LAUNCH_PLAYBOOK.md) for distribution plans.
+See the [architecture audit](docs/roadmap/ARCHITECTURE_AUDIT.md) and [launch playbook](docs/roadmap/LAUNCH_PLAYBOOK.md).
 
 </details>
 
@@ -216,6 +283,8 @@ CoCo targets **macOS 26.0+**. The project uses Xcode 27's `project.xcproj` forma
 4. On first launch, CoCo checks which CLIs are ready (`claude`, `codex`, `agy`, `gemini`) and guides you through workspace folders, permissions, MCP servers, and theme selection.
 
 ### Running tests
+
+**v0.1.2** had **1,752 tests across 311 suites**, including 6 opt-in live suites.
 
 Give the test runner a separate home directory to keep it from writing to your app data in `~/Library/Application Support/CoCo/`.
 
