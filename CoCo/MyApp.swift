@@ -1,3 +1,4 @@
+import AppIntents
 import SwiftUI
 
 @main struct MyApp: App {
@@ -15,6 +16,8 @@ import SwiftUI
         let shell   = ShellModel(services: AppServices(authWatcher: watcher, updates: updates))
         shell.conversation.preopenDelay = .milliseconds(300)
         _shell = State(initialValue: shell)
+        let intents = AppIntentRouter(shell: shell)
+        AppDependencyManager.shared.add(dependency: intents)
         delegate.beforeQuit = {
             // Beside each other: both have to fit in the time quitting has.
             async let terminals: Void = shell.terminals.shutdownAll()

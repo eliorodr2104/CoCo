@@ -59,6 +59,9 @@ struct ShellView: View {
     @Environment(\.openSettings)
     private var openSettings
 
+    @Environment(\.openWindow)
+    private var openWindow
+
     @Environment(\.accessibilityReduceMotion)
     private var reducesMotion
 
@@ -169,6 +172,8 @@ struct ShellView: View {
         .onAppear {
             services.knownProjects = sidebar.projects
             services.applyAppearance()
+            model.openMainWindow     = { [openWindow] in openWindow(id: "main") }
+            model.openSettingsWindow = { [openSettings] in openSettings() }
         }
         .onDisappear {
             conversation.stopPreopening()

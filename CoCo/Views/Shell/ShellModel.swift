@@ -25,6 +25,13 @@ final class ShellModel {
     let editor      = EditorWorkspace(files: EditorFileStore())
     let workspace   : any WorkspaceOpening
 
+    /// Bring the main window and Settings on screen from outside any view. Set as the window first appears, and good
+    /// after it is closed.
+    @ObservationIgnored
+    var openMainWindow    : (() -> Void)?
+    @ObservationIgnored
+    var openSettingsWindow: (() -> Void)?
+
     /// Whether `Details` are there. Read only by what follows it in a body of its own: in the window's, each opening
     /// would build the sidebar, the chat and the composer again.
     var showsDetails = false {
