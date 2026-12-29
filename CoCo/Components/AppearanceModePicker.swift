@@ -45,6 +45,8 @@ struct AppearanceModePicker: View {
                 .menuStyle(.button)
                 .buttonStyle(SteadyButtonStyle())
                 .menuIndicator(.hidden)
+                // A switch style from around it, as in Settings, would leave the menu's items blank.
+                .toggleStyle(.automatic)
                 .fixedSize()
                 .accessibilityLabel(title)
                 .accessibilityValue(selection.title)

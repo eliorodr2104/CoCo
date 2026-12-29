@@ -79,7 +79,7 @@ struct ShortcutsSettingsView: View {
         withCommand ? "⌘↩" : "↩"
     }
 
-    /// Two keys to choose from, matching `ShortcutRecorderButton` and using `SteadyButtonStyle` so the menu opens reliably.
+    /// Two keys to choose from, in the box of a `ShortcutRecorderButton`.
     private func sendKeyPicker(_ sendsWithCommandReturn: Binding<Bool>) -> some View {
         let title = ShortcutAction.sendMessage.title
         let key   = Self.sendKey(withCommand: sendsWithCommandReturn.wrappedValue)
@@ -91,28 +91,20 @@ struct ShortcutsSettingsView: View {
             .pickerStyle(.inline)
             .labelsHidden()
         } label: {
-            ZStack {
-                Text(key)
-                    .font(.callout.weight(.medium).monospacedDigit())
-                    .foregroundStyle(Color.primary)
-                HStack {
-                    Spacer(minLength: 0)
+            Text(key)
+                .font(.callout.weight(.medium).monospacedDigit())
+                // The recorder's width, with the chevron inside it so the key stays centered.
+                .frame(width: 96)
+                .overlay(alignment: .trailing) {
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(Color.secondary)
+                        .foregroundStyle(.secondary)
                 }
-            }
-            .padding(.horizontal, 10)
-            .frame(width: 116, height: 24)
-            .background(
-                Color.primary.opacity(0.08),
-                in: CoCoRadii.shape(CoCoRadii.mini)
-            )
-            .contentShape(CoCoRadii.shape(CoCoRadii.mini))
         }
         .menuStyle(.button)
-        .buttonStyle(SteadyButtonStyle())
         .menuIndicator(.hidden)
+        // The pane's switch style would otherwise draw the menu's items, which leaves them blank.
+        .toggleStyle(.automatic)
         .fixedSize()
         .help("Choose the key that sends a message")
         .accessibilityLabel("\(title) shortcut")
