@@ -90,6 +90,9 @@ struct FileTreeView: View {
         .onChange(of: viewport > 0 && tree.results == nil ? tree.revealed : nil, initial: true) { _, path in
             if let path { bringIntoSight(path) }
         }
+        .onChange(of: menu.draft?.node.path) {
+            if let draft { bringIntoSight(line: draft.index) }
+        }
         .task {
             await tree.load()
             await menu.refresh()
@@ -121,17 +124,31 @@ struct FileTreeView: View {
         var id: String { row.id }
     }
 
-    private var count: Int { tree.results?.count ?? tree.rows.count }
+    /// The row of what is being named, which is in the tree and not in what is found.
+    private var draft: (index: Int, row: FileTreeRow)? {
+        tree.results == nil ? menu.draftLine(in: tree.rows) : nil
+    }
+
+    private var count: Int { tree.results?.count ?? tree.rows.count + (draft == nil ? 0 : 1) }
 
     private var lines: [Line] {
         let first = min(max(Int((CGFloat(bands.lowerBound) * Self.band - SidebarRow.headerHeight) / FileTreeRowView.height), 0), count)
         let last  = min(Int(CGFloat(bands.upperBound + 1) * Self.band / FileTreeRowView.height), count)
+        let draft = draft
         return (first ..< max(last, first)).map { index in
             if let results = tree.results {
                 let row = FileTreeRow(node: results[index].node, trunks: [], isExpanded: false)
                 return Line(index: index, row: row, folder: results[index].folder)
             }
-            return Line(index: index, row: tree.rows[index], folder: nil)
+            guard let draft else { return Line(index: index, row: tree.rows[index], folder: nil) }
+            guard index != draft.index else { return Line(index: index, row: draft.row, folder: nil) }
+
+            var row = tree.rows[index < draft.index ? index : index - 1]
+            // A file with the draft under it is not the last of its folder.
+            if index == draft.index - 1, !row.node.isFolder, !row.trunks.isEmpty {
+                row = FileTreeRow(node: row.node, trunks: row.trunks.dropLast() + [true], isExpanded: false)
+            }
+            return Line(index: index, row: row, folder: nil)
         }
     }
 
@@ -145,7 +162,7 @@ struct FileTreeView: View {
                 FileTreeRowView(
                     row       : line.row,
                     folder    : line.folder,
-                    isSelected: line.row.node.path == selected,
+                    isSelected: menu.path(of: line.row.node) == selected,
                     light     : Self.light(of: line.row, among: lights),
                     onPress   : { press(line.row.node) },
                     // The first was a glance, and may have put the one before it away.
@@ -162,11 +179,11 @@ struct FileTreeView: View {
                     )
                 )
                 .offset(y: CGFloat(line.index) * FileTreeRowView.height)
-                .transition(.opacity.animation(.easeOut(duration: 0.12)))
+                .transition(menu.isSwapping(line.row.node.path) ? .identity : .opacity.animation(.easeOut(duration: 0.12)))
             }
         }
         .frame(maxWidth: .infinity, minHeight: height, maxHeight: height, alignment: .topLeading)
-        .animation(reducesMotion ? nil : .smooth(duration: 0.26), value: tree.rows.count)
+        .animation(reducesMotion ? nil : .smooth(duration: 0.26), value: count)
     }
 
     /// Of the agent at a file, or of the last one at any in a folder that is closed.
@@ -185,6 +202,10 @@ struct FileTreeView: View {
         tree.finishReveal()
         guard let index = tree.rows.firstIndex(where: { $0.node.path == path }) else { return }
 
+        bringIntoSight(line: index)
+    }
+
+    private func bringIntoSight(line index: Int) {
         let middle = SidebarRow.headerHeight + (CGFloat(index) + 0.5) * FileTreeRowView.height
         guard middle < tree.offset || middle > tree.offset + viewport else { return }
 

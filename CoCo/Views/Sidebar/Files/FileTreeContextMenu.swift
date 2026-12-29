@@ -50,8 +50,8 @@ struct FileTreeContextMenu: View {
 
     @ViewBuilder
     private var managing: some View {
-        Button("New File…", systemImage: "doc.badge.plus") { Task { await model.newFile(at: node) } }
-        Button("New Folder…", systemImage: "folder.badge.plus") { Task { await model.newFolder(at: node) } }
+        Button("New File", systemImage: "doc.badge.plus") { Task { await model.beginDraft(at: node, isFolder: false) } }
+        Button("New Folder", systemImage: "folder.badge.plus") { Task { await model.beginDraft(at: node, isFolder: true) } }
         Button("Rename", systemImage: "pencil") { model.renaming = node.path }
         Button("Duplicate", systemImage: "plus.rectangle.on.rectangle") { Task { await model.duplicate(node) } }
         Button("Move to Trash", systemImage: "trash", role: .destructive) { Task { await model.trash(node) } }

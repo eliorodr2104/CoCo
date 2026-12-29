@@ -1,8 +1,8 @@
 #if os(macOS)
 import SwiftUI
 
-/// A project's name being written, or a file's, where the name was. Return or a click elsewhere keeps it, Escape and an empty name
-/// do not.
+/// A project's name being written, or a file's, where the name was. Return keeps it, and a click elsewhere does unless told
+/// otherwise; Escape and an empty name do not.
 struct SidebarProjectNameField: View {
 
     private static let shape = CoCoRadii.shape(CoCoRadii.mini)
@@ -12,6 +12,8 @@ struct SidebarProjectNameField: View {
     let label   : String
     /// How much of the name is selected at first, in UTF-16; nil is all of it.
     let selected: Int?
+    /// Whether leaving the field, other than by Return or Escape, keeps what was written.
+    let keepsOnBlur: Bool
     /// Called once, with nil when the name stays as it was.
     let onEnd   : (String?) -> Void
 
@@ -31,18 +33,20 @@ struct SidebarProjectNameField: View {
     private var theme
 
     init(
-        name    : String,
-        font    : Font = .system(size: 12, weight: .semibold),
-        label   : String = "Project name",
-        selected: Int? = nil,
-        onEnd   : @escaping (String?) -> Void
+        name       : String,
+        font       : Font = .system(size: 12, weight: .semibold),
+        label      : String = "Project name",
+        selected   : Int? = nil,
+        keepsOnBlur: Bool = true,
+        onEnd      : @escaping (String?) -> Void
     ) {
-        self.name     = name
-        self.font     = font
-        self.label    = label
-        self.selected = selected
-        self.onEnd    = onEnd
-        _text         = State(initialValue: name)
+        self.name        = name
+        self.font        = font
+        self.label       = label
+        self.selected    = selected
+        self.keepsOnBlur = keepsOnBlur
+        self.onEnd       = onEnd
+        _text            = State(initialValue: name)
     }
 
     var body: some View {
@@ -54,10 +58,10 @@ struct SidebarProjectNameField: View {
             .onAppear { isFocused = true }
             .onSubmit { end(keeping: true) }
             .onChange(of: isFocused) { _, isFocused in
-                if isFocused { select() } else { end(keeping: true) }
+                if isFocused { select() } else { end(keeping: keepsOnBlur) }
             }
             // Scrolled away, or its group was closed.
-            .onDisappear { end(keeping: true) }
+            .onDisappear { end(keeping: keepsOnBlur) }
             .padding(.vertical, 3)
             // Around the words, which stay where they were.
             .background {
@@ -67,7 +71,7 @@ struct SidebarProjectNameField: View {
                     .padding(.horizontal, -5)
             }
             // A button does not take the keyboard, so a click on one says nothing to the field.
-            .background { OutsideDismissal(isActive: true, onDismiss: { end(keeping: false) }, onOutside: { end(keeping: true) }) }
+            .background { OutsideDismissal(isActive: true, onDismiss: { end(keeping: false) }, onOutside: { end(keeping: keepsOnBlur) }) }
             .accessibilityLabel(label)
     }
 

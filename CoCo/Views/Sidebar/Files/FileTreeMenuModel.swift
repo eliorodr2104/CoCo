@@ -22,6 +22,22 @@ final class FileTreeMenuModel {
         var hasConflicts = false
     }
 
+    /// A file or a folder that is being named in the tree, and is not there yet.
+    struct Draft: Equatable {
+        /// What its row is of. Its path is only its own, and in the folder it is to be made in.
+        let node   : FileTreeNode
+        /// The path of the row it is under.
+        let anchor : String
+        /// Where it was made, once it was.
+        var created: String?
+    }
+
+    /// A rename that the tree does not show yet.
+    struct Move: Equatable {
+        let from: String
+        let to  : String
+    }
+
     private static let editors = [
         ("Xcode", "com.apple.dt.Xcode"),
         ("Visual Studio Code", "com.microsoft.VSCode"),
@@ -36,6 +52,9 @@ final class FileTreeMenuModel {
 
     /// The path of the row whose name is being written.
     var renaming: String?
+
+    private(set) var draft : Draft?
+    private(set) var moving: Move?
 
     private var workspace: GitWorkspace?
     /// The repository's root with every link followed, as the tree's paths are.
@@ -190,36 +209,56 @@ final class FileTreeMenuModel {
 
     // MARK: Files
 
-    func newFile(at node: FileTreeNode) async {
-        guard let name = ask("New File", button: "Create", value: "") else { return }
-
-        do {
-            let url = try FileTreeActions.newFile(named: name, in: folder(of: node))
-            await tree.load()
-            onOpen(url)
-        } catch {
-            report(error)
+    /// Puts a row to be named under `node`: in it for a folder, which opens, and beside it for a file.
+    func beginDraft(at node: FileTreeNode, isFolder: Bool) async {
+        // What was searched for has no folders to be in.
+        if !tree.query.isEmpty {
+            tree.query = ""
+            await tree.reveal(node.path)
         }
+        if node.isFolder, !tree.expanded.contains(node.path) { tree.toggle(node) }
+        let parent = node.isFolder ? node.path : (node.path as NSString).deletingLastPathComponent
+        let path   = "\(parent)/\0\(UUID().uuidString)"
+        draft = Draft(node: FileTreeNode(path: path, name: "", isFolder: isFolder, isHidden: false), anchor: node.path)
     }
 
-    func newFolder(at node: FileTreeNode) async {
-        guard let name = ask("New Folder", button: "Create", value: "") else { return }
+    /// Where the row of the draft goes among `rows`, until what it named is one of them.
+    func draftLine(in rows: [FileTreeRow]) -> (index: Int, row: FileTreeRow)? {
+        guard let draft, let at = rows.firstIndex(where: { $0.node.path == draft.anchor }),
+              !rows.contains(where: { $0.node.path == draft.created })
+        else { return nil }
 
-        do {
-            let url = try FileTreeActions.newFolder(named: name, in: folder(of: node))
-            await tree.load()
-            await tree.reveal(url.path(percentEncoded: false))
-        } catch {
-            report(error)
-        }
+        let anchor = rows[at]
+        var trunks = anchor.trunks
+        if anchor.node.isFolder { trunks.append(at + 1 < rows.count && rows[at + 1].depth > anchor.depth) }
+        return (at + 1, FileTreeRow(node: draft.node, trunks: trunks, isExpanded: false))
     }
 
-    /// The field of `node` is done; a nil name leaves it as it was.
+    /// The path a row is to show: its new one while the tree is behind a rename.
+    func path(of node: FileTreeNode) -> String {
+        moving?.from == node.path ? moving?.to ?? node.path : node.path
+    }
+
+    /// Whether a row takes the place of another, or gives its own up, which is not to be faded.
+    func isSwapping(_ path: String) -> Bool {
+        path == renaming || path == moving?.from || path == moving?.to || path == draft?.node.path || path == draft?.created
+    }
+
+    /// The field of `node` is done; a nil name leaves it as it was, or makes nothing of a draft.
     func endRename(_ node: FileTreeNode, to name: String?) async {
+        if let draft, draft.node.path == node.path {
+            await endDraft(draft, to: name)
+            return
+        }
         // Another row may have its field by now.
         if renaming == node.path { renaming = nil }
         guard let name else { return }
 
+        // The row has the new name from the moment the field is gone.
+        if let shown = try? FileTreeActions.validated(name) {
+            moving = Move(from: node.path, to: "\((node.path as NSString).deletingLastPathComponent)/\(shown)")
+        }
+        defer { if moving?.from == node.path { moving = nil } }
         do {
             try await save(under: node.path)
             let new = try FileTreeActions.rename(URL(filePath: node.path), to: name)
@@ -237,6 +276,31 @@ final class FileTreeMenuModel {
             await tree.load()
             if !moved.contains(where: { $0.id == active }) { await tree.reveal(new.path) }
         } catch {
+            moving = nil
+            report(error)
+        }
+    }
+
+    private func endDraft(_ ended: Draft, to name: String?) async {
+        guard let name else {
+            draft = nil
+            return
+        }
+
+        let folder = (ended.node.path as NSString).deletingLastPathComponent
+        do {
+            let url = ended.node.isFolder
+                ? try FileTreeActions.newFolder(named: name, in: URL(filePath: folder))
+                : try FileTreeActions.newFile(named: name, in: URL(filePath: folder))
+            // The field stays until the tree has the row that takes its place.
+            let made = "\(folder)/\(url.lastPathComponent)"
+            draft?.created = made
+            await tree.load()
+            // One that is hidden has no row to wait for.
+            if draft?.node == ended.node { draft = nil }
+            if ended.node.isFolder { await tree.reveal(made) } else { onOpen(url) }
+        } catch {
+            if draft?.node == ended.node { draft = nil }
             report(error)
         }
     }
@@ -266,11 +330,6 @@ final class FileTreeMenuModel {
             report(error)
         }
         await tree.load()
-    }
-
-    private func folder(of node: FileTreeNode) -> URL {
-        let url = URL(filePath: node.path)
-        return node.isFolder ? url : url.deletingLastPathComponent()
     }
 
     private func isUnder(_ tab: EditorDocument, _ path: String) -> Bool {
@@ -310,19 +369,6 @@ final class FileTreeMenuModel {
     var root: String { tree.root }
 
     // MARK: Asking
-
-    private func ask(_ title: String, button: String, value: String) -> String? {
-        let field = NSTextField(string: value)
-        field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
-        field.placeholderString = "Name"
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.accessoryView = field
-        alert.addButton(withTitle: button)
-        alert.addButton(withTitle: "Cancel")
-        alert.window.initialFirstResponder = field
-        return alert.runModal() == .alertFirstButtonReturn ? field.stringValue : nil
-    }
 
     private func confirm(_ title: String, _ message: String, button: String) -> Bool {
         let alert = NSAlert()

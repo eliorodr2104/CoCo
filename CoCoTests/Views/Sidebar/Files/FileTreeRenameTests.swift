@@ -36,7 +36,12 @@ struct FileTreeRenameTests {
         await model.endRename(folder, to: nil)
         #expect(model.renaming == nil && session.tabs.count == 3)
 
-        await model.endRename(folder, to: "New")
+        let renaming = Task { await model.endRename(folder, to: "New") }
+        await Task.yield()
+        // Not the old name, while the tree is behind.
+        #expect(model.path(of: folder).hasSuffix("/New") && model.isSwapping(folder.path))
+        await renaming.value
+        #expect(model.moving == nil)
         try await wait { session.tabs.allSatisfy { $0.file != nil } }
         #expect(session.tabs.map(\.name).sorted() == ["a.txt", "b.txt", "c.txt"])
         #expect(session.tabs.filter { $0.file?.path.contains("/New/") == true }.count == 2)
@@ -55,7 +60,7 @@ struct FileTreeRenameTests {
         window.isReleasedWhenClosed = false
         defer { window.close() }
         window.contentView = NSHostingView(rootView: FileTreeRowView(
-            row: row, isSelected: false, onPress: {}, onGlance: {},
+            row: row, isSelected: false, onPress: {}, onSecondClick: {}, onGlance: {},
             menu: FileTreeContextMenu(node: row.node, model: model, onOpen: {}, onReveal: {})
         ))
         window.orderFrontRegardless()
@@ -65,6 +70,91 @@ struct FileTreeRenameTests {
         try await wait {
             window.contentView?.layoutSubtreeIfNeeded()
             return (window.firstResponder as? NSTextView)?.selectedRange() == NSRange(location: 0, length: 5)
+        }
+    }
+
+    @Test("A draft is in an opened folder or beside a file, and makes nothing without a name")
+    func drafting() async throws {
+        let project = try ProjectFolder(["Dir/a.txt": "", "b.txt": ""])
+        let session = EditorSession(folder: project.root, files: EditorFileStore())
+        var opened  : [String] = []
+        let model   = FileTreeMenuModel(session: session, git: nil, onOpen: { opened.append($0.lastPathComponent) }, onShowChanges: { _ in }, onGitChanged: {})
+        await session.tree.load()
+        let folder = try #require(session.tree.rows.first { $0.node.name == "Dir" }).node
+
+        await model.beginDraft(at: folder, isFolder: false)
+        try await wait { session.tree.rows.contains { $0.node.name == "a.txt" } }
+        let inside = try #require(model.draftLine(in: session.tree.rows))
+        #expect(inside.index == 1 && inside.row.depth == 1)
+        await model.endRename(inside.row.node, to: nil)
+        #expect(model.draft == nil && session.tree.rows.count == 3)
+
+        let file = try #require(session.tree.rows.first { $0.node.name == "b.txt" }).node
+        await model.beginDraft(at: file, isFolder: true)
+        let beside = try #require(model.draftLine(in: session.tree.rows))
+        #expect(beside.index == 3 && beside.row.depth == 0)
+        await model.endRename(beside.row.node, to: "Sub")
+        #expect(model.draft == nil && session.tree.rows.contains { $0.node.name == "Sub" && $0.node.isFolder })
+        #expect(opened.isEmpty)
+    }
+
+    @Test("Return in the draft's field makes the file and opens it, and leaving it makes nothing")
+    func returnMakes() async throws {
+        let project = try ProjectFolder(["a.txt": ""])
+        let session = EditorSession(folder: project.root, files: EditorFileStore())
+        var opened  : [String] = []
+        let model   = FileTreeMenuModel(session: session, git: nil, onOpen: { opened.append($0.lastPathComponent) }, onShowChanges: { _ in }, onGitChanged: {})
+        await session.tree.load()
+        let file    = try #require(session.tree.rows.first).node
+
+        let window = KeyWindow(contentRect: CGRect(x: -6000, y: -6000, width: 240, height: 40), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = NSHostingView(rootView: DraftRow(tree: session.tree, model: model))
+        window.orderFrontRegardless()
+        window.contentView?.layoutSubtreeIfNeeded()
+        // The row comes to a view that is on screen, as in the sidebar.
+        await model.beginDraft(at: file, isFolder: false)
+        try await wait {
+            window.contentView?.layoutSubtreeIfNeeded()
+            return window.firstResponder is NSTextView
+        }
+        let editor = try #require(window.firstResponder as? NSTextView)
+        editor.insertText("made.txt", replacementRange: editor.selectedRange())
+        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        try await wait { opened == ["made.txt"] }
+        #expect(FileManager.default.fileExists(atPath: project.url("made.txt").path(percentEncoded: false)))
+
+        // Left by anything but Return, it makes nothing.
+        await model.beginDraft(at: file, isFolder: false)
+        try await wait {
+            window.contentView?.layoutSubtreeIfNeeded()
+            return (window.firstResponder as? NSTextView)?.string == ""
+        }
+        (window.firstResponder as? NSTextView)?.insertText("left.txt", replacementRange: NSRange(location: 0, length: 0))
+        window.makeFirstResponder(nil)
+        try await wait {
+            window.contentView?.layoutSubtreeIfNeeded()
+            return model.draft == nil
+        }
+        #expect(!FileManager.default.fileExists(atPath: project.url("left.txt").path(percentEncoded: false)))
+    }
+
+    private struct DraftRow: View {
+
+        let tree : FileTreeModel
+        let model: FileTreeMenuModel
+
+        var body: some View {
+            VStack {
+                if let line = model.draftLine(in: tree.rows) {
+                    FileTreeRowView(
+                        row: line.row, isSelected: false, onPress: {}, onSecondClick: {}, onGlance: {},
+                        menu: FileTreeContextMenu(node: line.row.node, model: model, onOpen: {}, onReveal: {})
+                    )
+                }
+            }
+            .frame(width: 240, height: 40)
         }
     }
 

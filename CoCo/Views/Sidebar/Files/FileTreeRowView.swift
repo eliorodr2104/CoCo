@@ -51,7 +51,11 @@ struct FileTreeRowView: View {
         return isHovered ? 0.05 : 0
     }
 
-    private var isRenaming: Bool { menu.model.renaming == node.path }
+    private var isDraft: Bool { menu.model.draft?.node.path == node.path }
+
+    private var isRenaming: Bool { menu.model.renaming == node.path || isDraft }
+
+    private var name: String { (menu.model.path(of: node) as NSString).lastPathComponent }
 
     var body: some View {
         Group {
@@ -68,10 +72,12 @@ struct FileTreeRowView: View {
         HStack(spacing: 0) {
             mark.accessibilityHidden(true)
             SidebarProjectNameField(
-                name    : node.name,
-                font    : .system(size: 13),
-                label   : node.isFolder ? "Folder name" : "File name",
-                selected: Self.selectedLength(of: node)
+                name       : node.name,
+                font       : .system(size: 13),
+                label      : node.isFolder ? "Folder name" : "File name",
+                selected   : Self.selectedLength(of: node),
+                // What is not there yet is made by Return alone.
+                keepsOnBlur: !isDraft
             ) { name in
                 Task { await menu.model.endRename(node, to: name) }
             }
@@ -104,7 +110,7 @@ struct FileTreeRowView: View {
         } label: {
             HStack(spacing: 0) {
                 mark
-                Text(node.name)
+                Text(name)
                     .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
                     .foregroundStyle(node.isHidden ? AnyShapeStyle(SidebarInk.quiet) : AnyShapeStyle(.primary))
                     .truncationMode(.middle)
@@ -153,9 +159,9 @@ struct FileTreeRowView: View {
             onPress()
             return .handled
         }
-        .help(folder.map { $0.isEmpty ? node.name : "\($0)/\(node.name)" } ?? node.name)
+        .help(folder.map { $0.isEmpty ? name : "\($0)/\(name)" } ?? name)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(node.name)
+        .accessibilityLabel(name)
         .accessibilityValue(
             [node.isFolder ? (row.isExpanded ? "Expanded" : "Collapsed") : folder, AgentDot.words(for: light)]
                 .compactMap(\.self).joined(separator: ", ")
@@ -189,7 +195,7 @@ struct FileTreeRowView: View {
     }
 
     private var icon: some View {
-        let spec = FileExtensionIcon.spec(forExtension: (node.name as NSString).pathExtension)
+        let spec = FileExtensionIcon.spec(forExtension: (name as NSString).pathExtension)
 
         return Image(systemName: node.isFolder ? "folder" : spec.symbolName)
             .font(.system(size: 11.5, weight: .medium))
