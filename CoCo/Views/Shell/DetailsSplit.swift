@@ -51,6 +51,7 @@ private struct Surroundings: ViewModifier {
             .environment(\.departureMarks, outer.departureMarks)
             .environment(\.cocoTheme, outer.cocoTheme)
             .environment(\.editorTypography, outer.editorTypography)
+            .environment(\.editorPreferences, outer.editorPreferences)
             .environment(\.editorGrammars, outer.editorGrammars)
             .tint(Color(outer.cocoTheme.accentColorName))
     }

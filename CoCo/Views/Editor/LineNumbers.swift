@@ -22,12 +22,18 @@ final class LineNumbers: NSView {
     private static let margins: (before: CGFloat, after: CGFloat) = (breakpointLane.upperBound, 12)
     /// There is room for so many from the start, for the text to stay where it is as its tenth line comes.
     private static let digits = 3
+    /// How far the button goes past the end of the number.
+    private static let overhang: CGFloat = 3
     private static let morph: TimeInterval = 0.16
 
     /// The text's. Theirs is a little smaller, as in the chat.
     var codeFont = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+    /// Without them there is still a place for the bars and the button.
+    var showsNumbers = true
     /// What is behind them, where the text could be.
     var ground: NSColor?
+    /// Behind the line with the caret, which `ground` covers.
+    var currentLine: NSColor?
     /// The characters of the lines that have a bar.
     var bars: () -> [(range: NSRange, color: NSColor)] = { [] }
 
@@ -81,8 +87,9 @@ final class LineNumbers: NSView {
 
     /// What they take up, with this many lines.
     func width(for count: Int) -> CGFloat {
-        let digit = ("0" as NSString).size(withAttributes: [.font: font]).width
-        return (Self.margins.before + digit * CGFloat(max(String(count).count, Self.digits)) + Self.margins.after).rounded(.up)
+        let digit  = ("0" as NSString).size(withAttributes: [.font: font]).width
+        let column = showsNumbers ? digit * CGFloat(max(String(count).count, Self.digits)) : LineButton.side - Self.overhang
+        return (Self.margins.before + column + Self.margins.after).rounded(.up)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -95,8 +102,12 @@ final class LineNumbers: NSView {
         }
         let font   = font
         let carets = carets
-        for line in layout.linesStartingAt(max(part.minY, 0), until: part.maxY) where buttons[line.index] == nil {
-            guard let (number, place) = number(of: line, in: font, carets: carets) else { continue }
+        for line in layout.linesStartingAt(max(part.minY, 0), until: part.maxY) {
+            if ground != nil, let currentLine, carets.contains(line.index) {
+                currentLine.setFill()
+                CGRect(x: 0, y: line.yPos, width: bounds.width, height: line.height).intersection(part).fill(using: .sourceOver)
+            }
+            guard buttons[line.index] == nil, let (number, place) = number(of: line, in: font, carets: carets) else { continue }
 
             number.draw(at: place.origin)
         }
@@ -124,7 +135,7 @@ final class LineNumbers: NSView {
         in font: NSFont,
         carets : Set<Int>
     ) -> (text: NSAttributedString, place: CGRect)? {
-        guard let row = line.data.lineFragments.first?.data else { return nil }
+        guard showsNumbers, let row = line.data.lineFragments.first?.data else { return nil }
 
         let text = NSAttributedString(
             string    : "\(line.index + 1)",
@@ -189,7 +200,7 @@ final class LineNumbers: NSView {
     private func place(of line: TextLineStorage<TextLine>.TextLinePosition) -> CGRect {
         let height = line.data.lineFragments.first?.data.scaledHeight ?? line.height
         let side   = LineButton.side
-        return CGRect(x: bounds.maxX - Self.margins.after - side + 3, y: line.yPos + (height - side) / 2, width: side, height: side)
+        return CGRect(x: bounds.maxX - Self.margins.after - side + Self.overhang, y: line.yPos + (height - side) / 2, width: side, height: side)
     }
 
     /// They go along with their lines, which move as the text above them is edited.

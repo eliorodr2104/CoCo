@@ -59,14 +59,9 @@ struct CoCoSettingsView: View {
         }
         .environment(\.cocoTheme, services.activeTheme)
         .environment(\.terminalRegistry, services.terminals)
-        .environment(
-            \.editorTypography,
-            EditorTypography(
-                family     : services.activeEditorFontFamily,
-                size       : services.activeEditorFontSize,
-                lineSpacing: services.activeEditorLineSpacingPts
-            )
-        )
+        .environment(\.editorTypography, services.editorTypography)
+        .environment(\.editorPreferences, services.appPreferences.editor)
+        .environment(\.editorGrammars, BundledGrammars())
         .tint(Color(services.activeTheme.accentColorName))
         .frame(
             minWidth   : 820,
@@ -101,6 +96,7 @@ struct CoCoSettingsView: View {
         case .appearance:  AppearanceSettingsView(services: services)
         case .shortcuts:   ShortcutsSettingsView(services: services, isAskingToReset: $isAskingToResetShortcuts)
         case .voice:       VoiceTranscriptSettingsView(services: services)
+        case .editor:      EditorSettingsView(services: services)
         case .projects:    ProjectsSettingsView(services: services)
         case .git:         GitSettingsView(services: services)
         case .providers:   ProviderSettingsView(services: services) { providers = $0 }

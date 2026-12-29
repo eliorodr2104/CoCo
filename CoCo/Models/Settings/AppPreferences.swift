@@ -55,6 +55,7 @@ nonisolated struct AppPreferences: Sendable, Hashable, Codable {
     var prefersIsolatedPreview = false
     /// The agents the person turned off. Every other one is on, those that come with a later version too.
     var disabledProviders     : Set<ModelProvider> = []
+    var editor                = EditorPreferences()
 
     init() {}
 
@@ -69,5 +70,6 @@ nonisolated struct AppPreferences: Sendable, Hashable, Codable {
         // By name, for one that only another version knows not to cost the rest.
         let disabled = try values.decodeIfPresent([String].self, forKey: .disabledProviders) ?? []
         disabledProviders = Set(disabled.compactMap(ModelProvider.init))
+        editor = try values.decodeIfPresent(EditorPreferences.self, forKey: .editor) ?? EditorPreferences()
     }
 }

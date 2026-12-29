@@ -104,11 +104,11 @@ final class DiffTextView: NSTextView {
     // MARK: Content
 
     /// Another file starts at its top; the same one, changed, stays where the reader is.
-    func show(_ document: DiffDocument, family: EditorFontFamily, pointSize: CGFloat) {
-        guard document != self.document || family.nsFont(size: pointSize) != codeFont else { return }
+    func show(_ document: DiffDocument, family: EditorFontFamily, pointSize: CGFloat, usesLigatures: Bool = true) {
+        guard document != self.document || family.nsFont(size: pointSize, usesLigatures: usesLigatures) != codeFont else { return }
 
         let isOther = document.path != self.document?.path
-        let layout  = DiffTextLayout(document, family: family, pointSize: pointSize)
+        let layout  = DiffTextLayout(document, family: family, pointSize: pointSize, usesLigatures: usesLigatures)
         take(layout)
         taking      = nil
         hovered     = nil

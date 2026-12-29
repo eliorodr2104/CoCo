@@ -5,6 +5,7 @@ nonisolated enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
     case appearance
     case shortcuts
     case voice
+    case editor
     case projects
     case git
     case providers
@@ -23,7 +24,7 @@ nonisolated enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
     var group: SettingsGroup {
         switch self {
         case .general, .appearance, .shortcuts, .voice:       .app
-        case .projects, .git:                                 .code
+        case .editor, .projects, .git:                        .code
         case .providers, .mcpTools, .browser, .permissions:   .agents
         case .about:                                          .info
         }
@@ -35,6 +36,7 @@ nonisolated enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
         case .appearance:  "Appearance"
         case .shortcuts:   "Shortcuts"
         case .voice:       "Voice & Transcript"
+        case .editor:      "Editor"
         case .projects:    "Projects"
         case .git:         "Git & Worktrees"
         case .providers:   "Providers"
@@ -51,6 +53,7 @@ nonisolated enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
         case .appearance:  "paintpalette"
         case .shortcuts:   "keyboard"
         case .voice:       "mic"
+        case .editor:      "curlybraces"
         case .projects:    "folder"
         case .git:         "arrow.triangle.branch"
         case .providers:   "cpu"
@@ -64,9 +67,10 @@ nonisolated enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
     var subtitle: String {
         switch self {
         case .general:     "Sending, new chats and your usage history."
-        case .appearance:  "Light or dark, a theme, and the font your code is set in."
+        case .appearance:  "Light or dark, and a theme."
         case .shortcuts:   "The keys for CoCo’s own actions."
         case .voice:       "How a chat reads, and dictation."
+        case .editor:      "The font your code is set in, and how files look and indent."
         case .projects:    "Your folders, and what each one does its own way."
         case .git:         "How a chat’s Details show changes and worktrees."
         case .providers:   "The agents on this Mac, and how CoCo starts them."

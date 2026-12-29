@@ -223,7 +223,12 @@ struct EditorCommentCard: View {
             CommentReplyView(
                 text     : reply,
                 width    : boxWidth - 2 * (Self.margin + Self.padding),
-                style    : TranscriptStyle(bodyPointSize: 13, codeFontFamily: style.typography.family, theme: style.theme),
+                style    : TranscriptStyle(
+                    bodyPointSize : 13,
+                    codeFontFamily: style.typography.family,
+                    usesLigatures : style.typography.usesLigatures,
+                    theme         : style.theme
+                ),
                 isGrowing: comment.isAnswering,
                 isPulled : isPulled,
                 onOpen   : comments.onOpenLink

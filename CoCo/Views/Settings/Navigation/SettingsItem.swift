@@ -9,9 +9,6 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
 
     case appearanceMode
     case theme
-    case codeFont
-    case codeSize
-    case codeLineSpacing
 
     case shortcut(ShortcutAction)
 
@@ -19,6 +16,16 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
     case toolSteps
     case bodyTextSize
     case voiceInput
+
+    case codeFont
+    case codeSize
+    case codeLineSpacing
+    case ligatures
+    case tabWidth
+    case indentWithSpaces
+    case softWrap
+    case lineNumbers
+    case invisibles
 
     case knownProjects
     case projectOverrides
@@ -54,9 +61,10 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
 
     static let all: [SettingsItem] = [
         .sendWithCommandReturn, .usageOnNewChat, .usageHistory, .importedSessions, .guidedSetup,
-        .appearanceMode, .theme, .codeFont, .codeSize, .codeLineSpacing,
+        .appearanceMode, .theme,
     ] + ShortcutAction.allCases.map(SettingsItem.shortcut) + [
         .timestamps, .toolSteps, .bodyTextSize, .voiceInput,
+        .codeFont, .codeSize, .codeLineSpacing, .ligatures, .tabWidth, .indentWithSpaces, .softWrap, .lineNumbers, .invisibles,
         .knownProjects, .projectOverrides, .findProjects,
         .detailsComparison, .worktreeBase, .worktreeFolder, .diffLayout, .worktrees,
     ] + ModelProvider.allCases.map(SettingsItem.agent) + [
@@ -72,9 +80,11 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
     var tab: SettingsTab {
         switch self {
         case .sendWithCommandReturn, .usageOnNewChat, .usageHistory, .importedSessions, .guidedSetup: .general
-        case .appearanceMode, .theme, .codeFont, .codeSize, .codeLineSpacing:                         .appearance
+        case .appearanceMode, .theme:                                                                 .appearance
         case .shortcut:                                                                               .shortcuts
         case .timestamps, .toolSteps, .bodyTextSize, .voiceInput:                                     .voice
+        case .codeFont, .codeSize, .codeLineSpacing, .ligatures,
+             .tabWidth, .indentWithSpaces, .softWrap, .lineNumbers, .invisibles:                      .editor
         case .knownProjects, .projectOverrides, .findProjects:                                        .projects
         case .detailsComparison, .worktreeBase, .worktreeFolder, .diffLayout, .worktrees:             .git
         case .agent, .proxyServer, .proxyKey, .proxyConnection, .proxyManagementKey:                  .providers
@@ -94,14 +104,20 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
         case .guidedSetup:           "Guided setup"
         case .appearanceMode:        "Mode"
         case .theme:                 "Theme"
-        case .codeFont:              "Code font"
-        case .codeSize:              "Code size"
-        case .codeLineSpacing:       "Code line spacing"
         case .shortcut(let action):  action.title
         case .timestamps:            "Show message timestamps"
         case .toolSteps:             "Expand tool steps automatically"
         case .bodyTextSize:          "Body text size"
         case .voiceInput:            "Voice input"
+        case .codeFont:              "Code font"
+        case .codeSize:              "Code size"
+        case .codeLineSpacing:       "Code line spacing"
+        case .ligatures:             "Font ligatures"
+        case .tabWidth:              "Tab width"
+        case .indentWithSpaces:      "Indent with spaces"
+        case .softWrap:              "Soft wrap"
+        case .lineNumbers:           "Show line numbers"
+        case .invisibles:            "Show invisibles"
         case .knownProjects:         "Known Projects"
         case .projectOverrides:      "Project Overrides"
         case .findProjects:          "Find my projects"
@@ -140,14 +156,20 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
         case .guidedSetup:           "onboarding set up agents welcome"
         case .appearanceMode:        "light dark system night appearance"
         case .theme:                 "color colour palette accent " + CoCoTheme.allCases.map(\.title).joined(separator: " ")
-        case .codeFont:              "editor typeface family monospaced"
-        case .codeSize:              "editor font points"
-        case .codeLineSpacing:       "editor font leading height"
         case .shortcut:              "keyboard key binding hotkey"
         case .timestamps:            "time clock transcript"
         case .toolSteps:             "disclosure collapse transcript"
         case .bodyTextSize:          "font points transcript zoom"
         case .voiceInput:            "dictation microphone speech"
+        case .codeFont:              "typeface family monospaced"
+        case .codeSize:              "font points"
+        case .codeLineSpacing:       "font leading height"
+        case .ligatures:             "code arrows operators symbols JetBrains Mono Fira Code"
+        case .tabWidth:              "indentation columns size"
+        case .indentWithSpaces:      "indentation tabs"
+        case .softWrap:              "long lines word wrapping horizontal scroll"
+        case .lineNumbers:           "gutter"
+        case .invisibles:            "whitespace spaces tabs hidden characters"
         case .knownProjects:         "folder repository remote"
         case .projectOverrides:      "inherit scope reset preferred provider"
         case .findProjects:          "discover folder add"

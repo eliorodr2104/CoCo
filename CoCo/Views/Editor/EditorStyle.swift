@@ -2,15 +2,16 @@
 import AppKit
 import SwiftUI
 
-/// How the editor is to look: the theme, light or dark, and the person's own font.
+/// How the editor is to look: the theme, light or dark, the person's own font, and what they have it show.
 nonisolated struct EditorStyle: Sendable, Hashable {
 
     let theme     : CoCoTheme
     let appearance: ColorScheme
     let typography: EditorTypography
+    var preferences = EditorPreferences()
 
     var palette: EditorPalette { EditorThemeMapper.palette(for: theme, appearance: appearance) }
-    var font   : NSFont { typography.family.nsFont(size: CGFloat(typography.size)) }
+    var font   : NSFont { typography.font() }
 
     /// A line is as tall as it is in a block of code in the chat, which is a whole number of points.
     var lineHeight: CGFloat { NSLayoutManager().defaultLineHeight(for: font) + typography.lineSpacing }

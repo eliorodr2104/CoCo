@@ -38,7 +38,7 @@ struct SettingsSearchTests {
         }
         // Another word for it, and the name of its pane to say which.
         #expect(SettingsSearch("dictation").matches.contains { $0.items.contains(.voiceInput) })
-        #expect(SettingsSearch("appearance size").matches.map(\.items) == [[.codeSize]])
+        #expect(SettingsSearch("editor points").matches.map(\.items) == [[.codeSize]])
         #expect(SettingsSearch("staged").matches.map(\.items) == [[.detailsComparison]])
         #expect(SettingsSearch("git folder").matches.contains { $0.items.contains(.worktreeFolder) })
     }

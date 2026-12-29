@@ -97,7 +97,13 @@ struct DiffCodeView: View {
     private func layOut() async {
         guard width > 0 else { return }
 
-        let layout = await DiffTextLayout.laidOut(document, family: typography.family, pointSize: typography.diffPointSize, width: width)
+        let layout = await DiffTextLayout.laidOut(
+            document,
+            family       : typography.family,
+            pointSize    : typography.diffPointSize,
+            usesLigatures: typography.usesLigatures,
+            width        : width
+        )
         guard !Task.isCancelled else { return }
 
         laidOut    = layout

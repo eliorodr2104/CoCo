@@ -28,6 +28,8 @@ final class EditorRows: TextLayoutManagerRenderDelegate {
     var onLayout  : () -> Void = {}
     /// Whose rows they are.
     weak var layout: TextLayoutManager?
+    /// How wide the widest row was that was made since this was last none.
+    var widest    : CGFloat = 0
 
     /// The line that is being made.
     private let line = NSTextStorage()
@@ -67,6 +69,7 @@ final class EditorRows: TextLayoutManagerRenderDelegate {
         if markedRanges == nil { made.insert(textLine.id) } else { made.remove(textLine.id) }
         textLine.lineFragments.removeAll()
         for row in rows {
+            defer { widest = max(widest, row.data.width) }
             if !isSame {
                 row.data.scaledHeight = max(height, (row.data.scaledHeight - 0.01).rounded(.up))
                 if rows.count > 1, let text = Self.text(of: row.data) {

@@ -120,14 +120,8 @@ struct ShellView: View {
         .departureMark(departure.marks.window)
         .environment(\.departureMarks, departure.marks)
         .environment(\.cocoTheme, services.activeTheme)
-        .environment(
-            \.editorTypography,
-            EditorTypography(
-                family     : services.activeEditorFontFamily,
-                size       : services.activeEditorFontSize,
-                lineSpacing: services.activeEditorLineSpacingPts
-            )
-        )
+        .environment(\.editorTypography, services.editorTypography)
+        .environment(\.editorPreferences, services.appPreferences.editor)
         .environment(\.editorGrammars, BundledGrammars())
         .tint(Color(services.activeTheme.accentColorName))
         .onChange(of: services.isOnboardingPresented) { _, isPresented in

@@ -50,7 +50,7 @@ struct DiffLinesView: NSViewRepresentable {
         context.coordinator.theme = theme
         text.changes = changes
         text.accent  = NSColor(Color(theme.accentColorName).legible(in: colorScheme, on: theme))
-        text.show(document, family: typography.family, pointSize: typography.diffPointSize)
+        text.show(document, family: typography.family, pointSize: typography.diffPointSize, usesLigatures: typography.usesLigatures)
         // Those are of the file that is looked at. One that closes meanwhile keeps its own, and its height with them.
         if changes.selectedPath == document.path { text.show(reviewed: reviewed, notes: notes) }
     }

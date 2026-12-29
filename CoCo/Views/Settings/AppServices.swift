@@ -87,8 +87,14 @@ final class AppServices {
     @ObservationIgnored
     private(set) var restoration: Task<Void, Never>?
 
-    var activeEditorLineSpacingPts: CGFloat {
-        activeEditorLineSpacing.points
+    /// The font of all code. What is set of it in onboarding too is kept with that, and the rest in `appPreferences`.
+    var editorTypography: EditorTypography {
+        EditorTypography(
+            family       : activeEditorFontFamily,
+            size         : activeEditorFontSize,
+            lineSpacing  : activeEditorLineSpacing.points,
+            usesLigatures: appPreferences.editor.usesLigatures
+        )
     }
 
     var preferredColorScheme: ColorScheme? {

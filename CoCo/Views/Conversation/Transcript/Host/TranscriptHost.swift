@@ -89,6 +89,7 @@ struct TranscriptHost: NSViewRepresentable {
             codeFontFamily     : editorTypography.family,
             customCodePointSize: CGFloat(editorTypography.size),
             codeLineSpacing    : editorTypography.lineSpacing,
+            usesLigatures      : editorTypography.usesLigatures,
             theme              : theme
         )
         if controller.style != style { controller.style = style }

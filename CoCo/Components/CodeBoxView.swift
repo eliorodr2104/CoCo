@@ -47,9 +47,7 @@ struct CodeBoxView: View {
         CodeLanguageStyle.spec(for: language)
     }
 
-    private var codeFont: NSFont {
-        typography.family.nsFont(size: CGFloat(typography.size))
-    }
+    private var codeFont: NSFont { typography.font() }
 
     private var copyColor: Color {
         isCopied ? .green : isCopyHovered ? .primary : .secondary

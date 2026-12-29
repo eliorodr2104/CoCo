@@ -26,6 +26,35 @@ struct PreferencesStoreTests {
         #expect(newer.disabledProviders == [.codex] && newer.showsUsageOnNewChat)
     }
 
+    @Test("The editor's settings come back, and a file without them, or with a width there is not, has the defaults")
+    func editorPreferences() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "coco-editor-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "preferences.json")
+
+        var preferences = AppPreferences()
+        preferences.editor.usesLigatures     = false
+        preferences.editor.tabWidth          = 2
+        preferences.editor.indentsWithSpaces = false
+        preferences.editor.wrapsLines        = false
+        preferences.editor.showsLineNumbers  = false
+        preferences.editor.showsInvisibles   = true
+        try await PreferencesStore(fileURL: file).saveApp(preferences)
+        let reloaded = PreferencesStore(fileURL: file)
+        await reloaded.load()
+        #expect(await reloaded.appPreferences() == preferences)
+
+        func editor(_ json: String) throws -> EditorPreferences {
+            try JSONDecoder().decode(AppPreferences.self, from: Data(json.utf8)).editor
+        }
+        // As the editor was before there was anything to set.
+        let old = try editor(#"{"showsUsageOnNewChat":true}"#)
+        #expect(old == EditorPreferences() && old.step == "    ")
+        #expect(old.usesLigatures && old.wrapsLines && old.showsLineNumbers && !old.showsInvisibles)
+        let some = try editor(#"{"editor":{"tabWidth":0,"wrapsLines":false}}"#)
+        #expect(some.tabWidth == 4 && !some.wrapsLines && some.showsLineNumbers)
+    }
+
     @Test("Persists device settings and project overrides with ResolvedSetting provenance")
     func persistsAndResolvesOverrides() async throws {
         let tempDir = FileManager.default.temporaryDirectory

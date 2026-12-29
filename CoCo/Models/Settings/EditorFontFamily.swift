@@ -41,9 +41,18 @@ nonisolated enum EditorFontFamily: String, CaseIterable, Sendable, Codable, Iden
         postScriptName.map { NSFont(name: $0, size: 12) != nil } ?? true
     }
 
-    func nsFont(size: CGFloat) -> NSFont {
-        postScriptName.flatMap { NSFont(name: $0, size: size) }
+    func nsFont(size: CGFloat, usesLigatures: Bool = true) -> NSFont {
+        let font = postScriptName.flatMap { NSFont(name: $0, size: size) }
             ?? .monospacedSystemFont(ofSize: size, weight: .regular)
+        guard !usesLigatures else { return font }
+
+        return NSFont(descriptor: font.fontDescriptor.addingAttributes([.featureSettings: Self.withoutLigatures]), size: size) ?? font
     }
+
+    /// Code fonts join signs as contextual alternates, which the text's own `ligature` attribute leaves on.
+    private static let withoutLigatures: [[NSFontDescriptor.FeatureKey: Int]] = [
+        [.typeIdentifier: kLigaturesType, .selectorIdentifier: kCommonLigaturesOffSelector],
+        [.typeIdentifier: kContextualAlternatesType, .selectorIdentifier: kContextualAlternatesOffSelector],
+    ]
 }
 #endif

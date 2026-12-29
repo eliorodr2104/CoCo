@@ -36,11 +36,6 @@ struct ChatPane: View {
     var body: some View {
         let activeProjectID = sidebar.selectedContext?.project.id ?? sidebar.draftProjectID
         let effectivePreferences = services.effectivePreferences(for: activeProjectID)
-        let editorTypography = EditorTypography(
-            family     : services.activeEditorFontFamily,
-            size       : services.activeEditorFontSize,
-            lineSpacing: services.activeEditorLineSpacingPts
-        )
 
         let terminalScope = model.terminalScope
         let hasTerminal   = !model.showsSample && terminals.card(in: terminalScope) != nil
@@ -59,7 +54,7 @@ struct ChatPane: View {
                             topInset        : toolbarHeight,
                             bottomInset     : height,
                             preferences     : effectivePreferences,
-                            editorTypography: editorTypography,
+                            editorTypography: services.editorTypography,
                             theme           : services.activeTheme
                         )
                     }

@@ -123,7 +123,7 @@ struct AttachmentCard: View {
                         .frame(height: 11, alignment: .leading)
                 }
             }
-            .font(Font(typography.family.nsFont(size: 9) as CTFont))
+            .font(Font(typography.font(size: 9) as CTFont))
             .foregroundStyle(.primary.opacity(0.8))
             .accessibilityHidden(true)
         }

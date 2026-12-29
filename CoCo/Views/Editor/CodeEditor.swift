@@ -17,11 +17,14 @@ struct CodeEditor: NSViewRepresentable {
     @Environment(\.editorTypography)
     private var typography
 
+    @Environment(\.editorPreferences)
+    private var preferences
+
     @Environment(\.editorGrammars)
     private var grammars
 
     private var style: EditorStyle {
-        EditorStyle(theme: theme, appearance: colorScheme, typography: typography)
+        EditorStyle(theme: theme, appearance: colorScheme, typography: typography, preferences: preferences)
     }
 
     func makeNSView(context: Context) -> CodeEditorHost {

@@ -13,6 +13,7 @@ nonisolated struct TranscriptStyle: Sendable, Hashable {
     var codeFontFamily     : EditorFontFamily
     var customCodePointSize: CGFloat?
     var codeLineSpacing    : CGFloat
+    var usesLigatures      : Bool
     var theme              : CoCoTheme
 
     init(
@@ -24,6 +25,7 @@ nonisolated struct TranscriptStyle: Sendable, Hashable {
         codeFontFamily     : EditorFontFamily = .sfMono,
         customCodePointSize: CGFloat? = nil,
         codeLineSpacing    : CGFloat = 0,
+        usesLigatures      : Bool = true,
         theme              : CoCoTheme = .graphite
     ) {
         self.bodyPointSize       = max(10, bodyPointSize)
@@ -34,6 +36,7 @@ nonisolated struct TranscriptStyle: Sendable, Hashable {
         self.codeFontFamily      = codeFontFamily
         self.customCodePointSize = customCodePointSize.map { max(10, $0) }
         self.codeLineSpacing     = max(0, codeLineSpacing)
+        self.usesLigatures       = usesLigatures
         self.theme               = theme
     }
 
@@ -52,12 +55,12 @@ nonisolated struct TranscriptStyle: Sendable, Hashable {
     }
 
     func codeFont(ofSize size: CGFloat? = nil) -> NSFont {
-        codeFontFamily.nsFont(size: size ?? codePointSize)
+        codeFontFamily.nsFont(size: size ?? codePointSize, usesLigatures: usesLigatures)
     }
 
     /// The same code typography, for the SwiftUI views a row hosts.
     var editorTypography: EditorTypography {
-        EditorTypography(family: codeFontFamily, size: Int(codePointSize), lineSpacing: codeLineSpacing)
+        EditorTypography(family: codeFontFamily, size: Int(codePointSize), lineSpacing: codeLineSpacing, usesLigatures: usesLigatures)
     }
 
     var captionPointSize: CGFloat { max(10, bodyPointSize - 3) }

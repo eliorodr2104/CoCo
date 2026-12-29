@@ -142,6 +142,15 @@ final class EditorDocument: Identifiable {
         }
     }
 
+    /// A text that is in no file, to see how one looks. Nothing can be typed in it.
+    convenience init(sample text: String, named name: String) {
+        self.init(url: URL(filePath: name), folder: URL(filePath: "/"), files: EditorFileStore())
+        language   = EditorLanguage(fileNamed: name)
+        isWritable = false
+        apply([TextEdit(range: NSRange(location: 0, length: 0), text: text)])
+        phase      = .open
+    }
+
     isolated deinit {
         diskCheck?.cancel()
         placing?.cancel()

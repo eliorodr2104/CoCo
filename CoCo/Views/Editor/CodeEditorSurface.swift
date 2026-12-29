@@ -11,9 +11,10 @@ final class CodeEditorSurface: EditorSurface {
 
     /// How much of a text is looked at for the way it is indented.
     private static let sampleLength = 20_000
-    private static let tabColumns   = 4
     /// Over the first line, under the last, and after the longest.
     private static let margin: CGFloat = 8
+    /// After the longest where lines are not broken, for the caret to be in sight as what is typed makes it longer.
+    private static let reach : CGFloat = 32
 
     var view: NSView { scroll }
 
@@ -25,10 +26,12 @@ final class CodeEditorSurface: EditorSurface {
     /// The light around what others have just written.
     private let lights     : HunkMarks
     private let highlighter: CodeHighlighter
+    private let viewport   : EditorViewport
+    private let invisibles = EditorInvisibles()
     private let language   : EditorLanguage
     private let isPreview  : Bool
     /// One step of indentation, as the text has it.
-    private let step       : (text: String, width: Int)
+    private var step       : (text: String, width: Int)
     private lazy var marks = SearchMarks(textView)
 
     private weak var search  : EditorSearch?
@@ -60,24 +63,26 @@ final class CodeEditorSurface: EditorSurface {
         grammars: (any EditorGrammarRegistry)?
     ) {
         let language = document.language
+        // Code is hard to follow in a narrow place with its lines broken; words are not.
+        let wraps    = document.isPreview ? !language.isCode : style.preferences.wrapsLines
         let textView = CodeTextView(
             string              : "",
             font                : style.font,
             lineHeightMultiplier: style.lineHeightMultiple,
-            // Code is hard to follow in a narrow place with its lines broken; words are not.
-            wrapLines           : !document.isPreview || !language.isCode,
+            wrapLines           : wraps,
             isEditable          : document.isWritable && !document.isPreview
         )
         self.textView = textView
         self.language = language
         self.style    = style
+        viewport    = EditorViewport(textView)
         numbers     = LineNumbers(textView)
         let lights  = HunkMarks(document, under: textView, style: style)
         self.lights = lights
         cards       = LineCards(document, over: textView, in: scroll, style: style) { lights.color(of: $0) }
         highlighter = CodeHighlighter(storage: document.storage, language: language, grammars: grammars)
         isPreview   = document.isPreview
-        step        = Self.step(of: document.storage.mutableString)
+        step        = Self.step(of: document.storage.mutableString, or: style.preferences)
         search      = document.search
         self.document = document
 
@@ -91,6 +96,7 @@ final class CodeEditorSurface: EditorSurface {
         cards.onHeight = { [weak self] in self?.arrange() }
         rows.height    = style.lineHeight
         rows.layout    = textView.layoutManager
+        textView.layoutManager.delegate = viewport
         textView.takeGrowth = { [weak rows] in rows?.takeGrowth() ?? 0 }
         textView.typingAttributes = [.font: style.font]
         textView.layoutManager.renderDelegate = rows
@@ -100,7 +106,6 @@ final class CodeEditorSurface: EditorSurface {
 
         scroll.documentView          = textView
         scroll.hasVerticalScroller   = true
-        scroll.hasHorizontalScroller = !textView.wrapLines
         scroll.autohidesScrollers    = true
         // The search is at the very top, and the text a little under it.
         scroll.automaticallyAdjustsContentInsets = false
@@ -151,9 +156,11 @@ final class CodeEditorSurface: EditorSurface {
         if textView.isEditable != isEditable { textView.isEditable = isEditable }
         guard style != self.style else { return }
 
-        let isOtherSize = style.typography != self.style.typography
+        let isOtherSize = style.typography != self.style.typography || style.preferences != self.style.preferences
+        if style.preferences != self.style.preferences { step = Self.step(of: textView.textStorage.mutableString, or: style.preferences) }
         self.style = style
         keepTop {
+            if isOtherSize { rows.widest = 0 }
             dress()
             guard isOtherSize else { return }
 
@@ -289,6 +296,7 @@ final class CodeEditorSurface: EditorSurface {
 
     /// Puts what goes with the lines where they are.
     private func arrange() {
+        if isWidened { placeNumbers() }
         // Whoever asks for a layout in the middle of one is not heard. To stay in place may bring other lines into sight, and
         // with them other cards.
         for _ in 0..<3 {
@@ -302,7 +310,7 @@ final class CodeEditorSurface: EditorSurface {
 
     private func noteLayout() {
         numbers.needsDisplay = true
-        if !cards.isEmpty || !lights.isEmpty || rows.growth != 0 { view.superview?.needsLayout = true }
+        if !cards.isEmpty || !lights.isEmpty || rows.growth != 0 || isWidened { view.superview?.needsLayout = true }
     }
 
     /// Has what is in sight not move as the lines above it turn out to be higher than they were taken for. Returns whether
@@ -634,7 +642,7 @@ final class CodeEditorSurface: EditorSurface {
         let palette   = style.palette
         let paragraph = NSMutableParagraphStyle()
         paragraph.tabStops           = []
-        paragraph.defaultTabInterval = CGFloat(Self.tabColumns) * (" " as NSString).size(withAttributes: [.font: style.font]).width
+        paragraph.defaultTabInterval = CGFloat(style.preferences.tabWidth) * (" " as NSString).size(withAttributes: [.font: style.font]).width
         rows.attributes = [.font: style.font, .foregroundColor: NSColor(palette.text), .paragraphStyle: paragraph]
         rows.colors     = palette.syntax.mapValues { NSColor($0) }
         rows.height     = style.lineHeight
@@ -645,8 +653,15 @@ final class CodeEditorSurface: EditorSurface {
         selection.selectedLineBackgroundColor = NSColor(palette.currentLine)
         selection.selectionBackgroundColor    = NSColor(palette.selection)
         scroll.backgroundColor = NSColor(palette.ground)
+        invisibles.font        = style.font
+        invisibles.color       = NSColor(palette.text).withAlphaComponent(0.3)
+        textView.layoutManager.invisibleCharacterDelegate = style.preferences.showsInvisibles ? invisibles : nil
+        if !isPreview { textView.wrapLines = style.preferences.wrapsLines }
+        scroll.hasHorizontalScroller = !textView.wrapLines
         numbers.codeFont       = style.font
+        numbers.showsNumbers   = style.preferences.showsLineNumbers
         numbers.ground         = textView.wrapLines ? nil : scroll.backgroundColor
+        numbers.currentLine    = NSColor(palette.currentLine)
         numbers.button         = style.glass
         marks.paint(palette)
         lights.paint(style)
@@ -679,8 +694,15 @@ final class CodeEditorSurface: EditorSurface {
     private func placeNumbers() {
         let width = numbers.width(for: textView.layoutManager.lineCount)
         numbers.frame = CGRect(x: 0, y: -scroll.contentInsets.top, width: width, height: textView.frame.height)
-        if textView.textInsets.left != width { textView.textInsets = HorizontalEdgeInsets(left: width, right: Self.margin) }
+        let insets = HorizontalEdgeInsets(left: width, right: room)
+        if textView.textInsets != insets { textView.textInsets = insets }
     }
+
+    /// After the text. Where its lines are not broken that is all the way to the end of the longest, as `EditorViewport` says.
+    private var room: CGFloat { textView.wrapLines ? Self.margin : rows.widest.rounded(.up) + Self.reach }
+
+    /// A line turned out to be longer than there is room for.
+    private var isWidened: Bool { !textView.wrapLines && rows.widest.rounded(.up) + Self.reach > textView.textInsets.right }
 
     /// Leaves the line at the top where it is, whatever happens to those above it.
     private func keepTop(over edits: [TextEdit] = [], _ change: () -> Void) {
@@ -713,14 +735,14 @@ final class CodeEditorSurface: EditorSurface {
         scroll.reflectScrolledClipView(clip)
     }
 
-    /// One step of indentation, as the first line that has any does it.
-    private static func step(of text: NSString) -> (text: String, width: Int) {
+    /// One step of indentation, as the first line that has any does it, or as the person has it where none does.
+    private static func step(of text: NSString, or preferences: EditorPreferences) -> (text: String, width: Int) {
         let sample = NSRange(location: 0, length: min(text.length, sampleLength))
         let first  = text.range(of: "(?m)^(\\t| {2,8})(?=[^\\s*])", options: .regularExpression, range: sample)
-        guard first.location != NSNotFound else { return (String(repeating: " ", count: tabColumns), tabColumns) }
+        guard first.location != NSNotFound else { return (preferences.step, preferences.tabWidth) }
 
         return text.character(at: first.location) == 0x09
-            ? ("\t", tabColumns)
+            ? ("\t", preferences.tabWidth)
             : (String(repeating: " ", count: first.length), first.length)
     }
 }

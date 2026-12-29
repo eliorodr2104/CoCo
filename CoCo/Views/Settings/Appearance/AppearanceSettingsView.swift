@@ -1,7 +1,7 @@
 #if os(macOS)
 import SwiftUI
 
-/// Appearance mode, built-in `CoCoTheme` selector, and editor font controls (`COCO-008`).
+/// Light or dark, and the built-in `CoCoTheme` selector (`COCO-008`).
 struct AppearanceSettingsView: View {
 
     let services: AppServices
@@ -12,51 +12,17 @@ struct AppearanceSettingsView: View {
     @Environment(\.accessibilityReduceMotion)
     private var reducesMotion
 
-    private let installedFonts = EditorFontFamily.allCases.filter(\.isInstalled)
-
     var body: some View {
         SettingsPane {
-            // What the two cards under it change.
-            CodeBoxView(
-                code    : "func greet(name: String) -> String {\n    \"Hello, \\(name)!\"\n}",
-                language: "swift",
-                title   : "Example",
-                onCopy  : {}
-            )
-            .overlay {
-                CoCoRadii.shape(CoCoRadii.codeBox)
-                    .strokeBorder(Color.primary.opacity(SettingsInk.hairline))
-                    .allowsHitTesting(false)
-            }
-
-            SettingsSection(
-                title : "Editor Font",
-                footer: "Used for code in chats and command boxes."
-            ) {
-                SettingsRow(.codeFont) {
-                    Picker(SettingsItem.codeFont.title, selection: editor(\.activeEditorFontFamily)) {
-                        ForEach(installedFonts, id: \.self) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.menu)
-                    .tint(.primary)
-                    .fixedSize()
+            // What the card under it changes.
+            SettingsChatSample(code: "Text(\"Hello, \\(name)!\")\n    .font(.title)")
+                .padding(16)
+                .overlay {
+                    CoCoRadii.shape(CoCoRadii.codeBox)
+                        .strokeBorder(Color.primary.opacity(0.14))
                 }
-                SettingsRow(.codeSize) {
-                    SettingsStepper(
-                        title: "Editor font size",
-                        range: OnboardingViewModel.editorFontSizeRange,
-                        value: editor(\.activeEditorFontSize)
-                    )
-                }
-                SettingsRow(.codeLineSpacing) {
-                    Picker(SettingsItem.codeLineSpacing.title, selection: editor(\.activeEditorLineSpacing)) {
-                        ForEach(OnboardingViewModel.LineSpacing.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.menu)
-                    .tint(.primary)
-                    .fixedSize()
-                }
-            }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Sample chat in the \(services.activeTheme.title) theme")
 
             SettingsSection(title: "Appearance", footer: services.activeTheme.subtitle) {
                 SettingsRow(.appearanceMode) {
@@ -86,17 +52,6 @@ struct AppearanceSettingsView: View {
                 .accessibilityLabel(SettingsItem.theme.title)
             }
         }
-    }
-
-    /// One of the editor's preferences, written as soon as it changes.
-    private func editor<Value>(_ keyPath: ReferenceWritableKeyPath<AppServices, Value>) -> Binding<Value> {
-        Binding(
-            get: { services[keyPath: keyPath] },
-            set: { newValue in
-                services[keyPath: keyPath] = newValue
-                services.persistDeviceAppearanceAndEditor()
-            }
-        )
     }
 
     /// A miniature transcript drawn with the theme's own asset colors.

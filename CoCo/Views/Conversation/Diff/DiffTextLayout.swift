@@ -22,8 +22,14 @@ nonisolated struct DiffTextLayout {
     }
 
     @concurrent
-    static func laidOut(_ document: DiffDocument, family: EditorFontFamily, pointSize: CGFloat, width: CGFloat) async -> sending DiffTextLayout {
-        var layout    = DiffTextLayout(document, family: family, pointSize: pointSize)
+    static func laidOut(
+        _ document   : DiffDocument,
+        family       : EditorFontFamily,
+        pointSize    : CGFloat,
+        usesLigatures: Bool = true,
+        width        : CGFloat
+    ) async -> sending DiffTextLayout {
+        var layout    = DiffTextLayout(document, family: family, pointSize: pointSize, usesLigatures: usesLigatures)
         let storage   = NSTextStorage(attributedString: layout.text)
         let container = container(showing: storage)
         container.size.width = textWidth(in: width, beside: layout.gutter)
@@ -34,9 +40,9 @@ nonisolated struct DiffTextLayout {
         return layout
     }
 
-    init(_ document: DiffDocument, family: EditorFontFamily, pointSize: CGFloat) {
+    init(_ document: DiffDocument, family: EditorFontFamily, pointSize: CGFloat, usesLigatures: Bool = true) {
         self.document = document
-        font          = family.nsFont(size: pointSize)
+        font          = family.nsFont(size: pointSize, usesLigatures: usesLigatures)
         numbers       = family.nsFont(size: pointSize - 1)
         let widest    = document.lines.compactMap(\.number).max() ?? 0
         gutter        = DiffTextView.margin + (NSString(string: "\(widest)").size(withAttributes: [.font: numbers]).width).rounded(.up) + DiffTextView.numberGap
