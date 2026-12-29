@@ -20,7 +20,11 @@ struct ProviderDiagnosticsView: View {
     private var reducesMotion
 
     var body: some View {
-        SettingsSection(title: "\(SettingsItem.diagnostics.title) (\(events.count))", item: .diagnostics) {
+        SettingsSection(
+            title : "\(SettingsItem.diagnostics.title) (\(events.count))",
+            footer: "Connection metadata only, kept in memory for up to an hour.",
+            item  : .diagnostics
+        ) {
             HStack(spacing: 8) {
                 Button("Refresh") {
                     Task { await reload() }
@@ -32,13 +36,14 @@ struct ProviderDiagnosticsView: View {
                     }
                 }
                 .disabled(events.isEmpty)
-                Button(copiedNotice ? "Copied" : "Copy Sanitized Report") {
+                Button(copiedNotice ? "Copied" : "Copy Report") {
                     Task { await copyReport() }
                 }
+                .accessibilityLabel(copiedNotice ? "Copied" : "Copy Sanitized Report")
             }
         } content: {
             if events.isEmpty {
-                Text("No connection events recorded yet.")
+                Text("No connection events yet.")
                     .font(.system(size: 13))
                     .foregroundStyle(SettingsInk.quiet)
                     .settingsBlock()

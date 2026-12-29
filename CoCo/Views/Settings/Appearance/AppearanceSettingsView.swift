@@ -16,32 +16,17 @@ struct AppearanceSettingsView: View {
 
     var body: some View {
         SettingsPane {
-            SettingsSection(title: "Appearance", footer: services.activeTheme.subtitle) {
-                SettingsRow(.appearanceMode) {
-                    AppearanceModePicker(
-                        title     : "Mode",
-                        selection : services.appearanceChoice,
-                        transition: services.appearanceTransition,
-                        style     : .segmented
-                    ) { choice in
-                        services.appearanceChoice = choice
-                        services.applyAppearance()
-                        services.persistDeviceAppearanceAndEditor()
-                    }
-                }
-
-                BalancedCardGrid(
-                    items         : CoCoTheme.allCases,
-                    minColumnWidth: 140,
-                    spacing       : 14,
-                    defaultColumns: 3
-                ) { theme in
-                    themeCard(theme)
-                }
-                .settingsBlock()
-                .settingsLanding(.theme, cornerRadius: CoCoRadii.control)
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel(SettingsItem.theme.title)
+            // What the two cards under it change.
+            CodeBoxView(
+                code    : "func greet(name: String) -> String {\n    \"Hello, \\(name)!\"\n}",
+                language: "swift",
+                title   : "Example",
+                onCopy  : {}
+            )
+            .overlay {
+                CoCoRadii.shape(CoCoRadii.codeBox)
+                    .strokeBorder(Color.primary.opacity(SettingsInk.hairline))
+                    .allowsHitTesting(false)
             }
 
             SettingsSection(
@@ -64,26 +49,41 @@ struct AppearanceSettingsView: View {
                     )
                 }
                 SettingsRow(.codeLineSpacing) {
-                    SettingsSegmented(
-                        title    : SettingsItem.codeLineSpacing.title,
-                        values   : OnboardingViewModel.LineSpacing.allCases,
-                        label    : \.title,
-                        selection: editor(\.activeEditorLineSpacing)
-                    )
+                    Picker(SettingsItem.codeLineSpacing.title, selection: editor(\.activeEditorLineSpacing)) {
+                        ForEach(OnboardingViewModel.LineSpacing.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.menu)
+                    .tint(.primary)
+                    .fixedSize()
                 }
             }
 
-            // It has a card of its own. The font and the theme are the window's.
-            CodeBoxView(
-                code    : "func greet(name: String) -> String {\n    \"Hello, \\(name)!\"\n}",
-                language: "swift",
-                title   : "Example",
-                onCopy  : {}
-            )
-            .overlay {
-                CoCoRadii.shape(CoCoRadii.codeBox)
-                    .strokeBorder(Color.primary.opacity(SettingsInk.hairline))
-                    .allowsHitTesting(false)
+            SettingsSection(title: "Appearance", footer: services.activeTheme.subtitle) {
+                SettingsRow(.appearanceMode) {
+                    AppearanceModePicker(
+                        title     : "Mode",
+                        selection : services.appearanceChoice,
+                        transition: services.appearanceTransition,
+                        style     : .menu
+                    ) { choice in
+                        services.appearanceChoice = choice
+                        services.applyAppearance()
+                        services.persistDeviceAppearanceAndEditor()
+                    }
+                }
+
+                BalancedCardGrid(
+                    items         : CoCoTheme.allCases,
+                    minColumnWidth: 140,
+                    spacing       : 14,
+                    defaultColumns: 3
+                ) { theme in
+                    themeCard(theme)
+                }
+                .settingsBlock()
+                .settingsLanding(.theme, cornerRadius: CoCoRadii.control)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(SettingsItem.theme.title)
             }
         }
     }

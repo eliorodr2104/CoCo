@@ -29,12 +29,7 @@ struct ShortcutsSettingsView: View {
                     services  : services,
                     name      : Self.sendKey
                 ) { sendsWithCommandReturn in
-                    SettingsSegmented(
-                        title    : ShortcutAction.sendMessage.title,
-                        values   : [false, true],
-                        label    : Self.sendKey,
-                        selection: sendsWithCommandReturn
-                    )
+                    sendKeyPicker(sendsWithCommandReturn)
                 }
                 row(.stopTurn)
             }
@@ -82,6 +77,32 @@ struct ShortcutsSettingsView: View {
 
     private nonisolated static func sendKey(withCommand: Bool) -> String {
         withCommand ? "⌘↩" : "↩"
+    }
+
+    /// Two keys to choose from, in the box of a `ShortcutRecorderButton`.
+    private func sendKeyPicker(_ sendsWithCommandReturn: Binding<Bool>) -> some View {
+        let title = ShortcutAction.sendMessage.title
+        let key   = Self.sendKey(withCommand: sendsWithCommandReturn.wrappedValue)
+
+        return Menu {
+            Picker(title, selection: sendsWithCommandReturn) {
+                ForEach([false, true], id: \.self) { Text(Self.sendKey(withCommand: $0)).tag($0) }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            Text(key)
+                .font(.callout.weight(.medium).monospacedDigit())
+                // The recorder's 96, less the room the menu's chevron takes.
+                .frame(minWidth: 72)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.bordered)
+        .tint(.primary)
+        .fixedSize()
+        .help("Choose the key that sends a message")
+        .accessibilityLabel("\(title) shortcut")
+        .accessibilityValue(key)
     }
 
     private func row(_ action: ShortcutAction) -> some View {

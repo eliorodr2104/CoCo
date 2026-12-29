@@ -10,12 +10,11 @@ struct PermissionsDiagnosticsView: View {
         SettingsPane {
             SettingsSection(
                 title : "Default Permissions",
-                footer: "A deny rule always wins, and a project cannot widen this."
+                footer: "Only reads inside the project. A deny rule always wins, and projects can’t widen this."
             ) {
                 SettingsToggle(
-                    item  : .safeReads,
-                    detail: "Only reads inside the project. Writes, commands, and deletes still ask.",
-                    isOn  : Binding(
+                    item: .safeReads,
+                    isOn: Binding(
                         get: { services.allowSafeReads },
                         set: { newValue in
                             services.allowSafeReads = newValue

@@ -118,7 +118,7 @@ nonisolated enum SettingsItem: Hashable, Identifiable, Sendable {
         case .mcpServers:            "Configured Servers"
         case .addMCPServer:          "Add MCP Server"
         case .openLinks:             "Open links in"
-        case .isolatedPreview:       "Prefer an isolated preview when it ships"
+        case .isolatedPreview:       "Prefer an isolated preview"
         case .agentBrowser:          "Agent browser control"
         case .safeReads:             "Allow safe reads automatically"
         case .savedRules:            "Saved Project Rules"

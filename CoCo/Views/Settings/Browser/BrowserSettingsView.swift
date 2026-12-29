@@ -10,24 +10,21 @@ struct BrowserSettingsView: View {
         SettingsPane {
             SettingsSection(title: "Links") {
                 SettingsRow(.openLinks) {
-                    HStack(spacing: 8) {
-                        SettingsStatusDot(color: .green)
-                        Text("Default system browser")
-                            .font(.system(size: 12.5))
-                    }
+                    Text("Default browser")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(SettingsInk.quiet)
                 }
             }
 
             SettingsSection(
                 title : "Project Preview",
-                footer: "Not built yet: until then, links open in your default browser."
+                footer: "The preview won’t share cookies with your browser."
             ) {
                 StatusPill(title: "Coming soon")
             } content: {
                 SettingsToggle(
-                    item  : .isolatedPreview,
-                    detail: "It won’t share cookies with your browser.",
-                    isOn  : Binding(
+                    item: .isolatedPreview,
+                    isOn: Binding(
                         get: { services.appPreferences.prefersIsolatedPreview },
                         set: { newValue in
                             var updated = services.appPreferences
@@ -38,13 +35,14 @@ struct BrowserSettingsView: View {
                 )
             }
 
-            SettingsSection(title: "Agent Access") {
-                SettingsToggle(
-                    item  : .agentBrowser,
-                    detail: "Not built yet. Each session will need your explicit approval.",
-                    isOn  : .constant(false)
-                )
-                .disabled(true)
+            SettingsSection(
+                title : "Agent Access",
+                footer: "Each session will need your approval."
+            ) {
+                StatusPill(title: "Coming soon")
+            } content: {
+                SettingsToggle(item: .agentBrowser, isOn: .constant(false))
+                    .disabled(true)
             }
         }
     }

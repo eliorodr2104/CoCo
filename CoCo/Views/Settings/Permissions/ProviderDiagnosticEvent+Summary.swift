@@ -29,7 +29,7 @@ nonisolated extension ProviderDiagnosticEvent {
     }
 
     var durationTitle: String {
-        guard let durationMs else { return "—" }
+        guard let durationMs else { return "–" }
 
         return durationMs < 1000 ? String(format: "%.0f ms", durationMs) : String(format: "%.1f s", durationMs / 1000)
     }

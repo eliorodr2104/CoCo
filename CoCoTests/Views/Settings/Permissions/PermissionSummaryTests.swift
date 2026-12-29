@@ -58,7 +58,7 @@ struct PermissionSummaryTests {
         #expect(event.outcomeTitle == outcomeTitle)
     }
 
-    @Test("Durations are short", arguments: [(nil, "—"), (0.4, "0 ms"), (214, "214 ms"), (1840, "1.8 s")] as [(Double?, String)])
+    @Test("Durations are short", arguments: [(nil, "–"), (0.4, "0 ms"), (214, "214 ms"), (1840, "1.8 s")] as [(Double?, String)])
     func durations(milliseconds: Double?, expected: String) {
         let event = ProviderDiagnosticEvent(
             provider: .codex, phase: .request, direction: .outgoing, kind: "x", durationMs: milliseconds, outcome: "ok"

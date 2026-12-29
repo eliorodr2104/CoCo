@@ -25,12 +25,13 @@ struct UpdateSettingsRow: View {
         )
     }
 
-    private var detail: String {
+    /// Nil before the first check: the card's footer says when that will be.
+    private var detail: String? {
         if let problem = model.problem { return problem.message }
 
         switch model.state {
         case .idle:
-            guard let date = model.lastCheck else { return "CoCo asks GitHub for a new version once a day." }
+            guard let date = model.lastCheck else { return nil }
             return "Last checked \(date.formatted(date: .abbreviated, time: .shortened))."
         case .checking:
             return "Checking for updates…"

@@ -26,7 +26,7 @@ nonisolated struct AppPreferences: Sendable, Hashable, Codable {
         var title: String {
             switch self {
             case .sharedCheckout:   "Shared checkout"
-            case .isolatedWorktree: "Isolated worktree for parallel tasks"
+            case .isolatedWorktree: "Separate worktrees"
             }
         }
     }

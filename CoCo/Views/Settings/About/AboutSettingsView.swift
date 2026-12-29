@@ -15,8 +15,8 @@ struct AboutSettingsView: View {
 
     private var versionText: String {
         let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? "—"
-        let build = info?["CFBundleVersion"] as? String ?? "—"
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
         return "Version \(version) (\(build))"
     }
 
@@ -39,27 +39,39 @@ struct AboutSettingsView: View {
             .frame(maxWidth: .infinity)
             .settingsLanding(.version, cornerRadius: CoCoRadii.codeBox)
 
-            SettingsSection(title: SettingsItem.softwareUpdate.title) {
+            SettingsSection(
+                title : SettingsItem.softwareUpdate.title,
+                footer: services.updates.problem == nil ? "CoCo checks GitHub for a new version once a day." : nil
+            ) {
                 UpdateSettingsRow(model: services.updates)
             }
 
-            SettingsSection(title: SettingsItem.privacy.title, item: .privacy) {
-                privacyRow("No telemetry", detail: "CoCo collects no analytics. Agents you run talk to their own providers.", symbol: "eye.slash")
-                privacyRow("Secrets stay in Keychain", detail: "API keys and MCP secrets are never in CoCo’s saved files.", symbol: "key")
-                privacyRow("Local settings", detail: "Saved atomically as JSON in Application Support.", symbol: "internaldrive")
+            SettingsSection(
+                title : SettingsItem.privacy.title,
+                footer: "Secrets are never in CoCo’s saved files. Agents talk to their own providers.",
+                item  : .privacy
+            ) {
+                fact("Telemetry", "None")
+                fact("API keys and MCP secrets", "Keychain")
+                fact("Settings", "Application Support")
             }
 
-            SettingsSection(title: SettingsItem.support.title, item: .support) {
-                SettingsRow("Sanitized diagnostics", detail: "Connection metadata only, to paste in a report.") {
+            SettingsSection(
+                title : SettingsItem.support.title,
+                footer: "Diagnostics hold connection metadata only, to paste in a report.",
+                item  : .support
+            ) {
+                SettingsRow("Sanitized diagnostics") {
                     Button(copiedNotice ? "Copied" : "Copy") {
                         Task { await copyReport() }
                     }
                     .accessibilityLabel(copiedNotice ? "Copied" : "Copy Sanitized Diagnostics")
                 }
                 SettingsRow(SettingsItem.guidedSetup.title) {
-                    Button("Set Up Agents…") {
+                    Button("Start") {
                         services.isOnboardingPresented = true
                     }
+                    .accessibilityLabel("Start Guided Setup")
                 }
                 SettingsRow("Data folder") {
                     Button("Reveal in Finder", action: revealDataFolder)
@@ -78,8 +90,9 @@ struct AboutSettingsView: View {
     }
 
     private func licenseRow(_ package: ThirdPartyLicense) -> some View {
-        SettingsRow(package.rawValue, detail: package.license) {
+        SettingsRow(package.rawValue) {
             HStack(spacing: 8) {
+                quiet(package.license)
                 if let destination = package.repository {
                     Link("GitHub", destination: destination)
                         .accessibilityLabel("\(package.rawValue) on GitHub")
@@ -87,31 +100,26 @@ struct AboutSettingsView: View {
                 Button("View License") { shownLicense = package }
                     .accessibilityLabel("View \(package.rawValue) License")
             }
+            // The row's name gives way, not the license or its buttons.
+            .fixedSize()
         }
     }
 
-    private func privacyRow(
+    /// How it is, with nothing to choose.
+    private func fact(
         _ title: String,
-        detail : String,
-        symbol : String
+        _ value: String
     ) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 11) {
-            Image(systemName: symbol)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(SettingsInk.quiet)
-                .frame(width: 18)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.system(size: 13))
-                Text(detail)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(SettingsInk.quiet)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+        SettingsRow(title) {
+            quiet(value)
         }
-        .settingsBlock()
         .accessibilityElement(children: .combine)
+    }
+
+    private func quiet(_ words: String) -> some View {
+        Text(words)
+            .font(.system(size: 12.5))
+            .foregroundStyle(SettingsInk.quiet)
     }
 
     private func copyReport() async {

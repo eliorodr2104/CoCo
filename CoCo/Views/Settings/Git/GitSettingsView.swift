@@ -12,14 +12,7 @@ struct GitSettingsView: View {
                 title : "Changes",
                 footer: "Applies when Details first show a project. On main itself, Uncommitted is shown."
             ) {
-                SettingsRow(.detailsComparison) {
-                    SettingsSegmented(
-                        title    : SettingsItem.detailsComparison.title,
-                        values   : AppPreferences.DetailsComparison.allCases,
-                        label    : \.title,
-                        selection: binding(\.detailsComparison)
-                    )
-                }
+                menu(.detailsComparison, \.detailsComparison, title: \.title)
             }
 
             SettingsSection(
@@ -34,24 +27,24 @@ struct GitSettingsView: View {
                 title : "Coming Soon",
                 footer: "Your choice is saved, and changes nothing until CoCo supports it."
             ) {
-                SettingsRow(.diffLayout) {
-                    SettingsSegmented(
-                        title    : SettingsItem.diffLayout.title,
-                        values   : AppPreferences.DiffLayout.allCases,
-                        label    : \.title,
-                        selection: binding(\.diffLayout)
-                    )
-                }
-
-                SettingsRow(.worktrees) {
-                    Picker(SettingsItem.worktrees.title, selection: binding(\.worktreeStrategy)) {
-                        ForEach(AppPreferences.WorktreeStrategy.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.menu)
-                    .tint(.primary)
-                    .fixedSize()
-                }
+                menu(.diffLayout, \.diffLayout, title: \.title)
+                menu(.worktrees, \.worktreeStrategy, title: \.title)
             }
+        }
+    }
+
+    private func menu<Value: CaseIterable & Hashable>(
+        _ item   : SettingsItem,
+        _ keyPath: WritableKeyPath<AppPreferences, Value>,
+        title    : KeyPath<Value, String>
+    ) -> some View where Value.AllCases: RandomAccessCollection {
+        SettingsRow(item) {
+            Picker(item.title, selection: binding(keyPath)) {
+                ForEach(Value.allCases, id: \.self) { Text($0[keyPath: title]).tag($0) }
+            }
+            .pickerStyle(.menu)
+            .tint(.primary)
+            .fixedSize()
         }
     }
 

@@ -148,10 +148,12 @@ struct ProjectsSettingsView: View {
                     if isFinding {
                         SettingsProgress(text: "Looking…")
                     }
-                    Button("Find Projects") {
+                    Button("Find") {
                         Task { await findProjects() }
                     }
                     .disabled(isFinding)
+                    .help("Find projects on this Mac")
+                    .accessibilityLabel("Find Projects")
                 }
             }
 
