@@ -71,8 +71,9 @@ actor ShortcutBindingsStore {
               binding.modifiers.contains(.command) || binding.modifiers.contains(.control) else {
             throw .missingModifier
         }
-        guard !ShortcutBinding.reserved.contains(binding) else { throw .reserved }
-        if let other = bindings().first(where: { $0.key != action && $0.value == binding })?.key {
+        // Saving and closing have reserved combinations for their defaults, which only they may take.
+        guard binding == action.defaultBinding || !ShortcutBinding.reserved.contains(binding) else { throw .reserved }
+        if let other = bindings().first(where: { $0.key != action && $0.value == binding && !action.shares(with: $0.key) })?.key {
             throw .conflict(other)
         }
     }

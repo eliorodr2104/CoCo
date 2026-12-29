@@ -322,6 +322,7 @@ struct ShellView: View {
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .focusedSceneValue(\.editorSession, model.editor.mode == .files ? model.editor.session : nil)
         .environment(\.stopShortcut, services.shortcut(for: .stopTurn).keyboardShortcut)
+        .environment(\.editorShortcuts, services.shortcuts)
         .background { shortcutButtons }
         #if DEBUG
         .environment(services.debugPreview)
@@ -637,6 +638,13 @@ struct ShellView: View {
             }
             shortcutButton(.searchSidebar) {
                 sidebar.searchFocusRequest += 1
+            }
+            // ⌘+ as well as ⌘=, which the menu has: on many keyboards the plus is above the equals sign.
+            if services.shortcut(for: .increaseFontSize) == ShortcutAction.increaseFontSize.defaultBinding,
+               model.editor.mode == .files, model.editor.session?.active != nil {
+                Button(ShortcutAction.increaseFontSize.title) { services.zoomEditorFont(by: 1) }
+                    .keyboardShortcut("+", modifiers: .command)
+                    .focusable(false)
             }
         }
         .opacity(0)

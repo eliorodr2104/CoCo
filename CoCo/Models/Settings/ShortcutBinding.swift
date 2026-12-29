@@ -24,6 +24,7 @@ nonisolated struct ShortcutBinding: Sendable, Hashable, Codable {
     ]
 
     /// Combinations owned by macOS, text editing, the File menu, or the composer's send, queue, and steer keys.
+    /// Only an action that has one as its default may be given it.
     static let reserved: Set<ShortcutBinding> = Set(
         ["q", "w", "s", ",", "h", "c", "v", "x", "a", "z", "return"].map {
             ShortcutBinding(key: $0, modifiers: .command)

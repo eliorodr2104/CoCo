@@ -41,11 +41,16 @@ struct ShortcutBindingsStoreTests {
         #expect(await store.bindings() == ShortcutBindingsStore.defaults)
     }
 
-    @Test("No two actions have the same default, and none has a key of the File menu, which nobody can take either")
+    @Test("Only Find in File and Search Sidebar share a default, and reserved keys are only their own actions'")
     func keepsDefaultsApart() async {
-        let defaults = ShortcutAction.allCases.map(\.defaultBinding)
-        #expect(Set(defaults).count == defaults.count)
-        #expect(ShortcutBinding.reserved.isDisjoint(with: defaults))
+        for action in ShortcutAction.allCases {
+            let same = ShortcutAction.allCases.filter { $0 != action && $0.defaultBinding == action.defaultBinding }
+            #expect(same.allSatisfy(action.shares), "\(action) collides with \(same)")
+        }
+        #expect(ShortcutAction.findInFile.defaultBinding == ShortcutAction.searchSidebar.defaultBinding)
+
+        let holders = ShortcutAction.allCases.filter { ShortcutBinding.reserved.contains($0.defaultBinding) }
+        #expect(holders == [.saveFile, .closeTab, .closeAllTabs])
 
         let store = ShortcutBindingsStore(fileURL: nil)
         for binding in [ShortcutBinding(key: "s", modifiers: .command), ShortcutBinding(key: "w", modifiers: [.command, .shift])] {
@@ -53,6 +58,20 @@ struct ShortcutBindingsStoreTests {
                 try await store.set(binding, for: .newChat)
             }
         }
+    }
+
+    @Test("Find in File and Search Sidebar may share, and Save goes back to its reserved default")
+    func sharesAndRestores() async throws {
+        let store = ShortcutBindingsStore(fileURL: nil)
+        try await store.set(custom, for: .findInFile)
+        try await store.set(custom, for: .searchSidebar)
+        await #expect(throws: ShortcutBindingError.conflict(.findNext)) {
+            try await store.set(ShortcutAction.findNext.defaultBinding, for: .findInFile)
+        }
+
+        try await store.set(ShortcutBinding(key: "j", modifiers: .command), for: .saveFile)
+        let restored = try await store.reset(.saveFile)
+        #expect(restored[.saveFile] == ShortcutAction.saveFile.defaultBinding)
     }
 
     @Test("Resets one action, and refuses when its default was taken")

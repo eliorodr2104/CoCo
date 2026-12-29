@@ -18,6 +18,9 @@ final class CodeEditorSurface: EditorSurface {
 
     var view: NSView { scroll }
 
+    /// The shortcuts the person chose.
+    var shortcuts = ShortcutBindingsStore.defaults
+
     private let scroll      = NSScrollView()
     private let rows        = EditorRows()
     private let textView   : CodeTextView
@@ -208,6 +211,30 @@ final class CodeEditorSurface: EditorSurface {
         }
     }
 
+    func perform(_ action: ShortcutAction) {
+        // The menu has these keys too, which may be pressed while a message is written.
+        guard textView.isEditable, view.window?.firstResponder === textView, !isComposing else { return }
+
+        let text = textView.textStorage.mutableString
+        let change: LineShift.Change?
+        switch action {
+        case .toggleComment:
+            apply(selectedLines.commented(from: language.commentMarks.open, to: language.commentMarks.close))
+            return
+        case .duplicateLine:
+            change = LineShift(text: text, selections: selections).duplicated(lineBreak: textView.layoutManager.detectedLineEnding.rawValue)
+        case .moveLineUp, .moveLineDown:
+            change = LineShift(text: text, selections: selections).moved(up: action == .moveLineUp)
+        default:
+            return
+        }
+        guard let change else { return }
+
+        apply(change.edits)
+        textView.selectionManager.setSelectedRanges(change.selections)
+        textView.scrollSelectionToVisible()
+    }
+
     func reveal(line: Int, column: Int?) {
         guard view.window != nil, textView.visibleRect.height > 0 else {
             awaited = (line, column)
@@ -337,7 +364,9 @@ final class CodeEditorSurface: EditorSurface {
         let key   = (typed.first { $0.allSatisfy(\.isASCII) } ?? "").lowercased()
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
         let isInText  = window.firstResponder === textView
-        if searches(modifiers, key, isInText: isInText) || batches(modifiers, key) { return true }
+        // A bracket typed with ⇧ comes as a brace: what the key is without it is what a shortcut has.
+        let pressed   = [ShortcutBinding(key: key, modifiers: .init(modifiers)), ShortcutBinding(event: event)].compactMap(\.self)
+        if searches(modifiers, key, pressed, isInText: isInText) || batches(modifiers, key) { return true }
         guard isInText, !isComposing else { return false }
 
         // It goes on selecting from where the caret was before the text changed, or before ← left what was selected.
@@ -352,7 +381,7 @@ final class CodeEditorSurface: EditorSurface {
         textView._undoManager?.endUndoGrouping()
         if selections.count > 1 || event.characters?.isEmpty == true { textView._undoManager?.beginUndoGrouping() }
         return textView.isEditable && (
-            changesLines(modifiers, key)
+            changesLines(modifiers, key, pressed)
                 || crossesWords(modifiers, event.specialKey)
                 || passesCards(event)
                 || helps(with: event.characters ?? "", modifiers)
@@ -389,19 +418,36 @@ final class CodeEditorSurface: EditorSurface {
         }
     }
 
-    private func searches(_ modifiers: NSEvent.ModifierFlags, _ key: String, isInText: Bool) -> Bool {
+    /// Which of some actions has the keys that were pressed.
+    private func action(of pressed: [ShortcutBinding], among actions: [ShortcutAction]) -> ShortcutAction? {
+        actions.first { shortcuts[$0].map(pressed.contains) == true }
+    }
+
+    private func searches(
+        _ modifiers: NSEvent.ModifierFlags,
+        _ key      : String,
+        _ pressed  : [ShortcutBinding],
+        isInText   : Bool
+    ) -> Bool {
         guard let search, isInText || search.hasKeyboard else { return false }
 
-        switch (modifiers, key) {
-        case (.command, "f"):
+        switch action(of: pressed, among: [.findInFile, .findNext, .findPrevious]) {
+        case .findInFile:
             search.open()
+            return true
+        case .findNext where search.isOpen:
+            search.next()
+            return true
+        case .findPrevious where search.isOpen:
+            search.previous()
+            return true
+        default:
+            break
+        }
+        switch (modifiers, key) {
         case ([.command, .option], "f") where search.canReplace:
             search.replaces = true
             search.open()
-        case (.command, "g") where search.isOpen:
-            search.next()
-        case ([.command, .shift], "g") where search.isOpen:
-            search.previous()
         case ([], "\u{1b}") where search.isOpen && isInText && !isComposing:
             search.close()
         default:
@@ -422,7 +468,11 @@ final class CodeEditorSurface: EditorSurface {
         return true
     }
 
-    private func changesLines(_ modifiers: NSEvent.ModifierFlags, _ key: String) -> Bool {
+    private func changesLines(_ modifiers: NSEvent.ModifierFlags, _ key: String, _ pressed: [ShortcutBinding]) -> Bool {
+        if let action = action(of: pressed, among: [.toggleComment, .duplicateLine, .moveLineUp, .moveLineDown]) {
+            perform(action)
+            return true
+        }
         switch (modifiers, key) {
         case (.command, "]"),
              ([], "\t") where selections.contains { line(at: $0.location) != line(at: $0.upperBound) }:
@@ -430,8 +480,8 @@ final class CodeEditorSurface: EditorSurface {
         case (.command, "["), (.shift, "\u{19}"):
             apply(selectedLines.movedOut(by: step.width))
         // Above the 7 on many keyboards.
-        case (.command, "/"), ([.command, .shift], "/"):
-            apply(selectedLines.commented(from: language.commentMarks.open, to: language.commentMarks.close))
+        case ([.command, .shift], "/") where shortcuts[.toggleComment] == ShortcutAction.toggleComment.defaultBinding:
+            perform(.toggleComment)
         default:
             return false
         }

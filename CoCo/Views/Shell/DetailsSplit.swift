@@ -48,6 +48,7 @@ private struct Surroundings: ViewModifier {
             .environment(outer[DebugPreviewState.self])
             #endif
             .environment(\.stopShortcut, outer.stopShortcut)
+            .environment(\.editorShortcuts, outer.editorShortcuts)
             .environment(\.departureMarks, outer.departureMarks)
             .environment(\.cocoTheme, outer.cocoTheme)
             .environment(\.editorTypography, outer.editorTypography)

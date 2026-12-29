@@ -18,6 +18,9 @@ protocol EditorSurface: AnyObject {
     /// Makes the edits as one step that can be undone. They come in order, none over another.
     func apply(_ edits: [TextEdit])
 
+    /// Comments, duplicates or moves the lines at the carets, while the text has the keyboard and can be written.
+    func perform(_ action: ShortcutAction)
+
     /// Puts the caret on a line, counted from 1 as links do, and brings it into sight.
     func reveal(line: Int, column: Int?)
 

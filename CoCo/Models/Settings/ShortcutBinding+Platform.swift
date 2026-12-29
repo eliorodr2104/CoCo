@@ -14,13 +14,7 @@ extension ShortcutBinding {
             ?? event.characters(byApplyingModifiers: [])?.lowercased()
         guard let typed else { return nil }
 
-        var modifiers: Modifiers = []
-        let flags = event.modifierFlags
-        if flags.contains(.control) { modifiers.insert(.control) }
-        if flags.contains(.option)  { modifiers.insert(.option) }
-        if flags.contains(.shift)   { modifiers.insert(.shift) }
-        if flags.contains(.command) { modifiers.insert(.command) }
-        self.init(key: typed, modifiers: modifiers)
+        self.init(key: typed, modifiers: Modifiers(event.modifierFlags))
         guard isValidKey else { return nil }
     }
 
@@ -44,8 +38,21 @@ extension ShortcutBinding {
     }
 }
 
+extension ShortcutBinding.Modifiers {
+
+    init(_ flags: NSEvent.ModifierFlags) {
+        self = []
+        if flags.contains(.control) { insert(.control) }
+        if flags.contains(.option)  { insert(.option) }
+        if flags.contains(.shift)   { insert(.shift) }
+        if flags.contains(.command) { insert(.command) }
+    }
+}
+
 extension EnvironmentValues {
 
     @Entry var stopShortcut: KeyboardShortcut = ShortcutAction.stopTurn.defaultBinding.keyboardShortcut
+    /// The shortcuts the person chose, for the editor, which reads keys itself.
+    @Entry var editorShortcuts: [ShortcutAction: ShortcutBinding] = ShortcutBindingsStore.defaults
 }
 #endif

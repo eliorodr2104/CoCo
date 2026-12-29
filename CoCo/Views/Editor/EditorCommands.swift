@@ -1,8 +1,13 @@
 #if os(macOS)
+import AppKit
 import SwiftUI
 
-/// The end of the File menu: saves the file that is shown and closes its tab, and closes the window where there is none.
+/// The end of the File menu: saves the file that is shown, closes tabs and goes between them, and closes the window where
+/// there is none.
 struct EditorCommands: View {
+
+    /// Has the shortcuts the person chose.
+    let services: AppServices
 
     /// The files of the window in front, while they are what it shows.
     @FocusedValue(\.editorSession)
@@ -11,20 +16,28 @@ struct EditorCommands: View {
     var body: some View {
         let file = session?.active
 
-        Button("Save") {
+        ShortcutMenuItem(.saveFile, symbol: "square.and.arrow.down", services: services) {
             guard let file else { return }
 
             Task { await file.save() }
         }
-        .keyboardShortcut("s")
         .disabled(file == nil)
 
         // An app of one window is given no File menu, and with it no ⌘W.
-        if let file {
-            Button("Close Tab") { Task { await session?.close(file.id) } }
-                .keyboardShortcut("w")
-            Button("Close Window", action: closeWindow)
-                .keyboardShortcut("w", modifiers: [.command, .shift])
+        if let session, let file {
+            ShortcutMenuItem(.closeTab, symbol: "xmark", services: services) {
+                Task { await session.close(file.id) }
+            }
+            ShortcutMenuItem(.closeAllTabs, symbol: "xmark.square", services: services) {
+                Task { await session.closeAll() }
+            }
+            Button(action: closeWindow) {
+                Label("Close Window", systemImage: "macwindow")
+                    .labelStyle(.titleAndIcon)
+            }
+            Divider()
+            ShortcutMenuItem(.previousTab, symbol: "chevron.left", services: services) { session.choose(offset: -1) }
+            ShortcutMenuItem(.nextTab, symbol: "chevron.right", services: services) { session.choose(offset: 1) }
         } else {
             Button("Close", action: closeWindow)
                 .keyboardShortcut("w")

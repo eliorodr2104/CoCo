@@ -71,7 +71,7 @@ import SwiftUI
                 }
             }
             CommandGroup(replacing: .saveItem) {
-                EditorCommands()
+                EditorCommands(services: shell.services)
             }
             CommandGroup(after: .textEditing) {
                 EditorLineCommands(services: shell.services)

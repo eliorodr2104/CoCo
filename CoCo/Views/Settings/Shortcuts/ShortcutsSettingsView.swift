@@ -4,6 +4,13 @@ import SwiftUI
 /// Records and resets the shortcuts for CoCo's core actions.
 struct ShortcutsSettingsView: View {
 
+    private static let editorActions: [ShortcutAction] = [
+        .increaseFontSize, .decreaseFontSize, .resetFontSize,
+        .toggleComment, .duplicateLine, .moveLineUp, .moveLineDown,
+        .findInFile, .findNext, .findPrevious, .goToLine,
+        .saveFile, .closeTab, .closeAllTabs, .previousTab, .nextTab,
+    ]
+
     let services: AppServices
 
     @State
@@ -43,6 +50,13 @@ struct ShortcutsSettingsView: View {
             SettingsSection(title: "Files", footer: "Undo Agent Change is for the lines the caret is in, or goes to the next ones.") {
                 row(.commentLines)
                 row(.undoAgentChange)
+            }
+
+            SettingsSection(
+                title : "Editor",
+                footer: "Where Find in File and Search Sidebar have one shortcut, the file is searched while its text has the keyboard."
+            ) {
+                ForEach(Self.editorActions) { row($0) }
             }
 
             SettingsSection(title: "Navigation", footer: "Shortcuts work while a CoCo window is focused.") {

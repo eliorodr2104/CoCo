@@ -30,6 +30,8 @@ final class StubSurface: EditorSurface {
         for edit in edits.reversed() { storage.replaceCharacters(in: edit.range, with: edit.text) }
     }
 
+    func perform(_ action: ShortcutAction) {}
+
     func reveal(line: Int, column: Int?) { revealed.append(line) }
 
     func select(_ range: NSRange) { selection = range }

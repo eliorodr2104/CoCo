@@ -23,6 +23,9 @@ struct CodeEditor: NSViewRepresentable {
     @Environment(\.editorGrammars)
     private var grammars
 
+    @Environment(\.editorShortcuts)
+    private var shortcuts
+
     private var style: EditorStyle {
         EditorStyle(theme: theme, appearance: colorScheme, typography: typography, preferences: preferences)
     }
@@ -36,6 +39,7 @@ struct CodeEditor: NSViewRepresentable {
 
     func updateNSView(_ host: CodeEditorHost, context: Context) {
         host.onEscape = onEscape
+        host.surface.shortcuts = shortcuts
         host.surface.show(style, isEditable: document.isWritable)
     }
 }
