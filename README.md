@@ -85,7 +85,7 @@ In **v0.1.2**, press `⌘⇧E` to switch from `Chat` to `Files`. The sidebar sho
 
 [Build from source](#build-from-source) to try these changes on `main` (`c57ef51`).
 
-- **Preview tabs.** Click once in the file tree to reuse the preview tab. Double-click a file or start editing to keep it open. With one tab, the bar stays hidden. With more, tabs expand to fill the bar, then scroll when space runs out. A glass pill marks the active tab.
+- **Tabs.** Click a file once in the file tree to open it in the current tab, or double-click it to open a new one. Pinned tabs and tabs with unsaved changes are never replaced. With one tab, the bar stays hidden. With more, tabs expand to fill the bar, then scroll when space runs out. A glass pill marks the active tab.
 - **Quick Open and Go to Line.** An empty editor shows a Spotlight-style glass panel with up to eight recent files per project. Type to search, or press `⌃G` in an open file and enter a line number or `line:column` to preview the code before you jump.
 - **File tree.** Right-click to create a file or folder, rename it in place, duplicate it, or move it to the Trash. Force Touch also starts a rename. Copy a full or relative path, reveal the item in Finder, or choose `Open in New Tab` for a file.
 - **Open in Xcode.** Send the selected item to Xcode or choose `Open Project in Xcode`. CoCo looks for a workspace or project in the root folder and one level down.
@@ -177,7 +177,7 @@ CoCo is written in Swift with SwiftUI, AppKit, and Metal. AppKit handles text la
 - **Autosave.** `FileWriteGate` uses a `Mutex` to queue saves per file. A write to one file doesn’t hold up another. `LineMerge` compares the last shared text, the editor buffer, and the file on disk.
 - **Code comments.** Comments and transcript quotes use the same `MessageQuote` type. A code comment also tracks its lines as you edit.
 - **Sidebar.** Project groups sit 8 pt apart. On `main`, menus use `.labelStyle(.titleAndIcon)` and `.tint(.primary)` to keep symbols visible in the text color on macOS 27.
-- **Preview tabs on `main`.** `MetalBlurText` animates the filename as one preview replaces another. With Reduce Motion on, the name changes immediately.
+- **Tabs on `main`.** `MetalBlurText` animates the filename as one file replaces another in a tab. With Reduce Motion on, the name changes immediately.
 
 **Selected paths on `main`**
 

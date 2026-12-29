@@ -94,7 +94,7 @@ struct AppearanceSettingsView: View {
     private var filesSection: some View {
         SettingsSection(
             title : "Files",
-            footer: "With a double click, one click previews a file in a temporary tab that the next file replaces. With a single click, every file you click in the sidebar gets its own tab."
+            footer: "With a double click, one click opens a file in the current tab, unless that is pinned or unsaved. With a single click, every file you click in the sidebar gets its own tab."
         ) {
             SettingsRow(.openFiles) {
                 Picker(SettingsItem.openFiles.title, selection: preference(\.opensTabsWithOneClick)) {

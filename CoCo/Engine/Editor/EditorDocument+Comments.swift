@@ -36,7 +36,6 @@ extension EditorDocument {
         // The menu it was chosen from stays open while others write, and may have been on lines there are no more.
         guard range.upperBound <= storage.length else { return }
 
-        onWork()
         let place   = storage.mutableString.lineRange(for: range)
         let writing = ownComments.filter(\.isWriting)
         if let known = writing.first(where: { $0.range == place }) {

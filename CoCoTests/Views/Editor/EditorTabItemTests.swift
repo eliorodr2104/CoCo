@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import QuartzCore
 import SwiftUI
 import Testing
 @testable import CoCo
@@ -15,16 +16,20 @@ final class EditorTabItemTests: EditorBench {
         let mark          : EditorTabItem.Mark?
         let isChosen      : Bool
         var isCloseHovered = false
+        var name           = "Notes.swift"
+        var width: CGFloat = 160
+        var isPinned       = false
 
         @Namespace
         private var capsule
 
         var body: some View {
             EditorTabItem(
-                name          : "Notes.swift",
-                path          : "Sources/Notes.swift",
+                name          : name,
+                path          : "Sources/\(name)",
                 mark          : mark,
                 isChosen      : isChosen,
+                isPinned      : isPinned,
                 capsule       : capsule,
                 onChoose      : {},
                 onClose       : {},
@@ -32,7 +37,7 @@ final class EditorTabItemTests: EditorBench {
                 onCopy        : {},
                 isCloseHovered: isCloseHovered
             )
-            .frame(width: 160)
+            .frame(width: width)
             .environment(\.colorScheme, .light)
         }
     }
@@ -46,13 +51,14 @@ final class EditorTabItemTests: EditorBench {
         return view
     }
 
-    /// What is drawn at the end of a tab, 16 points wide and 7 from its edge, by how far it is from the middle.
-    private func end(of tab: Tab) throws -> (middle: [NSColor], ring: [NSColor]) {
+    /// What is drawn at the end of a tab, 16 points wide and 7 from its edge, by how far it is from the middle. The pin is
+    /// before that, 10 points wide and 4 apart.
+    private func end(of tab: Tab, from edge: CGFloat = 15) throws -> (middle: [NSColor], ring: [NSColor]) {
         let view  = show(tab)
         let image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: image)
         let scale  = CGFloat(image.pixelsWide) / view.bounds.width
-        let center = CGPoint(x: view.bounds.width - 15, y: EditorTabItem.height / 2)
+        let center = CGPoint(x: view.bounds.width - edge, y: EditorTabItem.height / 2)
         func colors(_ reach: CGFloat) -> [NSColor] {
             stride(from: -reach, through: reach, by: 0.5).flatMap { step in
                 [CGPoint(x: center.x + step, y: center.y), CGPoint(x: center.x, y: center.y + step)]
@@ -88,6 +94,52 @@ final class EditorTabItemTests: EditorBench {
             }
         }
         #expect(Set(widths.map(\.width)).count == 1 && Set(widths.map(\.height)) == [EditorTabItem.height])
+    }
+
+    @Test("A long name that gives way to a short one is never seen past the pin or the ×, and none is cut at rest", arguments: [
+        EditorTabLayout.minimumTabWidth, 240, 480,
+    ], [false, true])
+    func longToShort(width: CGFloat, isPinned: Bool) throws {
+        let long = String(repeating: "VeryLongComponentName", count: 5) + ".swift"
+        let host = NSHostingView(rootView: Tab(mark: nil, isChosen: true, name: long, width: width, isPinned: isPinned))
+        host.frame.size    = host.fittingSize
+        window.contentView = NSView()
+        // Wide enough to cut nothing itself.
+        window.setContentSize(CGSize(width: 600, height: 300))
+        window.contentView?.addSubview(host)
+        window.layoutIfNeeded()
+        let label = try #require(views(MetalBlurText.RenderView.self, under: host).first)
+        let metal = try #require(label.layer?.sublayers?.compactMap { $0 as? CAMetalLayer }.first)
+        // The × is 16 points wide, 7 from the end, and the pin before it 10, 4 apart. Half a point is for what is rounded
+        // to pixels.
+        let close = width - (isPinned ? 37 : 23) + 0.5
+        func place() -> CGRect { host.convert(label.bounds, from: label).insetBy(dx: 0.1, dy: 0.1) }
+        func sight() -> CGRect { host.convert(label.visibleRect, from: label) }
+        #expect(place().maxX <= close && sight().contains(place()))
+
+        host.rootView = Tab(mark: nil, isChosen: true, name: "a.swift", width: width, isPinned: isPinned)
+        window.layoutIfNeeded()
+        #expect(views(MetalBlurText.RenderView.self, under: host).first === label)
+        #expect(host.frame.width == width && sight().minX >= 0 && sight().maxX <= close && sight().contains(place()))
+        // With Reduce Motion there is no name on its way out. Otherwise it is wider than the room, and only cut.
+        let drawn = place().minX + metal.frame.maxX
+        #expect(MotionPreferences.reducesMotion ? drawn < close : drawn > close)
+    }
+
+    @Test("A pinned tab has a pin beside the ×, or beside what there is to say of its file, and VoiceOver tells of it")
+    func pin() throws {
+        for mark in [nil, EditorTabItem.Mark.edited] {
+            for isChosen in [true, false] {
+                let loose  = Tab(mark: mark, isChosen: isChosen)
+                let pinned = Tab(mark: mark, isChosen: isChosen, isPinned: true)
+                #expect(try end(of: pinned, from: 32).middle != end(of: loose, from: 32).middle)
+                #expect(try end(of: pinned).middle == end(of: loose).middle)
+                #expect(show(pinned).fittingSize == show(loose).fittingSize)
+            }
+        }
+        let tab = try #require(controls(.button) { show(Tab(mark: .edited, isChosen: true, isPinned: true)) }.first)
+        let value = (tab as? NSObject)?.perform(NSSelectorFromString("accessibilityValue"))?.takeUnretainedValue()
+        #expect(value as? String == "Pinned, Not saved yet")
     }
 
     @Test("VoiceOver finds the file and what closes it, whether the × can be seen or not")

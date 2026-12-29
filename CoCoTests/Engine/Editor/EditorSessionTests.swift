@@ -43,131 +43,139 @@ struct EditorSessionTests {
         #expect(session.active?.name == "a.txt")
     }
 
-    @Test("A glance takes the tab of the one before, and a file that is open keeps the tab it has")
-    func glances() async throws {
-        let project = try ProjectFolder(["a.txt": "a", "b.txt": "b", "c.txt": "c", "d.txt": "d"])
-        try project.link("also a.txt", to: project.url("a.txt"))
-        let session = session(project)
-        func names() -> [String] { session.tabs.map(\.name) }
+    /// What a person does, the clicks as the sidebar tells of them.
+    enum Step: Sendable {
 
-        for name in ["a.txt", "b.txt"] { session.open(project.url(name)) }
-        session.choose(session.tabs[0].id)
-        session.open(project.url("c.txt"), isTransient: true)
-        #expect(names() == ["a.txt", "c.txt", "b.txt"] && session.transientID == session.activeID)
+        case once(String), twice(String)
+        case pin, unpin, type
 
-        let slot = session.tabs[1].slot
-        session.open(project.url("d.txt"), isTransient: true)
-        #expect(names() == ["a.txt", "d.txt", "b.txt"] && session.active?.name == "d.txt" && session.active?.slot == slot)
-
-        // Beside the tab that is shown, where it is to stay if there is a second click.
-        session.choose(session.tabs[2].id)
-        session.open(project.url("c.txt"), isTransient: true)
-        #expect(names() == ["a.txt", "b.txt", "c.txt"] && session.active?.name == "c.txt" && session.active?.slot != slot)
-        try await wait { session.tabs.allSatisfy { $0.phase == .open } }
-
-        session.open(project.url("b.txt"), isTransient: true)
-        #expect(names() == ["a.txt", "b.txt", "c.txt"] && session.active?.name == "b.txt")
-        #expect(session.transientID == session.tabs[2].id)
-
-        // By another name of one that is open, the slot is given up for that one.
-        session.open(project.url("also a.txt"), isTransient: true)
-        try await wait { names() == ["a.txt", "b.txt"] }
-        #expect(session.active?.name == "a.txt" && session.transientID == nil)
-    }
-
-    @Test("A second click has the tab stay, and the next glance has one of its own")
-    func keeps() async throws {
-        let project = try ProjectFolder(["a.txt": "a", "b.txt": "b", "c.txt": "c"])
-        let session = session(project)
-        session.open(project.url("a.txt"), isTransient: true)
-        let first = try #require(session.active)
-        session.open(project.url("a.txt"))
-        #expect(session.active === first && session.transientID == nil)
-
-        session.open(project.url("b.txt"), isTransient: true)
-        session.open(project.url("c.txt"))
-        #expect(session.tabs.map(\.name) == ["a.txt", "b.txt", "c.txt"])
-        #expect(session.transientID == session.tabs[1].id)
-        await session.close(session.tabs[1].id)
-        #expect(session.tabs.map(\.name) == ["a.txt", "c.txt"] && session.transientID == nil)
-    }
-
-    @Test("Two clicks give a file a tab of its own beside the glance before it, which the next glance takes")
-    func separates() throws {
-        let project = try ProjectFolder(["a.txt": "a", "b.txt": "b", "c.txt": "c"])
-        let session = session(project)
-        func names() -> [String] { session.tabs.map(\.name) }
-        func clickTwice(_ name: String) {
-            session.open(project.url(name), isTransient: true)
-            session.separateGlance(at: project.url(name))
-            session.open(project.url(name))
+        @MainActor
+        func take(in session: EditorSession, of project: ProjectFolder) throws {
+            switch self {
+            case .once(let name):
+                session.open(project.url(name), isTransient: true)
+            case .twice(let name):
+                session.open(project.url(name), isTransient: true)
+                session.separateGlance(at: project.url(name))
+                session.open(project.url(name))
+            case .pin:
+                try #require(session.active).isPinned = true
+            case .unpin:
+                try #require(session.active).isPinned = false
+            case .type:
+                try #require(session.active).storage.replaceCharacters(in: NSRange(location: 0, length: 0), with: "mine ")
+            }
         }
+    }
 
-        session.open(project.url("a.txt"), isTransient: true)
+    @Test("One click changes the tab that is shown, unless it is pinned or not saved, and two always open another", arguments: [
+        ([.once("a")], ["a"]),
+        ([.once("a"), .once("b")], ["b"]),
+        ([.once("a"), .twice("b")], ["a", "b"]),
+        ([.twice("a"), .twice("b"), .twice("c")], ["a", "b", "c"]),
+        ([.once("a"), .pin, .once("b")], ["a", "b"]),
+        ([.once("a"), .pin, .twice("b")], ["a", "b"]),
+        ([.once("a"), .twice("b"), .once("c")], ["a", "c"]),
+        ([.once("a"), .twice("b"), .pin, .once("c")], ["a", "b", "c"]),
+        ([.once("a"), .twice("b"), .pin, .once("c"), .once("d")], ["a", "b", "d"]),
+        ([.once("a"), .pin, .unpin, .once("b")], ["b"]),
+        ([.once("a"), .type, .once("b")], ["a", "b"]),
+        ([.once("a"), .type, .twice("b")], ["a", "b"]),
+        // One that is open is only shown, and the next click changes that one.
+        ([.once("a"), .twice("b"), .once("a")], ["a", "b"]),
+        ([.once("a"), .twice("b"), .twice("a")], ["a", "b"]),
+        ([.once("a"), .twice("b"), .once("a"), .once("c")], ["c", "b"]),
+        ([.once("a"), .twice("b"), .once("a"), .twice("c")], ["a", "c", "b"]),
+    ] as [([Step], [String])])
+    func clicks(steps: [Step], tabs: [String]) async throws {
+        let project = try ProjectFolder(["a": "a\n", "b": "b\n", "c": "c\n", "d": "d\n"])
+        let session = session(project)
+        var clicked = ""
+        for step in steps {
+            try step.take(in: session, of: project)
+            switch step {
+            case .once(let name), .twice(let name): clicked = name
+            case .pin, .unpin, .type              : break
+            }
+            #expect(session.active?.name == clicked)
+            try await wait { session.active?.phase == .open }
+        }
+        #expect(session.tabs.map(\.name) == tabs && session.active?.name == clicked)
+        #expect(Set(session.tabs.map(\.slot)).count == tabs.count)
+    }
+
+    @Test("A click changes the name in the same tab, and a second one gives that tab back as it was")
+    func givesTheTabBack() throws {
+        let project = try ProjectFolder(["a": "", "b": "", "c": ""])
+        let session = session(project)
+        try Step.once("a").take(in: session, of: project)
         let first = try #require(session.active)
         let slot  = first.slot
-        clickTwice("b.txt")
-        #expect(names() == ["a.txt", "b.txt"] && session.active?.name == "b.txt")
-        #expect(session.tabs[0] === first && first.slot == slot && session.transientID == first.id)
 
-        session.open(project.url("c.txt"), isTransient: true)
-        #expect(names() == ["b.txt", "c.txt"] && session.transientID == session.activeID)
+        session.open(project.url("b"), isTransient: true)
+        let second = try #require(session.active)
+        #expect(session.tabs.count == 1 && second.slot == slot)
+        session.separateGlance(at: project.url("b"))
+        session.open(project.url("b"))
+        #expect(session.tabs.count == 2 && session.tabs[0] === first && session.tabs[1] === second && session.active === second)
+        #expect(first.slot == slot && second.slot != slot)
 
-        // One that was glanced at before stays where it is, and nothing that was long gone comes back.
-        clickTwice("c.txt")
-        #expect(names() == ["b.txt", "c.txt"] && session.transientID == nil)
-        session.open(project.url("a.txt"), isTransient: true)
-        #expect(names() == ["b.txt", "c.txt", "a.txt"] && session.transientID == session.activeID)
+        // Nothing that is long gone comes back.
+        try Step.once("c").take(in: session, of: project)
+        try Step.once("a").take(in: session, of: project)
+        try Step.twice("a").take(in: session, of: project)
+        #expect(session.tabs.map(\.name) == ["a", "c"] && session.active === first)
     }
 
-    @Test("The first of two clicks puts a file where the second leaves it: beside the tab that was shown", arguments: [
-        // The glance before is on the right of the tab that is shown, right beside it, on the left of it, and it.
-        (["a", "b", "glance"], "a"), (["a", "glance", "b"], "a"), (["glance", "a", "b"], "b"), (["a", "glance", "b"], "glance"),
-    ])
-    func staysPut(tabs: [String], shown: String) throws {
-        let project = try ProjectFolder(["a": "", "b": "", "glance": "", "new": ""])
+    @Test("Where one click opens a tab, each file has one, pinned or not")
+    func opensEach() throws {
+        let project = try ProjectFolder(["a": "", "b": "", "c": ""])
         let session = session(project)
-        func names() -> [String] { session.tabs.map(\.name) }
-        for name in tabs { session.open(project.url(name), isTransient: name == "glance") }
-        try #require(names() == tabs)
-        session.choose(try #require(session.tabs.first { $0.name == shown }).id)
-        let glance   = try #require(session.tabs.first { $0.name == "glance" })
-        let expected = tabs.flatMap { $0 == shown ? [$0, "new"] : [$0] }
-
-        session.open(project.url("new"), isTransient: true)
-        let new = try #require(session.active)
-        #expect(names() == expected.filter { $0 != "glance" })
-        session.separateGlance(at: project.url("new"))
-        session.open(project.url("new"))
-        #expect(names() == expected && session.active === new)
-        #expect(session.transientID == glance.id && Set(session.tabs.map(\.slot)).count == 4)
-
-        // One that is open is only shown.
-        session.open(project.url("a"), isTransient: true)
-        session.separateGlance(at: project.url("a"))
-        session.open(project.url("a"))
-        #expect(names() == expected && session.active?.name == "a" && session.transientID == glance.id)
+        for name in ["a", "b", "c", "b"] { session.open(project.url(name)) }
+        #expect(session.tabs.map(\.name) == ["a", "b", "c"] && session.active?.name == "b")
+        #expect(session.tabs.allSatisfy { !$0.isPinned })
     }
 
-    @Test("A file that is glanced at can be typed in, and stays once it is; what an agent writes does not have it stay")
-    func staysOnceTypedIn() async throws {
-        let project = try ProjectFolder(["a.txt": "a\n", "b.txt": "b\n"])
+    @Test("To type in a file does not pin it: once that is saved, the next click takes its tab")
+    func typingIsNoPin() async throws {
+        let project = try ProjectFolder(["a": "a\n", "b": "b\n"])
         let session = session(project)
-        session.open(project.url("a.txt"), isTransient: true)
+        try Step.once("a").take(in: session, of: project)
         let document = try #require(session.active)
         try await wait { document.phase == .open }
-        #expect(!document.isPreview && document.isWritable && session.transientID == document.id)
-
-        try project.write("theirs\n", to: "a.txt")
-        try await wait { document.storage.string == "theirs\n" }
-        #expect(session.transientID == document.id)
-
-        document.storage.replaceCharacters(in: NSRange(location: 0, length: 0), with: "mine ")
-        #expect(session.transientID == nil)
-        session.open(project.url("b.txt"), isTransient: true)
-        #expect(session.tabs.map(\.name) == ["a.txt", "b.txt"])
+        try Step.type.take(in: session, of: project)
+        #expect(document.isUnsaved && !document.isPinned)
         await session.save()
-        #expect(project.text("a.txt") == "mine theirs\n")
+        try Step.once("b").take(in: session, of: project)
+        #expect(session.tabs.map(\.name) == ["b"] && project.text("a") == "mine a\n")
+    }
+
+    @Test("A file that is gone from the disk is not put away: its text is nowhere else")
+    func keepsWhatIsGone() async throws {
+        let project = try ProjectFolder(["a": "a\n", "b": "b\n"])
+        let session = session(project)
+        try Step.once("a").take(in: session, of: project)
+        let document = try #require(session.active)
+        try await wait { document.phase == .open }
+        try FileManager.default.removeItem(at: project.url("a"))
+        await document.save()
+        try #require(document.isMissing && !document.isUnsaved)
+        try Step.once("b").take(in: session, of: project)
+        #expect(session.tabs.map(\.name) == ["a", "b"] && session.tabs[0] === document)
+    }
+
+    @Test("A click on another name of a file that is open shows its tab, and takes none", arguments: ["a", "b"], [false, true])
+    func otherName(shown: String, isTwice: Bool) async throws {
+        let project = try ProjectFolder(["a": "a", "b": "b"])
+        try project.link("also a", to: project.url("a"))
+        let session = session(project)
+        for name in ["a", "b"] { session.open(project.url(name)) }
+        try await wait { session.tabs.allSatisfy { $0.phase == .open } }
+        let tabs = session.tabs
+        session.choose(try #require(tabs.first { $0.name == shown }).id)
+
+        try (isTwice ? Step.twice("also a") : .once("also a")).take(in: session, of: project)
+        try await wait { session.tabs.map(\.id) == tabs.map(\.id) && session.activeID == tabs[0].id }
     }
 
     @Test("A file that could not be read is tried again when it is asked for again")

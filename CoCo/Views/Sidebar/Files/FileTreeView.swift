@@ -168,7 +168,7 @@ struct FileTreeView: View {
                     isSelected: menu.path(of: line.row.node) == selected,
                     light     : Self.light(of: line.row, among: lights),
                     onPress   : { press(line.row.node) },
-                    // The first was a glance, and may have put the one before it away.
+                    // The first may have taken the tab that was shown, which is given back.
                     onSecondClick: {
                         session.separateGlance(at: URL(filePath: line.row.node.path))
                         press(line.row.node)

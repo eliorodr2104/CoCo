@@ -81,13 +81,13 @@ struct EditorTabBar: View {
                             mark       : EditorTabItem.Mark(document),
                             light      : document.glow.latest,
                             isChosen   : document.id == session.activeID,
-                            isTransient: document.id == session.transientID,
+                            isPinned   : document.isPinned,
                             capsule    : capsule,
                             onChoose   : { session.choose(document.id) },
                             onClose    : { Task { await session.close(document.id) } },
                             onReveal   : { onReveal(document.file?.url ?? document.url) },
                             onCopy     : { Self.copy(path) },
-                            onKeep     : { session.keep(document.id) }
+                            onPin      : { document.isPinned.toggle() }
                         )
                         .frame(width: layout.tabWidth)
                         .id(document.slot)

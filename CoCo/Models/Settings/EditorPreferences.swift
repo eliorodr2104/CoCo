@@ -15,8 +15,8 @@ nonisolated struct EditorPreferences: Sendable, Hashable, Codable {
     var showsLineNumbers  = true
     /// Spaces and tabs.
     var showsInvisibles   = false
-    /// Whether one click on a file in the sidebar gives it a tab of its own. Otherwise that takes two, and one is only for
-    /// a look, in a tab the next file takes.
+    /// Whether one click on a file in the sidebar gives it a tab of its own. Otherwise that takes two, and one
+    /// opens it in the tab that is shown, unless that is pinned.
     var opensTabsWithOneClick = false
 
     init() {}

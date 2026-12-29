@@ -15,14 +15,12 @@ final class EditorSession {
     private(set) var tabs    : [EditorDocument] = []
     private(set) var activeID: EditorDocument.ID?
 
-    /// The tab whose place the next file that is only glanced at takes. It can be typed in like any other, and is an
-    /// ordinary tab from then on.
-    private(set) var transientID: EditorDocument.ID?
+    /// No tab is a temporary one. A file that is renamed in the tree asks for it still, and opens in a tab of its own.
+    var transientID: EditorDocument.ID? { nil }
 
-    /// What the last glance put away and where that was, the file that came for it, and the one that was shown before,
-    /// until another one is opened.
+    /// What the last single click put away, and the file that came for it, until another one is opened.
     @ObservationIgnored
-    private var displaced: (document: EditorDocument, place: Int, by: EditorDocument.ID, shown: EditorDocument.ID?)?
+    private var displaced: (document: EditorDocument, by: EditorDocument.ID)?
 
     /// The files that were opened last, the newest first.
     private(set) var recents: [ProjectFile] = []
@@ -85,15 +83,14 @@ final class EditorSession {
     /// Shows a file in its tab, or in a new one beside the tab that is shown, on a line counted from 1 if there is one,
     /// ready to be typed in.
     ///
-    /// A transient one comes for the transient one before it, and stays only once something is done with it or
-    /// it is asked for again for good. A file that has a tab already is shown there, whichever kind that is.
+    /// A transient one takes the tab that is shown, unless that is pinned or has something the file has not. A file that
+    /// has a tab already is shown there.
     ///
     /// The tree goes to it, but not to one that was clicked there: what is under the pointer is to stay for a second click.
     func open(_ url: URL, line: Int? = nil, column: Int? = nil, isTransient: Bool = false, revealsInTree: Bool = true) {
         displaced = nil
         let path = url.standardizedFileURL.path(percentEncoded: false)
         if let tab = tabs.first(where: { $0.file?.path == path || $0.url == url }) {
-            if !isTransient { keep(tab.id) }
             show(tab, line: line, column: column, revealsInTree: revealsInTree)
             guard case .failed = tab.phase else {
                 Task { await noteRecent(tab) }
@@ -112,20 +109,16 @@ final class EditorSession {
         let document = EditorDocument(url: url, folder: folder, files: files, comments: comments)
         let id       = document.id
         document.activeAgent = { [weak self] in self?.activeAgent() }
-        document.onWork      = { [weak self] in self?.keep(id) }
         document.search.last = lastSearch
-        // Always beside the tab that is shown, so that a second click finds it where it is to stay.
-        var index = tabs.firstIndex { $0.id == activeID }.map { $0 + 1 } ?? tabs.count
-        // What is not in its file yet is never put away unasked.
-        if isTransient, let place = tabs.firstIndex(where: { $0.id == transientID && !$0.isUnsaved }) {
-            let last  = tabs.remove(at: place)
-            displaced = (last, place, id, activeID)
-            if place < index { index -= 1 }
-            // In the very same place it is the same tab, whose name changes.
-            if place == index { document.slot = last.slot }
+        let index = tabs.firstIndex { $0.id == activeID }
+        if isTransient, let index, Self.givesWay(tabs[index]) {
+            // It is the same tab, whose name changes.
+            document.slot = tabs[index].slot
+            displaced     = (tabs[index], id)
+            tabs[index]   = document
+        } else {
+            tabs.insert(document, at: index.map { $0 + 1 } ?? tabs.count)
         }
-        tabs.insert(document, at: index)
-        if isTransient { transientID = id }
         show(document, line: line, column: column, revealsInTree: revealsInTree)
         Task {
             await document.open()
@@ -133,31 +126,41 @@ final class EditorSession {
             // Another one may have taken its place by now.
             guard tabs.contains(where: { $0 === document }) else { return }
 
-            // It may be open by another name of it, which is only known now.
-            guard let file = document.file, let twin = tabs.first(where: { $0 !== document && $0.file == file }) else {
+            // It may be open by another name of it, which is only known now, or was until this took its tab.
+            let before = displaced?.by == id ? displaced?.document : nil
+            guard let file = document.file,
+                  let twin = (tabs + [before].compactMap(\.self)).first(where: { $0 !== document && $0.file == file }) else {
                 if revealsInTree { revealInTree(document) }
                 return
             }
 
-            if transientID != document.id { keep(twin.id) }
+            if before != nil { putBack() }
             if activeID == document.id { show(twin, line: line, column: column, revealsInTree: revealsInTree) }
             remove(document.id)
         }
     }
 
-    /// Gives a file that was just glanced at a tab of its own, and brings the one it came for back to its place.
-    ///
-    /// The first of two clicks is a glance, as nobody knows yet that there is a second.
-    func separateGlance(at url: URL) {
-        guard let displaced, let index = tabs.firstIndex(where: { $0.id == displaced.by && $0.url == url }) else { return }
+    /// Whether the next file may take the tab. Nothing is put away unasked that is nowhere else: neither what was typed,
+    /// nor the text of a file that is gone.
+    private static func givesWay(_ document: EditorDocument) -> Bool {
+        !document.isPinned && !document.isUnsaved && !document.isStopped
+    }
 
-        let document = tabs.remove(at: index)
-        let place    = min(displaced.place, tabs.count)
-        if document.slot == displaced.document.slot { document.slot = UUID() }
-        tabs.insert(displaced.document, at: place)
-        // As if it had been opened for good at once.
-        tabs.insert(document, at: (tabs.firstIndex { $0.id == displaced.shown } ?? place) + 1)
-        transientID    = displaced.document.id
+    /// Gives a file that was just clicked a tab of its own, and the one whose tab it took that tab back.
+    ///
+    /// The first of two clicks takes the tab, as nobody knows yet that there is a second.
+    func separateGlance(at url: URL) {
+        guard let displaced, tabs.contains(where: { $0.id == displaced.by && $0.url == url }) else { return }
+
+        putBack()
+    }
+
+    /// Brings back what was put away last, with the file that came for it beside it.
+    private func putBack() {
+        guard let displaced, let index = tabs.firstIndex(where: { $0.id == displaced.by }) else { return }
+
+        tabs[index].slot = UUID()
+        tabs.insert(displaced.document, at: index)
         self.displaced = nil
     }
 
@@ -197,11 +200,6 @@ final class EditorSession {
         Task { await tree.reveal(file.path) }
     }
 
-    /// Has a transient tab stay.
-    func keep(_ id: EditorDocument.ID) {
-        if transientID == id { transientID = nil }
-    }
-
     func choose(_ id: EditorDocument.ID) {
         guard let document = document(id) else { return }
 
@@ -232,7 +230,6 @@ final class EditorSession {
         let hadKeyboard = tabs[index].hasKeyboard
         tabs.remove(at: index)
         if leavingID == id { leavingID = nil }
-        keep(id)
         guard activeID == id else { return }
 
         // The one that takes its place under the pointer, or else the last.

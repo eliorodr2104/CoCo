@@ -18,8 +18,10 @@ final class EditorDocument: Identifiable {
     }
 
     let id = UUID()
-    /// Of the tab it is in. The next file that is glanced at takes that over, so its name changes in place.
+    /// Of the tab it is in. A file that takes the tab takes that over, so its name changes in place.
     var slot = UUID()
+    /// No other file takes its tab. Only the person says so, for as long as it is open.
+    var isPinned = false
     /// The file as it was asked for. `file` is where that really is.
     let url      : URL
     let folder   : URL
@@ -62,10 +64,6 @@ final class EditorDocument: Identifiable {
     /// The agent at work in the project, when one is: what comes from outside then is likely its own.
     @ObservationIgnored
     var activeAgent: () -> ModelProvider? = { nil }
-
-    /// The person does something with the file: types in it, or writes of its lines.
-    @ObservationIgnored
-    var onWork: () -> Void = {}
 
     /// What was said of its lines, and of those of other files. Nil where nothing can be.
     let comments: CodeComments?
@@ -614,7 +612,6 @@ final class EditorDocument: Identifiable {
         guard !isApplying else { return }
 
         isTyped = true
-        onWork()
         if saveState != .edited { saveState = .edited }
         saver.noteChange()
     }

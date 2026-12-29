@@ -155,41 +155,40 @@ struct FileTreeViewTests {
         }
     }
 
-    @Test("One click glances at a file in the tab of the one before, and two have it stay")
+    @Test("One click opens a file in the tab that is shown, unless that is pinned, and two in one of its own")
     func clicks() async throws {
         let window = try await front()
         defer { window.close() }
-        func click(_ name: String, times: Int = 1) throws { try self.click(name, times: times, in: window) }
         let names = session.tree.rows.filter { !$0.node.isFolder }.prefix(4).map(\.node.name)
-        try click(names[0])
-        try await wait(in: window) { session.tabs.map(\.name) == [names[0]] && session.transientID != nil }
-        try await Task.sleep(for: .milliseconds(600))
-        try click(names[1])
-        try await wait(in: window) { session.tabs.map(\.name) == [names[1]] && session.transientID != nil }
-        try await Task.sleep(for: .milliseconds(600))
-        try click(names[1], times: 2)
-        try await wait(in: window) { session.tabs.map(\.name) == [names[1]] && session.transientID == nil }
-        try await Task.sleep(for: .milliseconds(600))
-        try click(names[2])
-        try await wait(in: window) { session.tabs.map(\.name) == [names[1], names[2]] && session.transientID == session.activeID }
-
-        // Two clicks on one that is not open: it has a tab of its own, and the glance before keeps its own.
-        try await Task.sleep(for: .milliseconds(600))
-        try click(names[3], times: 2)
-        try await wait(in: window) { session.tabs.map(\.name) == [names[1], names[2], names[3]] }
-        #expect(session.active?.name == names[3] && session.transientID == session.tabs[1].id)
-        try await Task.sleep(for: .milliseconds(600))
-        try click(names[0])
-        try await wait(in: window) { session.tabs.map(\.name) == [names[1], names[3], names[0]] }
-        #expect(session.transientID == session.activeID)
+        /// Clicks far enough from the last ones not to be counted with them.
+        func click(_ index: Int, times: Int = 1, leaves tabs: [Int], sourceLocation: SourceLocation = #_sourceLocation) async throws {
+            try await Task.sleep(for: .milliseconds(600))
+            try self.click(names[index], times: times, in: window)
+            try await wait(in: window, sourceLocation: sourceLocation) {
+                session.tabs.map(\.name) == tabs.map { names[$0] } && session.active?.name == names[index]
+            }
+        }
+        try await click(0, leaves: [0])
+        try await click(1, leaves: [1])
+        // One that is open is only shown.
+        try await click(1, times: 2, leaves: [1])
+        let first = try #require(session.active)
+        try await click(2, times: 2, leaves: [1, 2])
+        #expect(session.tabs[0] === first)
+        try await click(3, leaves: [1, 3])
+        try #require(session.active).isPinned = true
+        try await click(0, leaves: [1, 3, 0])
+        try await click(3, leaves: [1, 3, 0])
+        try await click(2, times: 2, leaves: [1, 3, 2, 0])
+        await session.close(try #require(session.activeID))
 
         // A folder folds once for one click, and back for the second.
         let folder = try #require(session.tree.rows.first { $0.node.isFolder })
         try await Task.sleep(for: .milliseconds(600))
-        try click(folder.node.name)
+        try self.click(folder.node.name, in: window)
         try await wait(in: window) { session.tree.rows.first { $0.id == folder.id }?.isExpanded == true }
         try await Task.sleep(for: .milliseconds(600))
-        try click(folder.node.name, times: 2)
+        try self.click(folder.node.name, times: 2, in: window)
         try await Task.sleep(for: .milliseconds(300))
         #expect(session.tree.rows.first { $0.id == folder.id }?.isExpanded == true)
         #expect(session.tabs.count == 3)
@@ -201,18 +200,17 @@ struct FileTreeViewTests {
         defer { window.close() }
         let names = session.tree.rows.filter { !$0.node.isFolder }.prefix(3).map(\.node.name)
         try click(names[0], in: window)
-        try await wait(in: window) { session.tabs.map(\.name) == [names[0]] && session.transientID != nil }
+        try await wait(in: window) { session.tabs.map(\.name) == [names[0]] }
 
         preferences.editor.opensTabsWithOneClick = true
         try await Task.sleep(for: .milliseconds(600))
         try click(names[1], in: window)
         try await wait(in: window) { session.tabs.map(\.name) == [names[0], names[1]] && session.active?.name == names[1] }
-        #expect(session.transientID == session.tabs[0].id)
         try await Task.sleep(for: .milliseconds(600))
         try click(names[2], times: 2, in: window)
         try await wait(in: window) { session.active?.name == names[2] }
         try await Task.sleep(for: .milliseconds(300))
-        #expect(session.tabs.map(\.name) == names && session.transientID == session.tabs[0].id)
+        #expect(session.tabs.map(\.name) == names)
     }
 
     @Test("A click on a row that is half out of sight does not move the list from under the next one")
@@ -230,7 +228,7 @@ struct FileTreeViewTests {
 
         for times in [1, 2] {
             try click(name, times: times, down: -10, in: window)
-            try await wait(in: window) { session.active?.phase == .open && session.transientID == (times == 1 ? session.activeID : nil) }
+            try await wait(in: window) { session.active?.phase == .open }
             try await Task.sleep(for: .milliseconds(600))
             #expect(session.tabs.map(\.name) == [name] && session.tree.offset == offset)
         }
