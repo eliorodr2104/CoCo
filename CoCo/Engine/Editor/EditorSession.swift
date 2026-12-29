@@ -15,9 +15,6 @@ final class EditorSession {
     private(set) var tabs    : [EditorDocument] = []
     private(set) var activeID: EditorDocument.ID?
 
-    /// No tab is a temporary one. A file that is renamed in the tree asks for it still, and opens in a tab of its own.
-    var transientID: EditorDocument.ID? { nil }
-
     /// What the last single click put away, and the file that came for it, until another one is opened.
     @ObservationIgnored
     private var displaced: (document: EditorDocument, by: EditorDocument.ID)?

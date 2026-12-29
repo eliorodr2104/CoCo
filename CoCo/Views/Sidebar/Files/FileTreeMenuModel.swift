@@ -267,10 +267,14 @@ final class FileTreeMenuModel {
             // Their tabs open again under the new name. Nothing is awaited in between, for no click to come first.
             let active = session.activeID
             let moved  = session.tabs.filter { isUnder($0, node.path) }
-                .map { (id: $0.id, path: $0.file?.path ?? $0.path, isTransient: $0.id == session.transientID) }
+                .map { (id: $0.id, path: $0.file?.path ?? $0.path, isPinned: $0.isPinned) }
             closeTabs(under: node.path)
             for tab in moved.filter({ $0.id != active }) + moved.filter({ $0.id == active }) {
-                session.open(URL(filePath: new.path + tab.path.dropFirst(node.path.count)), isTransient: tab.isTransient)
+                let url = URL(filePath: new.path + tab.path.dropFirst(node.path.count))
+                session.open(url, isTransient: false)
+                if tab.isPinned, let reopened = session.tabs.first(where: { $0.id == session.activeID }) {
+                    reopened.isPinned = true
+                }
             }
             if let active, session.tabs.contains(where: { $0.id == active }) { session.choose(active) }
             await tree.load()
