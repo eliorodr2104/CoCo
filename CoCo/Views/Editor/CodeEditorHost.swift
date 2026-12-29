@@ -38,6 +38,19 @@ final class CodeEditorHost: NSView {
         surface.settle()
     }
 
+    override func viewWillStartLiveResize() {
+        super.viewWillStartLiveResize()
+        surface.isPulled = true
+    }
+
+    /// What is only made roughly while an edge is pulled is made as it is to be, in the layout that comes before anything is
+    /// drawn again. Not here: AppKit says this to a view that is taken out as well, in the middle of SwiftUI's own layout.
+    override func viewDidEndLiveResize() {
+        super.viewDidEndLiveResize()
+        surface.isPulled = false
+        needsLayout      = true
+    }
+
     /// Only keys the text has no use for come this far.
     override func keyDown(with event: NSEvent) {
         if event.keyCode == Self.escape, let onEscape {

@@ -17,6 +17,9 @@ final class LineCards {
     /// Hears that a card has another height by itself, for all that goes with the lines to be where they are now.
     var onHeight: () -> Void = {}
 
+    /// Whether an edge that gives them another width is being pulled. They are only as they are to be once it is let go.
+    var isPulled = false
+
     private weak var document: EditorDocument?
     private let textView: CodeTextView
     private let scroll  : NSScrollView
@@ -27,7 +30,7 @@ final class LineCards {
     private var heights: [UUID: CGFloat] = [:]
     private var style  : EditorStyle
     /// What they were made for.
-    private var place = (width: CGFloat(0), inset: CGFloat(0))
+    private var place = (width: CGFloat(0), inset: CGFloat(0), isPulled: false)
     /// Whether no line has room for one just now.
     private var isFolded = false
 
@@ -50,8 +53,8 @@ final class LineCards {
     /// Whether they are those of the document, as wide as the text is, and stand where it does.
     var isFitting: Bool { place == currentPlace && Set(heights.keys) == known }
 
-    private var currentPlace: (width: CGFloat, inset: CGFloat) {
-        (scroll.contentView.bounds.width, textView.textInsets.left)
+    private var currentPlace: (width: CGFloat, inset: CGFloat, isPulled: Bool) {
+        (scroll.contentView.bounds.width, textView.textInsets.left, isPulled)
     }
 
     private var known: Set<UUID> {
@@ -200,18 +203,30 @@ final class LineCards {
     private func show(_ comment: CodeComment, in document: EditorDocument) {
         guard let comments = document.comments else { return }
 
+        let boxWidth = EditorCommentCard.boxWidth(in: place.width, inset: place.inset)
+        let made     = cards[comment.id] as? Card<EditorCommentCard>
+        if place.isPulled, let made {
+            // It says how high it is as it is laid out. To ask it here as well would lay it out twice at each step.
+            made.frame.size.width = place.width
+            let shown = made.rootView
+            // The widest there is stays as it is: only its ground goes on to the edge.
+            if shown.boxWidth == boxWidth, shown.inset == place.inset, shown.style == style, shown.isPulled { return }
+        }
         let card = show(
             EditorCommentCard(
                 comment : comment,
                 comments: comments,
                 style   : style,
-                width   : place.width,
+                boxWidth: boxWidth,
                 inset   : place.inset,
+                isPulled: place.isPulled,
                 onLeave : { [weak document] in document?.leaveComment(isSaid: $0) },
                 onHeight: { [weak self] in self?.note($0, of: comment.id) }
             ),
             as: comment.id
         )
+        guard !place.isPulled || made == nil else { return }
+
         card.frame.size = CGSize(width: place.width, height: card.fittingSize.height.rounded(.up))
         heights[comment.id] = card.frame.height
     }

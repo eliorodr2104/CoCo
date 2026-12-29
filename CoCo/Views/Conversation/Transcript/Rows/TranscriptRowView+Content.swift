@@ -13,6 +13,8 @@ extension TranscriptRowView {
     ) {
         made            = row
         let row         = row.placed(in: bounds.width)
+        // Made for another width, a line that has not to wrap anew is where it was put for that already.
+        let isDrawn     = shows(row, style: style, assistantName: assistantName, avatar: avatar, selection: selection)
         // The same row again, as a streamed reply grows, keeps the laid out stacks of its unchanged blocks.
         let previous    = self.row?.item.id == row.item.id && self.style == style ? self.row : nil
         let oldWords    = changesLine(to: row) ? lineImage() : nil
@@ -67,7 +69,7 @@ extension TranscriptRowView {
             || row.text.blocks.contains(where: { $0.isCopyable || $0.runs.contains { $0.link != nil } }) {
             window?.invalidateCursorRects(for: self)
         }
-        needsDisplay = true
+        if !isDrawn { needsDisplay = true }
         if previousRow == nil { failureLight?.stop() }
         if let previousRow, Self.saysMore(of: row, than: previousRow) {
             // Once the line has opened, which uncovers it bit by bit and would cut the light.
@@ -82,6 +84,20 @@ extension TranscriptRowView {
         if let previousRow, case .assistantReply = row.item.kind { fadeInArrival(after: previousRow) }
         if oldWords != nil { morphLine(from: oldWords) }
         if let folding { playPlanFold(from: folding) }
+    }
+
+    /// Whether all that is drawn for these is on screen. Where the geometry is the same, so is what each text was wrapped for.
+    private func shows(
+        _ row        : PreparedRow,
+        style        : TranscriptStyle,
+        assistantName: String,
+        avatar       : NSImage?,
+        selection    : NSRange?
+    ) -> Bool {
+        guard let shown = self.row else { return false }
+
+        return shown.geometry == row.geometry && shown.item == row.item && shown.text == row.text && self.style == style
+            && self.assistantName == assistantName && self.avatar === avatar && self.selection == selection
     }
 
     /// Whether `row` has a failure that `previous` had not, or shows it whole for the first time.

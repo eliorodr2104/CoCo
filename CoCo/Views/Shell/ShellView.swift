@@ -198,7 +198,7 @@ struct ShellView: View {
             }
             .toolbar(removing: .sidebarToggle)
             .navigationSplitViewColumnWidth(
-                min  : 220,
+                min  : WindowRoom.sidebar,
                 ideal: 272,
                 max  : 360
             )
@@ -212,93 +212,85 @@ struct ShellView: View {
             #endif
         } detail: {
             #if os(macOS)
-            workspacePane
-                .navigationTitle(sidebar.windowTitle)
-                .toolbar(removing: .title)
-                .toolbar {
-                    ToolbarItem(placement: .navigation) {
-                        HStack(spacing: 0) {
-                            WorkspaceModePicker(model: model)
-                            if let heading {
-                                ChatTitle(
-                                    title         : heading.title,
-                                    project       : heading.project,
-                                    git           : heading.git,
-                                    toolbar       : toolbar,
-                                    onRename      : heading.onRename,
-                                    onChooseFolder: heading.onChooseFolder,
-                                    onOpenGit     : { words in
-                                        shownChanges.selectComparison(.uncommitted)
-                                        diffCard.toggle(from: words)
-                                    }
-                                )
-                                // A name half written belongs to its own chat.
-                                .id(heading.id)
-                            }
+            DetailsSplit(isPresented: $model.showsDetails, link: model.detailsLink) {
+                workspacePane
+            } details: {
+                detailsColumn
+            }
+            // Seen through the line between the two.
+            .background(Color(services.activeTheme.groundColorName))
+            .ignoresSafeArea()
+            .navigationTitle(sidebar.windowTitle)
+            .toolbar(removing: .title)
+            .toolbar {
+                ToolbarItem(placement: .navigation) {
+                    HStack(spacing: 0) {
+                        WorkspaceModePicker(model: model)
+                        if let heading {
+                            ChatTitle(
+                                title         : heading.title,
+                                project       : heading.project,
+                                git           : heading.git,
+                                toolbar       : toolbar,
+                                onRename      : heading.onRename,
+                                onChooseFolder: heading.onChooseFolder,
+                                onOpenGit     : { words in
+                                    shownChanges.selectComparison(.uncommitted)
+                                    diffCard.toggle(from: words)
+                                }
+                            )
+                            // A name half written belongs to its own chat.
+                            .id(heading.id)
                         }
                     }
-                    .sharedBackgroundVisibility(.hidden)
+                }
+                .sharedBackgroundVisibility(.hidden)
 
-                    ToolbarSpacer(.flexible)
+                ToolbarSpacer(.flexible)
 
-                    if services.updates.showsBadge {
-                        ToolbarItem(placement: .primaryAction) {
-                            UpdateBadge(model: services.updates, theme: services.activeTheme)
-                        }
-                        // On a glass of its own, apart from the chat's buttons.
-                        ToolbarSpacer(.fixed, placement: .primaryAction)
-                    }
-
-                    HiddenTerminalsItem(model: model)
-
+                if services.updates.showsBadge {
                     ToolbarItem(placement: .primaryAction) {
-                        contextButton
+                        UpdateBadge(model: services.updates, theme: services.activeTheme)
                     }
+                    // On a glass of its own, apart from the chat's buttons.
+                    ToolbarSpacer(.fixed, placement: .primaryAction)
                 }
-                .inspector(isPresented: $model.showsDetails) {
-                    DetailsColumn(
-                        model         : model,
-                        chat          : AnyView(chatPane),
-                        onChooseFolder: chooseFolder,
-                        onOpenWorktree: openWorktree
-                    )
-                    .inspectorColumnWidth(
-                        min  : ChatInspector.minimumWidth,
-                        ideal: ChatInspector.width,
-                        // Wide enough for a terminal's 80 columns.
-                        max  : 680
-                    )
+
+                HiddenTerminalsItem(model: model)
+
+                ToolbarItem(placement: .primaryAction) {
+                    contextButton
                 }
-                .onGeometryChange(for: CGFloat.self) { proxy in
-                    proxy.frame(in: .global).maxX
-                } action: { edge in
-                    toolbar.windowEdge = edge
-                }
-                .modifier(
-                    ProjectChangesReader(
-                        services    : services,
-                        changes     : gitInspector,
-                        card        : diffCard,
-                        project     : projectState,
-                        showsDetails: $model.showsDetails
-                    )
+
+                DetailsToolbar(column: detailsColumn)
+            }
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.frame(in: .global).maxX
+            } action: { edge in
+                toolbar.windowEdge = edge
+            }
+            .modifier(
+                ProjectChangesReader(
+                    services    : services,
+                    changes     : gitInspector,
+                    card        : diffCard,
+                    project     : projectState,
+                    showsDetails: $model.showsDetails
                 )
-                .onChange(of: toolbar.git, initial: true) {
-                    conversation.transcript.uncommitted = toolbar.git
-                }
-                .onChange(of: conversation.composer.isAnswering) { _, isAnswering in
-                    if !isAnswering { projectRevision += 1 }
-                }
-                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                    projectRevision += 1
-                }
-                .task(id: projectState) {
-                    await toolbar.refresh(activeProjectFolderURL)
-                }
-                .navigationSplitViewColumnWidth(
-                    min  : 320,
-                    ideal: 640
-                )
+            )
+            .onChange(of: toolbar.git, initial: true) {
+                conversation.transcript.uncommitted = toolbar.git
+            }
+            .onChange(of: conversation.composer.isAnswering) { _, isAnswering in
+                if !isAnswering { projectRevision += 1 }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                projectRevision += 1
+            }
+            .task(id: projectState) {
+                await toolbar.refresh(activeProjectFolderURL)
+            }
+            .modifier(DetailsRoom(model: model))
             #else
             Text("CoCo")
                 .navigationTitle(sidebar.windowTitle)
@@ -306,6 +298,7 @@ struct ShellView: View {
         }
         .navigationTitle(sidebar.windowTitle)
         #if os(macOS)
+        .modifier(WindowRoom(model: model, hasSidebar: columns != .detailOnly))
         .overlay {
             // It would stay over the chat when the sidebar is put away.
             Group {
@@ -490,7 +483,18 @@ struct ShellView: View {
             onChooseFolder            : chooseFolder,
             onAddFolder               : chooseFolderForDraft
         )
-        .id(ObjectIdentifier(shownConversation))
+        // Its transcript and its field are the same in the middle and in `Details`, and in one of them at a time. `Details`
+        // that are closed do not hear that they are gone, and would not ask for them back.
+        .id([AnyHashable(ObjectIdentifier(shownConversation)), model.editor.visit])
+    }
+
+    private var detailsColumn: DetailsColumn {
+        DetailsColumn(
+            model         : model,
+            chat          : AnyView(chatPane),
+            onChooseFolder: chooseFolder,
+            onOpenWorktree: openWorktree
+        )
     }
 
     /// The middle of the window: the chat, or the project's files while the chat is in `Details` beside them.
@@ -662,7 +666,7 @@ struct ShellView: View {
 }
 
 #if os(macOS)
-// These two follow `Details` in a body of their own, not in the window's.
+// These follow `Details` in a body of their own, not in the window's.
 
 /// The terminals of the open chat that nothing on screen shows.
 private struct HiddenTerminalsItem: ToolbarContent {
@@ -681,14 +685,39 @@ private struct HiddenTerminalsItem: ToolbarContent {
     }
 }
 
+/// Keeps the middle of the window wide enough for the chat with `Details` beside it, whatever the sidebar takes.
+private struct DetailsRoom: ViewModifier {
+
+    let model: ShellModel
+
+    static func width(for model: ShellModel) -> CGFloat {
+        DetailsSplitController.minimumMain + (model.showsDetails ? model.detailsLink.restingWidth : 0)
+    }
+
+    func body(content: Content) -> some View {
+        content.navigationSplitViewColumnWidth(min: Self.width(for: model), ideal: 640)
+    }
+}
+
+/// Has the window go as narrow as all in it does. SwiftUI measures a split view for that only once, and would keep the room
+/// of `Details` that are closed by now.
+private struct WindowRoom: ViewModifier {
+
+    /// Of the sidebar, at its narrowest.
+    static let sidebar: CGFloat = 220
+
+    let model     : ShellModel
+    let hasSidebar: Bool
+
+    func body(content: Content) -> some View {
+        content.frame(minWidth: DetailsRoom.width(for: model) + (hasSidebar ? Self.sidebar : 0))
+    }
+}
+
 /// Has the chat's title make room when something comes to the toolbar.
 private struct TitleRoom: ViewModifier {
 
     let model: ShellModel
-
-    /// Where the chat is in the window.
-    @State
-    private var pane = CGRect.zero
 
     private var taken: CGFloat {
         WorkspaceModePicker.width
@@ -701,11 +730,10 @@ private struct TitleRoom: ViewModifier {
             .onGeometryChange(for: CGRect.self) { proxy in
                 proxy.frame(in: .global)
             } action: { frame in
-                pane = frame
                 model.toolbar.place(in: frame, taken: taken)
             }
             .onChange(of: taken) { _, taken in
-                model.toolbar.place(in: pane, taken: taken)
+                model.toolbar.place(in: model.toolbar.pane, taken: taken)
             }
     }
 }

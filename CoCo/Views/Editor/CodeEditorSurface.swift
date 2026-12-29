@@ -268,6 +268,12 @@ final class CodeEditorSurface: EditorSurface {
         cards.noteSight()
     }
 
+    /// Whether an edge beside it is being pulled.
+    var isPulled: Bool {
+        get { cards.isPulled }
+        set { cards.isPulled = newValue }
+    }
+
     /// The view has a place on screen now, or another one, or its lines have.
     func settle() {
         if let awaited {

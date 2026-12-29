@@ -31,6 +31,10 @@ final class ChatToolbarModel {
     /// changes at each step of their opening.
     var detailsWidth: CGFloat { max(0, windowEdge - paneEdge) }
 
+    /// Where the chat is in the window. As a state of a view it had all of the chat gone through once more at each step.
+    @ObservationIgnored
+    private(set) var pane = CGRect.zero
+
     /// The right edges of the window and of the chat in it.
     var windowEdge: CGFloat = 0
     private var paneEdge: CGFloat = 0
@@ -69,6 +73,7 @@ final class ChatToolbarModel {
     /// Follows the chat's pane, in steps, so that resizing a window does not lay the title out at every point. `taken` is
     /// the room of whatever else came to the toolbar.
     func place(in pane: CGRect, taken: CGFloat = 0) {
+        self.pane = pane
         if pane.maxX != paneEdge { paneEdge = pane.maxX }
         let room = pane.width - Self.trailing - taken - max(0, Self.windowButtons - pane.minX)
         let step = max(80, (room / 16).rounded(.down) * 16)

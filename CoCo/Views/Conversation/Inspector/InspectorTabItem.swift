@@ -49,12 +49,12 @@ struct InspectorTabItem: View {
                     }
                     Text(name)
                         .fontWeight(.medium)
-                        .foregroundStyle(isChosen ? .primary : .secondary)
+                        .foregroundStyle(InspectorInk(isStrong: isChosen))
                         .frame(maxWidth: Self.nameWidth, alignment: .leading)
                     if let origin {
                         Text(origin.lastPathComponent)
                             .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(InspectorInk(isStrong: false))
                             .frame(maxWidth: Self.nameWidth, alignment: .leading)
                     }
                 }
@@ -71,7 +71,7 @@ struct InspectorTabItem: View {
                     Image(systemName: "xmark")
                         .font(.system(size: 8, weight: .bold))
                         // Clear, not gone: its place is kept, and the keyboard and VoiceOver always find it.
-                        .foregroundStyle(isChosen || isHovered || isCloseFocused ? AnyShapeStyle(.secondary) : AnyShapeStyle(.clear))
+                        .foregroundStyle(isChosen || isHovered || isCloseFocused ? AnyShapeStyle(InspectorInk(isStrong: false)) : AnyShapeStyle(.clear))
                         .frame(width: Self.cross, height: Self.cross)
                         .contentShape(Rectangle())
                 }

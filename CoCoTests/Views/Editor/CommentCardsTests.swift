@@ -83,7 +83,7 @@ final class CommentCardsTests: EditorBench {
                 comment : comment,
                 comments: comments,
                 style   : EditorStyle(theme: .graphite, appearance: .light, typography: .default),
-                width   : 420,
+                boxWidth: EditorCommentCard.boxWidth(in: 420, inset: 40),
                 inset   : 40,
                 onLeave : { _ in },
                 onHeight: { _ in }

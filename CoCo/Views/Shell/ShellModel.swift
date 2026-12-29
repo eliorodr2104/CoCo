@@ -18,6 +18,7 @@ final class ShellModel {
     /// The changes over the composer.
     let diffCard    = DiffCardModel()
     let toolbar     : ChatToolbarModel
+    let detailsLink = InspectorLink()
     let terminals   : TerminalWorkspaceModel
     /// The project's files, and whether the window is for them or for the chat.
     let editor      = EditorWorkspace(files: EditorFileStore())
@@ -29,6 +30,7 @@ final class ShellModel {
         didSet {
             guard showsDetails != oldValue else { return }
 
+            detailsLink.isOpen = showsDetails
             if !showsDetails { areDetailsForBeside = false }
             // Over the files' chat it is already beside them.
             guard showsDetails, diffCard.isOpen, editor.mode == .chat else { return }

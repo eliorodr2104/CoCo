@@ -7,6 +7,9 @@ struct CommentReplyView: View {
 
     static let maxHeight: CGFloat = 240
 
+    /// Its lines are wrapped anew only each time an edge was pulled this far.
+    private static let step: CGFloat = 16
+
     private static let id = TranscriptItem.ID.event(UUID())
 
     /// Changing any of these is another row.
@@ -22,6 +25,8 @@ struct CommentReplyView: View {
     let width    : CGFloat
     let style    : TranscriptStyle
     let isGrowing: Bool
+    /// Whether an edge that gives it another width is being pulled.
+    let isPulled : Bool
     /// Hears of a link that is clicked.
     let onOpen   : (String) -> Void
 
@@ -43,12 +48,21 @@ struct CommentReplyView: View {
     @State
     private var pipeline = MarkdownContent()
 
+    /// What its lines are wrapped for, never more than there is.
+    static func wrap(
+        _ width : CGFloat,
+        isPulled: Bool
+    ) -> CGFloat {
+        isPulled ? max((width / step).rounded(.down) * step, min(width, step)) : width
+    }
+
     var body: some View {
         // Not a group: that has no task as long as there is nothing in it.
         ZStack(alignment: .topLeading) {
             if let row {
                 let words = Row(row: row, style: style, onOpen: onOpen)
-                    .frame(width: row.geometry.rowWidth, height: row.geometry.height)
+                    // What reaches from side to side in it does so at each width, before it is made for that.
+                    .frame(width: width + 2 * RowGeometry.columnMargin, height: row.geometry.height)
                     .frame(height: height, alignment: .top)
                     .padding(.horizontal, -RowGeometry.columnMargin)
                     .clipped()
@@ -70,7 +84,7 @@ struct CommentReplyView: View {
             }
         }
         .frame(width: width, alignment: .leading)
-        .task(id: Content(text: text, width: width, style: style, isGrowing: isGrowing)) { await prepare() }
+        .task(id: Content(text: text, width: Self.wrap(width, isPulled: isPulled), style: style, isGrowing: isGrowing)) { await prepare() }
     }
 
     private func prepare() async {
@@ -85,7 +99,7 @@ struct CommentReplyView: View {
                 continuesGroup: true
             )],
             assistantName: "CoCo",
-            width        : width + 2 * RowGeometry.columnMargin,
+            width        : Self.wrap(width, isPulled: isPulled) + 2 * RowGeometry.columnMargin,
             style        : style,
             cache        : cache,
             pipeline     : pipeline

@@ -17,7 +17,9 @@ struct DetailsColumn: View {
 
     private var terminals: TerminalWorkspaceModel { model.terminals }
 
-    var body: some View {
+    var body: some View { inspector }
+
+    var inspector: ChatInspector {
         ChatInspector(
             changes           : model.shownChanges,
             card              : model.diffCard,
@@ -36,7 +38,8 @@ struct DetailsColumn: View {
             terminals         : terminals,
             terminalScope     : model.terminalScope,
             onNewTerminal     : model.showsSample ? nil : { model.openNewTerminal() },
-            onCloseTerminal   : { id in Task { await terminals.terminateSession(id) } }
+            onCloseTerminal   : { id in Task { await terminals.terminateSession(id) } },
+            link              : model.detailsLink
         )
     }
 

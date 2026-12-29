@@ -42,28 +42,11 @@ struct InspectorToolbarRow: View {
             .frame(width: pose.strip, alignment: .leading)
             .clipped()
 
-            buttons(pose)
+            InspectorToolbarButtons(add: add, pill: pose.pill, reveal: pose.reveal, isPresented: $isPresented)
         }
         .frame(width: pose.width, height: InspectorToolbarPose.side, alignment: .trailing)
         .padding(.horizontal, InspectorToolbarPose.inset)
         .animation(.easeOut(duration: 0.12), value: isPresented)
-    }
-
-    private func buttons(_ pose: InspectorToolbarPose) -> some View {
-        HStack(spacing: 0) {
-            add
-                .buttonStyle(ToolbarGlassButtonStyle())
-                .frame(width: InspectorToolbarPose.pillWidth - InspectorToolbarPose.side)
-                .scaleEffect(reducesMotion ? 1 : 0.4 + 0.6 * pose.reveal, anchor: .trailing)
-                .opacity(pose.reveal)
-                .allowsHitTesting(isPresented)
-                .accessibilityHidden(!isPresented)
-            DetailsButton(isPresented: $isPresented)
-                .buttonStyle(ToolbarGlassButtonStyle())
-        }
-        .frame(width: pose.pill, height: InspectorToolbarPose.side, alignment: .trailing)
-        .clipShape(Capsule())
-        .liquidGlassSurface(in: Capsule(), isInteractive: true)
     }
 }
 #endif

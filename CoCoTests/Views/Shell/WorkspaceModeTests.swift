@@ -158,6 +158,25 @@ struct WorkspaceModeTests {
         await bench.close()
     }
 
+    @Test("Details that were closed over the chat have it again the next time, though they did not hear that it went")
+    func comesBack() async throws {
+        try await bench.wait { field?.window === bench.window }
+        let field = try #require(field)
+        model.go(to: .files)
+        try await bench.rest()
+        model.showsDetails = false
+        try await bench.rest()
+        model.go(to: .chat)
+        try await bench.rest()
+        #expect(field.window === bench.window && !isAtTheEnd(field))
+        model.go(to: .files)
+        try await bench.rest()
+        for view in [field, transcript.scrollView] {
+            #expect(view.window === bench.window && !view.isHiddenOrHasHiddenAncestor && isAtTheEnd(view))
+        }
+        await bench.close()
+    }
+
     @Test("The transcript keeps the keyboard and the row it is on, and the editor never takes it by itself")
     func keepsTheKeyboard() async throws {
         try await beginTurn()

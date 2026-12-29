@@ -32,6 +32,16 @@ struct DetailsWindowTests {
         (bench.window.contentView.map(views) ?? []).compactMap { $0 as? TerminalHostContainerView }
     }
 
+    /// Where the toolbar's items are in the next picture: as soon as Core Animation has what is laid out by then.
+    private func itemsOnScreen() async -> [CGRect] {
+        await withCheckedContinuation { continuation in
+            let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, false, 3_000_000) { _, _ in
+                MainActor.assumeIsolated { continuation.resume(returning: bench.toolbarItems) }
+            }
+            CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        }
+    }
+
     @Test("They start empty, get a tab in the toolbar for each thing that is opened, and are empty again without any")
     func tabs() async throws {
         #expect(strip == nil)
@@ -93,7 +103,7 @@ struct DetailsWindowTests {
         await bench.close()
     }
 
-    @Test("A long name of a chat gets shorter as Details are pulled wider and longer again, and begins in the same place at every step")
+    @Test("A long name of a chat gets shorter as Details are pulled wider and longer again. All in the toolbar stays in its place beside the column at every step")
     func title() async throws {
         bench.window.orderFrontRegardless()
         let chat = model.sidebar.createThread(id: model.conversation.conversationID, in: nil, title: "Chat", status: .idle)
@@ -106,12 +116,17 @@ struct DetailsWindowTests {
             $0.arrangedSubviews.last?.frame.width == ChatInspector.width
         })
         let start = bench.toolbarItems[0].minX
-        let edge  = split.arrangedSubviews[0].frame.width - ChatInspector.width
+        let edge  = split.arrangedSubviews[0].frame.width
+        let items = bench.toolbarItems
         var widths: Set<CGFloat> = []
         let steps = Array(stride(from: CGFloat(0), through: 300, by: 20))
         for step in steps + steps.reversed() {
             split.setPosition(edge - step, ofDividerAt: 0)
             bench.window.layoutIfNeeded()
+            // What is before the column goes with its edge, and what is over it ends where it did.
+            let shown = await itemsOnScreen()
+            #expect(abs(shown[1].maxX - items[1].maxX + step) <= 1, "Details \(step) wider")
+            #expect(abs(shown[2].maxX - items[2].maxX) <= 1, "Details \(step) wider")
             // Long enough for a few pictures.
             try await Task.sleep(for: .milliseconds(20))
             let title = try #require(bench.toolbarItems.first)

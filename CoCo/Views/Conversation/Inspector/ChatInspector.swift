@@ -54,6 +54,9 @@ struct ChatInspector: View {
     /// running, so it is to be done without another question. Nil offers no way to close them here.
     var onCloseTerminal: ((UUID) -> Void)?
 
+    /// Shared with the toolbar over the column.
+    var link = InspectorLink()
+
     /// The folders whose files are put away, in every comparison.
     @State
     private var folded: Set<String> = []
@@ -62,27 +65,8 @@ struct ChatInspector: View {
     @State
     private var origin: GitHistory.Commit?
 
-    /// The terminal that is about to be ended, once the person says so.
-    @State
-    private var leaving: UUID?
-
     @State
     private var ownTerminalID: UUID?
-
-    /// How wide the column is. It is another width at each step of a resize, and as a state of its own had the whole window
-    /// laid out once more for each: only what asks for it hears of it.
-    @Observable
-    fileprivate final class Column {
-        var width = ChatInspector.width
-    }
-
-    @State
-    private var column = Column()
-
-    /// Where the tab of the changes ends, from the column's edge and from the top of the window. Bound to what follows it, and
-    /// never read here: it changes at each step of a scroll.
-    @State
-    private var root: CGPoint?
 
     @Environment(\.cocoTheme)
     private var theme
@@ -94,26 +78,27 @@ struct ChatInspector: View {
         changes.directoryURL != nil && !changes.isNotRepository && changes.errorMessage == nil && changes.workspace != nil
     }
 
-    var body: some View {
-        let docked = dockedTerminals.map(\.id)
-        let chosen = InspectorTab.chosen(
+    private var chosen: InspectorTab? {
+        InspectorTab.chosen(
             beside     : beside?.tab,
             showsBeside: showsBeside.wrappedValue,
             section    : changes.section,
             terminal   : terminalID.wrappedValue,
-            among      : docked
+            among      : dockedTerminals.map(\.id)
         )
+    }
 
+    var body: some View {
         // The column says how wide it goes. Asked for its smallest size too, as the window does at every change, it would
         // lay out its sections as narrow as they go for the answer.
         Color.clear
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { column.width = $0 }
-            .overlay(alignment: .top) { content(chosen, docked: docked) }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { link.width = $0 }
+            .overlay(alignment: .top) { content(chosen, docked: dockedTerminals.map(\.id)) }
             .background(Color(theme.groundColorName))
-            .toolbar { toolbar(chosen) }
     }
 
-    private func toolbar(_ chosen: InspectorTab?) -> InspectorToolbar {
+    /// The column's part of the window's toolbar, for the window to put there.
+    var toolbar: InspectorToolbar {
         InspectorToolbar(
             strip: InspectorTabStrip(
                 beside   : beside,
@@ -123,10 +108,10 @@ struct ChatInspector: View {
                 chosen   : chosen,
                 onChoose : choose,
                 onClose  : closing,
-                root     : $root
+                root     : Bindable(link).root
             ),
             add        : InspectorAddMenu(onOpen: { choose(.section($0)) }, onNewTerminal: onNewTerminal),
-            width      : { [column] in column.width },
+            width      : { [link] in link.width },
             shownWidth : shownWidth,
             isPresented: isPresented
         )
@@ -184,12 +169,12 @@ struct ChatInspector: View {
         .onChange(of: docked) { old, new in
             if InspectorTab.isGone(terminalID.wrappedValue, from: old, to: new) { terminalID.wrappedValue = nil }
             // Or the question would come back with its chat.
-            if InspectorTab.isGone(leaving, from: old, to: new) { leaving = nil }
+            if InspectorTab.isGone(link.leaving, from: old, to: new) { link.leaving = nil }
         }
         .alert(
             "Terminate running command?",
-            isPresented: Binding(get: { leaving.map(docked.contains) ?? false }, set: { if !$0 { leaving = nil } }),
-            presenting : dockedTerminals.first { $0.id == leaving }
+            isPresented: Binding(get: { link.leaving.map(docked.contains) ?? false }, set: { if !$0 { link.leaving = nil } }),
+            presenting : dockedTerminals.first { $0.id == link.leaving }
         ) { session in
             Button("Terminate", role: .destructive) { onCloseTerminal?(session.id) }
             Button("Cancel", role: .cancel) {}
@@ -225,7 +210,7 @@ struct ChatInspector: View {
 
             return {
                 if let session = dockedTerminals.first(where: { $0.id == id }), InspectorTab.asksBeforeClosing(session.state) {
-                    leaving = id
+                    link.leaving = id
                 } else {
                     onCloseTerminal(id)
                 }
@@ -235,7 +220,7 @@ struct ChatInspector: View {
 
     private func project(_ section: GitSection) -> some View {
         VStack(spacing: 0) {
-            InspectorHead(changes: changes, isShown: isRead && section == .changes, root: $root)
+            InspectorHead(changes: changes, isShown: isRead && section == .changes, root: Bindable(link).root)
             SectionPager(sections: changes.openSections, chosen: section, page: page)
                 .padding(.top, Self.head)
         }

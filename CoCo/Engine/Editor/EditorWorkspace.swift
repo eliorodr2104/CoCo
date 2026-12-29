@@ -8,7 +8,12 @@ import Observation
 @MainActor
 final class EditorWorkspace {
 
-    var mode = WorkspaceMode.chat
+    var mode = WorkspaceMode.chat {
+        didSet { if mode != oldValue { visit += 1 } }
+    }
+
+    /// Another one each time the window goes from one to the other.
+    private(set) var visit = 0
 
     /// Whether `Details` show what is beside the middle of the window, and not one of their own tabs: the chat, while the
     /// files are in the middle, or the file that is looked at, while the chat is. Each mode remembers its own.

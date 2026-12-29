@@ -23,9 +23,12 @@ struct EditorCommentCard: View {
     let comment : CodeComment
     let comments: CodeComments
     let style   : EditorStyle
-    let width   : CGFloat
+    /// Of the box, short of what is beside it.
+    let boxWidth: CGFloat
     /// Where the text begins beside it.
     let inset   : CGFloat
+    /// Whether an edge that gives it another width is being pulled.
+    var isPulled = false
     /// The keyboard is to go back to the text: as it was, or once something was said of what is selected there.
     let onLeave : (_ isSaid: Bool) -> Void
     let onHeight: (CGFloat) -> Void
@@ -39,7 +42,13 @@ struct EditorCommentCard: View {
     @Environment(\.accessibilityReduceMotion)
     private var reducesMotion
 
-    private var boxWidth: CGFloat { max(min(width - inset + Self.margin - Self.trailing, Self.maxWidth), 160) }
+    /// How wide the box is over a text as wide as this.
+    static func boxWidth(
+        in width: CGFloat,
+        inset   : CGFloat
+    ) -> CGFloat {
+        max(min(width - inset + margin - trailing, maxWidth), 160)
+    }
 
     /// Whether to show that the agent is at it with something that moves.
     private var isMoving: Bool { comment.isAnswering && comment.isInSight && !reducesMotion }
@@ -60,7 +69,7 @@ struct EditorCommentCard: View {
         .padding(.bottom, 10)
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeight($0) }
-        .frame(width: width, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         // It has the room it had until the text made that anew.
         .frame(maxHeight: .infinity, alignment: .top)
         .background(alignment: .leading) {
@@ -216,6 +225,7 @@ struct EditorCommentCard: View {
                 width    : boxWidth - 2 * (Self.margin + Self.padding),
                 style    : TranscriptStyle(bodyPointSize: 13, codeFontFamily: style.typography.family, theme: style.theme),
                 isGrowing: comment.isAnswering,
+                isPulled : isPulled,
                 onOpen   : comments.onOpenLink
             )
             .padding(.horizontal, Self.padding)
