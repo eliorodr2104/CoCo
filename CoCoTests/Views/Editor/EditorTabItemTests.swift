@@ -19,6 +19,7 @@ final class EditorTabItemTests: EditorBench {
         var name           = "Notes.swift"
         var width: CGFloat = 160
         var isPinned       = false
+        var scheme         = ColorScheme.light
 
         @Namespace
         private var capsule
@@ -38,7 +39,7 @@ final class EditorTabItemTests: EditorBench {
                 isCloseHovered: isCloseHovered
             )
             .frame(width: width)
-            .environment(\.colorScheme, .light)
+            .environment(\.colorScheme, scheme)
         }
     }
 
@@ -126,12 +127,39 @@ final class EditorTabItemTests: EditorBench {
         #expect(MotionPreferences.reducesMotion ? drawn < close : drawn > close)
     }
 
-    @Test("A pinned tab has a pin beside the ×, or beside what there is to say of its file, and VoiceOver tells of it")
-    func pin() throws {
+    @Test("A name that is too long for the tab comes already cut to it, and none of it is drawn past that", arguments: [
+        EditorTabLayout.minimumTabWidth, 240, 480,
+    ], [false, true])
+    func shortToLong(width: CGFloat, isPinned: Bool) throws {
+        let long = String(repeating: "VeryLongComponentName", count: 5) + ".swift"
+        let host = NSHostingView(rootView: Tab(mark: nil, isChosen: true, name: "a.swift", width: width, isPinned: isPinned))
+        host.frame.size    = host.fittingSize
+        window.contentView = NSView()
+        window.setContentSize(CGSize(width: 600, height: 300))
+        window.contentView?.addSubview(host)
+        window.layoutIfNeeded()
+        let label = try #require(views(MetalBlurText.RenderView.self, under: host).first)
+        let metal = try #require(label.layer?.sublayers?.compactMap { $0 as? CAMetalLayer }.first)
+
+        // The first frame of the change is drawn by now, and no later one.
+        host.rootView = Tab(mark: nil, isChosen: true, name: long, width: width, isPinned: isPinned)
+        window.layoutIfNeeded()
+        #expect(views(MetalBlurText.RenderView.self, under: host).first === label)
+        // There are 6 points around the letters.
+        let drawn = metal.frame.width - 12
+        #expect(drawn > 0 && drawn <= label.bounds.width + 0.5)
+        let close = width - (isPinned ? 37 : 23) + 0.5
+        #expect(host.convert(label.bounds, from: label).maxX <= close)
+    }
+
+    @Test("A pinned tab has a pin beside the ×, or beside what there is to say of its file, and VoiceOver tells of it", arguments: [
+        ColorScheme.light, .dark,
+    ])
+    func pin(scheme: ColorScheme) throws {
         for mark in [nil, EditorTabItem.Mark.edited] {
             for isChosen in [true, false] {
-                let loose  = Tab(mark: mark, isChosen: isChosen)
-                let pinned = Tab(mark: mark, isChosen: isChosen, isPinned: true)
+                let loose  = Tab(mark: mark, isChosen: isChosen, scheme: scheme)
+                let pinned = Tab(mark: mark, isChosen: isChosen, isPinned: true, scheme: scheme)
                 #expect(try end(of: pinned, from: 32).middle != end(of: loose, from: 32).middle)
                 #expect(try end(of: pinned).middle == end(of: loose).middle)
                 #expect(show(pinned).fittingSize == show(loose).fittingSize)

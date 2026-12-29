@@ -11,8 +11,17 @@ struct EditorTabBar: View {
     private static let padding: CGFloat = 3
     /// Over which those that go on out of sight fade.
     private static let edge   : CGFloat = 16
+    /// Between the band and the text.
+    private static let gap    : CGFloat = 6
 
     static let height: CGFloat = EditorTabItem.height + 2 * padding
+
+    /// What is in the band.
+    private enum Shape {
+        case nothing
+        case status
+        case tabs
+    }
 
     let session : EditorSession
     let onReveal: (URL) -> Void
@@ -33,23 +42,40 @@ struct EditorTabBar: View {
         return EditorDocumentStatus(document: document)
     }
 
+    private var shape: Shape {
+        if session.tabs.count > 1 { return .tabs }
+
+        return status.map(\.isEmpty) == false ? .status : .nothing
+    }
+
     var body: some View {
-        if session.tabs.count > 1 {
-            band {
-                tabs
-                status
+        let shape  = shape
+        let height = Self.height + Self.gap
+
+        ZStack {
+            if session.tabs.count > 1 {
+                band {
+                    tabs
+                    status
+                }
+                .transition(.opacity)
+            } else if let status {
+                // It stays, unseen, where it is empty, to tell VoiceOver once it is not.
+                band {
+                    status
+                        .padding(.leading, status.isEmpty ? 0 : 4)
+                        .frame(height: Self.height)
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .opacity(status.isEmpty ? 0 : 1)
+                .transition(.opacity)
             }
-        } else if let status {
-            // It stays without a height where it is empty, to tell VoiceOver once it is not.
-            band {
-                status
-                    .padding(.leading, status.isEmpty ? 0 : 4)
-                    .frame(height: status.isEmpty ? 0 : Self.height)
-            }
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .frame(height: status.isEmpty ? 0 : nil)
-            .opacity(status.isEmpty ? 0 : 1)
         }
+        // The band keeps its height and hangs from the text: it comes out from above with the room it is given, and goes
+        // back there.
+        .frame(height: height)
+        .modifier(Room(height: shape == .nothing ? 0 : height))
+        .animation(reducesMotion ? nil : .smooth(duration: 0.24), value: shape)
     }
 
     private func band(@ViewBuilder content: () -> some View) -> some View {
@@ -57,7 +83,7 @@ struct EditorTabBar: View {
             .background(Color.primary.opacity(SettingsInk.track), in: Capsule())
             .overlay { Capsule().strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5) }
             .padding(.horizontal, 8)
-            .padding(.bottom, 6)
+            .padding(.bottom, Self.gap)
     }
 
     private var tabs: some View {
@@ -118,6 +144,24 @@ struct EditorTabBar: View {
 
                 withAnimation(old == new || reducesMotion ? nil : .smooth(duration: 0.22)) { scroll.scrollTo(slot) }
             }
+        }
+    }
+
+    /// The height the band has on its way in and out. A plain frame would only move what is in it, and the text under it
+    /// would be in its new place at once.
+    private struct Room: ViewModifier, Animatable {
+
+        var height: CGFloat
+
+        nonisolated var animatableData: CGFloat {
+            get { height }
+            set { height = newValue }
+        }
+
+        func body(content: Content) -> some View {
+            content
+                .frame(height: max(height, 0), alignment: .bottom)
+                .clipped()
         }
     }
 

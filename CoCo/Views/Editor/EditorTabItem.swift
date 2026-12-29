@@ -11,6 +11,8 @@ struct EditorTabItem: View {
     static let hoverFill = 0.07
     /// Between the name, the pin and the ×.
     private static let gap: CGFloat = 4
+    /// Between the icon and the name.
+    private static let iconGap: CGFloat = 6
 
     private static let pinWidth: CGFloat = 10
 
@@ -80,29 +82,12 @@ struct EditorTabItem: View {
         HStack(spacing: Self.gap) {
             Button(action: onChoose) {
                 HStack(spacing: Self.gap) {
-                    HStack(spacing: 6) {
-                        if let icon = FileExtensionIcon.image(forExtension: (name as NSString).pathExtension, pointSize: 13) {
-                            Image(nsImage: icon)
-                                .accessibilityHidden(true)
-                                .overlay(alignment: .bottomTrailing) {
-                                    AgentDot(light: light)
-                                        .offset(x: 3, y: 2.5)
-                                }
-                        }
-                        // Another file in the same tab: its name sweeps over this one, and at once with Reduce Motion.
-                        MetalBlurText(
-                            name,
-                            font     : Self.font,
-                            textColor: isChosen ? .primary : SidebarInk.quiet,
-                            duration : 0.45
-                        )
-                        // The room it keeps for its letters, which the icon is not to be pushed by. No more of it than there
-                        // is before the pin or the ×, or a name that is cut to fit would end under that.
-                        .padding(.trailing, -Self.gap)
-                        // Clicks are for the tab.
-                        .allowsHitTesting(false)
+                    // What there is for the name is known before it is drawn: one that is too long for it has its ellipsis
+                    // from the start, and not only once the tab has settled.
+                    GeometryReader { room in
+                        title(in: room.size.width)
+                            .frame(width: room.size.width, height: room.size.height)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     // The name before is drawn whole on its way out, from where a shorter one begins, which is further in: what
                     // goes on past the pin or the × is cut there.
                     .padding(.trailing, Self.gap)
@@ -110,8 +95,8 @@ struct EditorTabItem: View {
                     .padding(.trailing, -Self.gap)
                     if isPinned {
                         Image(systemName: "pin.fill")
-                            .font(.system(size: 8.5, weight: .medium))
-                            .foregroundStyle(SidebarInk.quiet)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(isChosen ? Color.primary : SidebarInk.quiet)
                             .frame(width: Self.pinWidth)
                             .accessibilityHidden(true)
                     }
@@ -178,6 +163,36 @@ struct EditorTabItem: View {
             .menuIcons()
         }
         .accessibilityElement(children: .contain)
+    }
+
+    /// The icon and the name, in the middle of `width`.
+    private func title(in width: CGFloat) -> some View {
+        let icon = FileExtensionIcon.image(forExtension: (name as NSString).pathExtension, pointSize: 13)
+        let left = width - (icon.map { $0.size.width + Self.iconGap } ?? 0)
+
+        return HStack(spacing: Self.iconGap) {
+            if let icon {
+                Image(nsImage: icon)
+                    .accessibilityHidden(true)
+                    .overlay(alignment: .bottomTrailing) {
+                        AgentDot(light: light)
+                            .offset(x: 3, y: 2.5)
+                    }
+            }
+            // Another file in the same tab: its name sweeps over this one, and at once with Reduce Motion.
+            MetalBlurText(
+                name,
+                font     : Self.font,
+                textColor: isChosen ? .primary : SidebarInk.quiet,
+                duration : 0.45,
+                maxWidth : max(left + Self.gap, 0)
+            )
+            // The room it keeps for its letters, which the icon is not to be pushed by. No more of it than there
+            // is before the pin or the ×, or a name that is cut to fit would end under that.
+            .padding(.trailing, -Self.gap)
+            // Clicks are for the tab.
+            .allowsHitTesting(false)
+        }
     }
 
     @ViewBuilder

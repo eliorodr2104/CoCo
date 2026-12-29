@@ -19,9 +19,9 @@ struct EditorPane: View {
     var body: some View {
         VStack(spacing: 0) {
             if let session = editor.session {
-                if !session.tabs.isEmpty {
-                    EditorTabBar(session: session, onReveal: onReveal)
-                }
+                // There also without a file, when it has no height, to go as it came. That of another project is there at once.
+                EditorTabBar(session: session, onReveal: onReveal)
+                    .id(ObjectIdentifier(session))
                 if let document = session.active {
                     EditorDocumentView(document: document, onOpen: onOpen)
                         .id(document.id)

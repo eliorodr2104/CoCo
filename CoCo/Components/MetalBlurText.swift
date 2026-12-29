@@ -18,18 +18,22 @@ struct MetalBlurText: NSViewRepresentable {
     let duration: CFTimeInterval
     /// Takes all the width it is offered, so what is next to it stays where it is.
     let fillsWidth: Bool
+    /// The most it can have, where that is known before it is laid out: a text that is longer comes already cut to it.
+    let maxWidth  : CGFloat?
 
     init(
         _ text    : String,
         font      : NSFont = .systemFont(ofSize: 13, weight: .medium),
         textColor : Color = .primary,
         duration  : CFTimeInterval = 0.56,
-        fillsWidth: Bool = false
+        fillsWidth: Bool = false,
+        maxWidth  : CGFloat? = nil
     ) {
         self.init(
             [MetalBlurTextRun(text: text, font: font, color: textColor)],
             duration  : duration,
-            fillsWidth: fillsWidth
+            fillsWidth: fillsWidth,
+            maxWidth  : maxWidth
         )
     }
 
@@ -37,11 +41,13 @@ struct MetalBlurText: NSViewRepresentable {
     init(
         _ runs    : [MetalBlurTextRun],
         duration  : CFTimeInterval = 0.56,
-        fillsWidth: Bool = false
+        fillsWidth: Bool = false,
+        maxWidth  : CGFloat? = nil
     ) {
         self.runs       = runs
         self.duration   = duration
         self.fillsWidth = fillsWidth
+        self.maxWidth   = maxWidth
     }
 
     func makeNSView(context: Context) -> RenderView {
@@ -62,7 +68,8 @@ struct MetalBlurText: NSViewRepresentable {
         nsView    : RenderView,
         context   : Context
     ) -> CGSize? {
-        let natural = nsView.intrinsicContentSize
+        var natural = nsView.intrinsicContentSize
+        if let maxWidth { natural.width = min(natural.width, maxWidth) }
         guard let width = proposal.width, width.isFinite else { return natural }
 
         return CGSize(
@@ -73,6 +80,7 @@ struct MetalBlurText: NSViewRepresentable {
 
     private func apply(to view: RenderView) {
         view.fillsWidth = fillsWidth
+        view.maxWidth   = maxWidth
         view.configure(
             runs    : runs,
             duration: duration
@@ -149,6 +157,11 @@ struct MetalBlurText: NSViewRepresentable {
         private let pipelineState = RenderView.pipelineState
 
         var fillsWidth = false
+        var maxWidth: CGFloat? {
+            didSet { if maxWidth != oldValue { needsLayout = true } }
+        }
+        /// The room does not depend on the text, so it is known while that changes.
+        private var knowsRoom: Bool { fillsWidth || maxWidth != nil }
 
         private var displayLink        : CADisplayLink?
         private var transitionStart    : CFTimeInterval = 0
@@ -264,7 +277,7 @@ struct MetalBlurText: NSViewRepresentable {
                 invalidateIntrinsicContentSize()
             }
             // A label that takes the width of its text is still about to be resized to it.
-            line        = renderLine(content, limit: fillsWidth ? widthLimit(of: content) : nil)
+            line        = renderLine(content, limit: knowsRoom ? widthLimit(of: content) : nil)
             needsLayout = true
 
             if let previousLine, let line, !isFirstRender, hasPresented, !MotionPreferences.reducesMotion {
@@ -294,7 +307,7 @@ struct MetalBlurText: NSViewRepresentable {
             if displayLink == nil, line != nil {
                 fitLine()
                 rest()
-            } else if fillsWidth, let line, let oldLine,
+            } else if knowsRoom, let line, let oldLine,
                       [line, oldLine].contains(where: { $0.limit != widthLimit(of: $0.content) }) {
                 // What is next to it came or went with the change: both texts go on in the room there is now.
                 fitLine()
@@ -338,8 +351,9 @@ struct MetalBlurText: NSViewRepresentable {
         }
 
         private func widthLimit(of content: Content) -> CGFloat? {
-            guard bounds.width > 1, naturalSize(of: content).width > bounds.width + 0.5 else { return nil }
-            return bounds.width
+            let room = maxWidth ?? bounds.width
+            guard room > 1, naturalSize(of: content).width > room + 0.5 else { return nil }
+            return room
         }
 
         /// Truncates the resting text to the current width, or brings it back whole.
