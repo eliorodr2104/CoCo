@@ -79,17 +79,41 @@ struct ShortcutsSettingsView: View {
         withCommand ? "⌘↩" : "↩"
     }
 
-    /// Two keys to choose from, as a native menu picker matching `ShortcutRecorderButton`'s width.
+    /// Two keys to choose from, matching `ShortcutRecorderButton` and using `SteadyButtonStyle` so the menu opens reliably.
     private func sendKeyPicker(_ sendsWithCommandReturn: Binding<Bool>) -> some View {
         let title = ShortcutAction.sendMessage.title
         let key   = Self.sendKey(withCommand: sendsWithCommandReturn.wrappedValue)
 
-        return Picker(title, selection: sendsWithCommandReturn) {
-            ForEach([false, true], id: \.self) { Text(Self.sendKey(withCommand: $0)).tag($0) }
+        return Menu {
+            Picker(title, selection: sendsWithCommandReturn) {
+                ForEach([false, true], id: \.self) { Text(Self.sendKey(withCommand: $0)).tag($0) }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            ZStack {
+                Text(key)
+                    .font(.callout.weight(.medium).monospacedDigit())
+                    .foregroundStyle(Color.primary)
+                HStack {
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Color.secondary)
+                }
+            }
+            .padding(.horizontal, 10)
+            .frame(width: 116, height: 24)
+            .background(
+                Color.primary.opacity(0.08),
+                in: CoCoRadii.shape(CoCoRadii.mini)
+            )
+            .contentShape(CoCoRadii.shape(CoCoRadii.mini))
         }
-        .pickerStyle(.menu)
-        .tint(.primary)
-        .frame(width: 112)
+        .menuStyle(.button)
+        .buttonStyle(SteadyButtonStyle())
+        .menuIndicator(.hidden)
+        .fixedSize()
         .help("Choose the key that sends a message")
         .accessibilityLabel("\(title) shortcut")
         .accessibilityValue(key)
