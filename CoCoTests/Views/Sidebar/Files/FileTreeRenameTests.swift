@@ -60,6 +60,32 @@ struct FileTreeRenameTests {
         #expect(session.active?.name == "c.txt")
     }
 
+    @Test("The menu finds the tab of an open file, the only one too, and of no folder or closed file")
+    func pinning() async throws {
+        let project = try ProjectFolder(["Dir/a.txt": "a", "b.txt": "b"])
+        let session = EditorSession(folder: project.root, files: EditorFileStore())
+        let model   = FileTreeMenuModel(session: session, git: nil, onOpen: { _ in }, onShowChanges: { _ in }, onGitChanged: {})
+        await session.tree.load()
+        let folder = try #require(session.tree.rows.first { $0.node.name == "Dir" }).node
+        let file   = try #require(session.tree.rows.first { $0.node.name == "b.txt" }).node
+        #expect(model.tab(of: file) == nil)
+
+        session.open(project.url("b.txt"))
+        try await wait { session.active?.file != nil }
+        let tab = try #require(model.tab(of: file))
+        #expect(session.tabs.count == 1 && tab === session.active)
+        #expect(model.tab(of: folder) == nil)
+
+        // Pinned, it does not give way to the next file; unpinned, it does.
+        tab.isPinned.toggle()
+        session.open(project.url("Dir/a.txt"), isTransient: true)
+        #expect(session.tabs.count == 2 && model.tab(of: file)?.isPinned == true)
+        session.choose(tab.id)
+        tab.isPinned.toggle()
+        session.open(project.url("Dir/a.txt"), isTransient: true)
+        #expect(model.tab(of: file)?.isPinned != true)
+    }
+
     @Test("The row's field takes the keyboard with the name selected up to the extension")
     func field() async throws {
         let project = try ProjectFolder(["Notes.swift": ""])

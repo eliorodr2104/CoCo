@@ -263,6 +263,8 @@ struct ComposerScrollPill: ViewModifier {
                 14
             )
             .frame(height: Self.pillHeight)
+            // The title before is drawn whole on its way out: what a shorter pill has no room for is cut.
+            .clipShape(Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)

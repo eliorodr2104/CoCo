@@ -32,6 +32,9 @@ struct FileTreeContextMenu: View {
         if !node.isFolder {
             Button("Open in New Tab", systemImage: "plus.square.on.square", action: onOpen)
         }
+        if let tab = model.tab(of: node) {
+            Button(tab.isPinned ? "Unpin Tab" : "Pin Tab", systemImage: tab.isPinned ? "pin.slash" : "pin") { tab.isPinned.toggle() }
+        }
         if let xcode = model.xcode {
             Button("Open in Xcode", systemImage: "hammer") { model.open(url, with: xcode) }
             if let project = model.xcodeProject {

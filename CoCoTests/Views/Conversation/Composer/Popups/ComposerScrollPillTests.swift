@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import QuartzCore
 import SwiftUI
 import Testing
 @testable import CoCo
@@ -40,6 +41,46 @@ struct ComposerScrollPillTests {
         model.typedDraft  = ""
         #expect(try await abs(self.gap(in: host, of: model) - empty) < 0.5)
         #expect(abs(model.height - emptyHeight) < 0.5)
+    }
+
+    @Test("A long title that gives way to a short one is never seen past the pill")
+    func cutsTitleOnItsWayOut() async throws {
+        func pill(_ title: String) -> some View {
+            Color.clear
+                .frame(width: 100, height: 40)
+                .composerScrollPill(pill: .init(title: title, isAccent: false, newMessages: 0), onTap: {})
+                .frame(width: 600, height: 300)
+        }
+        let host   = NSHostingView(rootView: pill(String(repeating: "Scroll to end ", count: 3)))
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 600, height: 300),
+            styleMask  : [.borderless],
+            backing    : .buffered,
+            defer      : false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView          = host
+        defer { window.close() }
+        host.layoutSubtreeIfNeeded()
+        func render(in view: NSView) -> MetalBlurText.RenderView? {
+            view as? MetalBlurText.RenderView ?? view.subviews.lazy.compactMap { render(in: $0) }.first
+        }
+        let label = try #require(render(in: host))
+        let metal = try #require(label.layer?.sublayers?.compactMap { $0 as? CAMetalLayer }.first)
+        let long  = label.bounds.width
+
+        host.rootView = pill("End")
+        for _ in 0..<40 where label.bounds.width >= long {
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try await Task.sleep(for: .milliseconds(600))
+        host.layoutSubtreeIfNeeded()
+        #expect(label.bounds.width < long)
+        // The capsule goes on 14 points past the title. Half a point is for what is rounded to pixels.
+        #expect(label.visibleRect.maxX <= label.bounds.maxX + 14.5)
+        // With Reduce Motion there is no title on its way out. Otherwise it is wider than the pill, and only cut.
+        if !MotionPreferences.reducesMotion { #expect(metal.frame.maxX > label.bounds.maxX + 14) }
     }
 
     private func stage(_ staged: Staged, in model: ComposerViewModel) {

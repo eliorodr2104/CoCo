@@ -336,6 +336,11 @@ final class FileTreeMenuModel {
         await tree.load()
     }
 
+    /// The tab a file is open in, for the menu to pin. It may be the only one, which has no tab bar to do that in.
+    func tab(of node: FileTreeNode) -> EditorDocument? {
+        node.isFolder ? nil : session.tabs.first { isUnder($0, node.path) }
+    }
+
     private func isUnder(_ tab: EditorDocument, _ path: String) -> Bool {
         let file = tab.file?.path ?? tab.path
         return file == path || file.hasPrefix("\(path)/")
