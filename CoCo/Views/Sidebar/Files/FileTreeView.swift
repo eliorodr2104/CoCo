@@ -19,6 +19,9 @@ struct FileTreeView: View {
     @State
     private var position: ScrollPosition
 
+    @State
+    private var menu: FileTreeMenuModel
+
     /// The part of the list that is drawn, in bands so that scrolling does not ask for it at each step.
     @State
     private var bands = 0 ... 4
@@ -38,7 +41,10 @@ struct FileTreeView: View {
         toolbar       : ChatToolbarModel,
         onOpen        : @escaping (URL, _ isTransient: Bool) -> Void,
         onReveal      : @escaping (URL) -> Void,
-        onChooseFolder: @escaping () -> Void
+        onChooseFolder: @escaping () -> Void,
+        git           : GitWorkspaceService? = nil,
+        onShowChanges : @escaping (String) -> Void = { _ in },
+        onGitChanged  : @escaping () -> Void = {}
     ) {
         self.session        = session
         self.project        = project
@@ -47,6 +53,9 @@ struct FileTreeView: View {
         self.onReveal       = onReveal
         self.onChooseFolder = onChooseFolder
         _position           = State(initialValue: ScrollPosition(y: session.tree.offset))
+        _menu               = State(initialValue: FileTreeMenuModel(
+            session: session, git: git, onOpen: { onOpen($0, false) }, onShowChanges: onShowChanges, onGitChanged: onGitChanged
+        ))
     }
 
     var body: some View {
@@ -81,9 +90,19 @@ struct FileTreeView: View {
         .onChange(of: viewport > 0 && tree.results == nil ? tree.revealed : nil, initial: true) { _, path in
             if let path { bringIntoSight(path) }
         }
-        .task { await tree.load() }
+        .task {
+            await tree.load()
+            await menu.refresh()
+        }
+        // The pointer comes over the list before anything in it is right-clicked.
+        .onHover { isOver in
+            if isOver { Task { await menu.refresh() } }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            Task { await tree.load() }
+            Task {
+                await tree.load()
+                await menu.refresh()
+            }
         }
         .onDisappear(perform: tree.rest)
         .accessibilityElement(children: .contain)
@@ -130,8 +149,12 @@ struct FileTreeView: View {
                     light     : Self.light(of: line.row, among: lights),
                     onPress   : { press(line.row.node) },
                     onGlance  : { press(line.row.node, isTransient: true) },
-                    onReveal  : { onReveal(URL(filePath: line.row.node.path)) },
-                    onCopyPath: { copyPath(of: line.row.node) }
+                    menu      : FileTreeContextMenu(
+                        node    : line.row.node,
+                        model   : menu,
+                        onOpen  : { onOpen(URL(filePath: line.row.node.path), false) },
+                        onReveal: { onReveal(URL(filePath: line.row.node.path)) }
+                    )
                 )
                 .offset(y: CGFloat(line.index) * FileTreeRowView.height)
                 .transition(.opacity.animation(.easeOut(duration: 0.12)))
@@ -150,11 +173,6 @@ struct FileTreeView: View {
 
     private func press(_ node: FileTreeNode, isTransient: Bool = false) {
         if node.isFolder { tree.toggle(node) } else { onOpen(URL(filePath: node.path), isTransient) }
-    }
-
-    private func copyPath(of node: FileTreeNode) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(String(node.path.dropFirst(tree.root.count + 1)), forType: .string)
     }
 
     /// Goes to a file that is out of sight, and leaves the list alone for one that is not.

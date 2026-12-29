@@ -23,8 +23,7 @@ struct FileTreeRowView: View {
     let onPress   : () -> Void
     /// One click: opens the file for a look, or folds the folder.
     let onGlance  : () -> Void
-    let onReveal  : () -> Void
-    let onCopyPath: () -> Void
+    let menu      : FileTreeContextMenu
 
     @State
     private var isHovered = false
@@ -141,15 +140,6 @@ struct FileTreeRowView: View {
             .font(.system(size: 11.5, weight: .medium))
             .foregroundStyle(Color(nsColor: FileExtensionIcon.color(named: node.isFolder ? "LangFolder" : spec.colorName)))
             .opacity(node.isHidden ? 0.7 : 1)
-    }
-
-    @ViewBuilder
-    private var menu: some View {
-        if !node.isFolder {
-            Button("Open in Editor", systemImage: "square.and.pencil", action: onPress)
-        }
-        Button("Reveal in Finder", systemImage: "folder", action: onReveal)
-        Button("Copy Relative Path", systemImage: "document.on.document", action: onCopyPath)
     }
 }
 #endif

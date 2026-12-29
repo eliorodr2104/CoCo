@@ -1,0 +1,336 @@
+#if os(macOS)
+import AppKit
+import Observation
+
+/// What the file tree's menu knows, Git and the apps there are, and what happens when something is chosen in it.
+@Observable
+@MainActor
+final class FileTreeMenuModel {
+
+    struct App: Identifiable, Equatable {
+        let name: String
+        let url : URL
+        var id  : URL { url }
+    }
+
+    /// What Git says of a file or of all in a folder.
+    struct Changes: Equatable {
+        var any          = false
+        var canStage     = false
+        var canUnstage   = false
+        var canDiscard   = false
+        var hasConflicts = false
+    }
+
+    private static let editors = [
+        ("Xcode", "com.apple.dt.Xcode"),
+        ("Visual Studio Code", "com.microsoft.VSCode"),
+        ("Cursor", "com.todesktop.230313mzl4w4u92"),
+        ("Zed", "dev.zed.Zed"),
+        ("TextEdit", "com.apple.TextEdit"),
+    ]
+
+    private(set) var xcode       : URL?
+    private(set) var apps        : [App] = []
+    private(set) var xcodeProject: URL?
+
+    private var workspace: GitWorkspace?
+    /// The repository's root with every link followed, as the tree's paths are.
+    private var repository = ""
+    private var entries: [GitOutputParser.StatusEntry] = []
+    /// What Git says, by each changed file and each folder over it: a menu is made for every row on screen.
+    private var byPath: [String: Changes] = [:]
+    /// New folders that are not listed file by file, with the slash they end in.
+    private var newFolders: [String] = []
+
+    @ObservationIgnored
+    private var isRefreshing = false
+
+    private let session      : EditorSession
+    private let git          : GitWorkspaceService?
+    private let onOpen       : (URL) -> Void
+    private let onShowChanges: (String) -> Void
+    private let onGitChanged : () -> Void
+
+    init(
+        session      : EditorSession,
+        git          : GitWorkspaceService?,
+        onOpen       : @escaping (URL) -> Void,
+        onShowChanges: @escaping (String) -> Void,
+        onGitChanged : @escaping () -> Void
+    ) {
+        self.session       = session
+        self.git           = git
+        self.onOpen        = onOpen
+        self.onShowChanges = onShowChanges
+        self.onGitChanged  = onGitChanged
+    }
+
+    private var tree: FileTreeModel { session.tree }
+
+    /// A menu is made at once, so what it shows is read ahead of it.
+    func refresh() async {
+        guard !isRefreshing else { return }
+
+        isRefreshing = true
+        defer { isRefreshing = false }
+
+        xcode = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.dt.Xcode")
+        apps  = Self.editors.compactMap { name, id in
+            NSWorkspace.shared.urlForApplication(withBundleIdentifier: id).map { App(name: name, url: $0) }
+        }
+        xcodeProject = await FileTreeActions.xcodeProject(in: session.folder)
+
+        guard let git, let found = try? await git.inspect(at: session.folder),
+              let status = try? await git.status(in: found.rootURL)
+        else {
+            workspace = nil
+            entries   = []
+            sumUp()
+            return
+        }
+        workspace  = found
+        repository = RealPath.of(found.rootURL.path(percentEncoded: false)) ?? found.rootURL.path
+        entries    = status.snapshot.entries
+        sumUp()
+    }
+
+    // MARK: Git
+
+    private func entries(at path: String) -> [GitOutputParser.StatusEntry] {
+        entries.filter { entry in
+            let full = "\(repository)/\(entry.path)"
+            // A new folder that is not listed file by file ends in a slash, and has all that is in it.
+            return full == path || full.hasPrefix("\(path)/") || full.hasSuffix("/") && "\(path)/".hasPrefix(full)
+        }
+    }
+
+    func changes(at path: String) -> Changes {
+        if let known = byPath[path] { return known }
+
+        // All in a new folder is new.
+        return newFolders.contains { "\(path)/".hasPrefix($0) } ? Changes(any: true, canStage: true) : Changes()
+    }
+
+    private func sumUp() {
+        var byPath: [String: Changes] = [:]
+        var newFolders: [String] = []
+        let unchanged = UInt8(ascii: ".")
+        for entry in entries {
+            var path = "\(repository)/\(entry.path)"
+            if path.hasSuffix("/") {
+                newFolders.append(path)
+                path.removeLast()
+            }
+            while path.count > repository.count {
+                var changes = byPath[path] ?? Changes()
+                changes.any = true
+                if entry.isConflicted {
+                    changes.hasConflicts = true
+                } else {
+                    if entry.worktreeCode != unchanged { changes.canStage = true }
+                    if entry.worktreeCode != unchanged, !entry.isUntracked { changes.canDiscard = true }
+                    if entry.indexCode != unchanged { changes.canUnstage = true }
+                }
+                byPath[path] = changes
+                path = (path as NSString).deletingLastPathComponent
+            }
+        }
+        if self.byPath != byPath { self.byPath = byPath }
+        if self.newFolders != newFolders { self.newFolders = newFolders }
+    }
+
+    func showChanges(at path: String) {
+        guard let first = entries(at: path).first else { return }
+
+        onShowChanges(first.path)
+    }
+
+    func stage(_ node: FileTreeNode) async {
+        await runGit(on: node) { git, paths, workspace throws(GitError) in try await git.stage(paths, in: workspace) }
+    }
+
+    func unstage(_ node: FileTreeNode) async {
+        await runGit(on: node) { git, paths, workspace throws(GitError) in try await git.unstage(paths, in: workspace) }
+    }
+
+    func discard(_ node: FileTreeNode) async {
+        guard confirm(
+            "Discard changes in “\(node.name)”?",
+            "What is not staged is lost. This cannot be undone.",
+            button: "Discard Changes"
+        ) else { return }
+
+        await runGit(on: node) { git, paths, workspace throws(GitError) in try await git.discard(paths, in: workspace) }
+    }
+
+    private func runGit(
+        on node  : FileTreeNode,
+        _ command: (GitWorkspaceService, [String], GitWorkspace) async throws(GitError) -> Void
+    ) async {
+        guard let git, let workspace else { return }
+
+        var paths = [FileTreeActions.relativePath(of: node.path, in: repository)]
+        // A rename is of two names.
+        paths += entries(at: node.path).compactMap(\.oldPath)
+        do {
+            // Git is to see what was typed, and what is typed is not to be written over what Git did.
+            try await save(under: node.path)
+            try await command(git, paths, workspace)
+        } catch {
+            report(error)
+        }
+        await refresh()
+        await tree.load()
+        onGitChanged()
+    }
+
+    // MARK: Files
+
+    func newFile(at node: FileTreeNode) async {
+        guard let name = ask("New File", button: "Create", value: "") else { return }
+
+        do {
+            let url = try FileTreeActions.newFile(named: name, in: folder(of: node))
+            await tree.load()
+            onOpen(url)
+        } catch {
+            report(error)
+        }
+    }
+
+    func newFolder(at node: FileTreeNode) async {
+        guard let name = ask("New Folder", button: "Create", value: "") else { return }
+
+        do {
+            let url = try FileTreeActions.newFolder(named: name, in: folder(of: node))
+            await tree.load()
+            await tree.reveal(url.path(percentEncoded: false))
+        } catch {
+            report(error)
+        }
+    }
+
+    func rename(_ node: FileTreeNode) async {
+        guard let name = ask("Rename “\(node.name)”", button: "Rename", value: node.name) else { return }
+
+        do {
+            try await save(under: node.path)
+            let wasActive = session.active.map { isUnder($0, node.path) } == true ? session.active?.file?.path : nil
+            let new = try FileTreeActions.rename(URL(filePath: node.path), to: name)
+            guard new.path != node.path else { return }
+
+            closeTabs(under: node.path)
+            await tree.load()
+            if let wasActive {
+                onOpen(URL(filePath: new.path + wasActive.dropFirst(node.path.count)))
+            } else {
+                await tree.reveal(new.path)
+            }
+        } catch {
+            report(error)
+        }
+    }
+
+    func duplicate(_ node: FileTreeNode) async {
+        do {
+            try await save(under: node.path)
+            let copy = try await FileTreeActions.duplicate(URL(filePath: node.path), isFolder: node.isFolder)
+            await tree.load()
+            await tree.reveal(copy.path)
+        } catch {
+            report(error)
+        }
+    }
+
+    func trash(_ node: FileTreeNode) async {
+        let url = URL(filePath: node.path)
+        if FileTreeActions.needsConfirmation(url, isFolder: node.isFolder) {
+            guard confirm("Move “\(node.name)” to the Trash?", "You can put it back from the Trash.", button: "Move to Trash")
+            else { return }
+        }
+        do {
+            try await save(under: node.path)
+            try await FileTreeActions.trash(url)
+            closeTabs(under: node.path)
+        } catch {
+            report(error)
+        }
+        await tree.load()
+    }
+
+    private func folder(of node: FileTreeNode) -> URL {
+        let url = URL(filePath: node.path)
+        return node.isFolder ? url : url.deletingLastPathComponent()
+    }
+
+    private func isUnder(_ tab: EditorDocument, _ path: String) -> Bool {
+        let file = tab.file?.path ?? tab.path
+        return file == path || file.hasPrefix("\(path)/")
+    }
+
+    /// Nothing is moved or taken back while a tab under it has text that could not be written.
+    private func save(under path: String) async throws(FileTreeActionError) {
+        for tab in session.unsaved where isUnder(tab, path) {
+            await tab.save()
+            if tab.isUnsaved { throw .unsaved(tab.name) }
+        }
+    }
+
+    /// Their files are no longer there, and they are not to write them again.
+    private func closeTabs(under path: String) {
+        for tab in session.tabs where isUnder(tab, path) { session.discard(tab.id) }
+    }
+
+    // MARK: Elsewhere
+
+    func open(_ url: URL, with app: URL) {
+        NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    /// A file that opening could run is only shown in the Finder.
+    func openWithDefault(_ url: URL) {
+        SystemWorkspaceOpening().open(url)
+    }
+
+    func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    var root: String { tree.root }
+
+    // MARK: Asking
+
+    private func ask(_ title: String, button: String, value: String) -> String? {
+        let field = NSTextField(string: value)
+        field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
+        field.placeholderString = "Name"
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.accessoryView = field
+        alert.addButton(withTitle: button)
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        return alert.runModal() == .alertFirstButtonReturn ? field.stringValue : nil
+    }
+
+    private func confirm(_ title: String, _ message: String, button: String) -> Bool {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = title
+        alert.informativeText = message
+        alert.addButton(withTitle: button).hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    private func report(_ error: any Error) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "That could not be done"
+        alert.informativeText = error.localizedDescription
+        alert.runModal()
+    }
+}
+#endif

@@ -15,6 +15,7 @@ final class ShellModel {
     let conversation: ConversationViewModel
     let onboarding  : OnboardingViewModel
     let changes     : GitChangesViewModel
+    let git         : GitWorkspaceService
     /// The changes over the composer.
     let diffCard    = DiffCardModel()
     let toolbar     : ChatToolbarModel
@@ -124,6 +125,7 @@ final class ShellModel {
         )
         self.onboarding   = OnboardingViewModel(services: services)
         self.changes      = GitChangesViewModel(service: git)
+        self.git          = git
         self.toolbar      = ChatToolbarModel(service: git)
         self.terminals    = TerminalWorkspaceModel(registry: services.terminals)
 

@@ -574,12 +574,24 @@ struct ShellView: View {
                 toolbar       : toolbar,
                 onOpen        : { model.openInEditor($0, isTransient: $1) },
                 onReveal      : { model.workspace.reveal($0) },
-                onChooseFolder: chooseFolderForFiles
+                onChooseFolder: chooseFolderForFiles,
+                git           : model.git,
+                onShowChanges : showInDetails,
+                onGitChanged  : { gitInspector.refresh() }
             )
             .id(ObjectIdentifier(session))
         } else {
             SidebarFolderNote(words: "No project folder", onChooseFolder: chooseFolderForFiles)
         }
+    }
+
+    /// Puts `Details` on a file that is not committed, by its path in the repository.
+    private func showInDetails(_ path: String) {
+        model.showsDetails = true
+        model.showsBeside  = false
+        gitInspector.selectComparison(.uncommitted)
+        gitInspector.select(.changes)
+        if let change = gitInspector.files.first(where: { $0.path == path }) { gitInspector.select(change) }
     }
 
     private func chooseFolderForFiles() {
