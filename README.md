@@ -5,7 +5,7 @@
 <p align="center">CoCo connects to Claude Code, Codex, Antigravity, Gemini, and other ACP-compatible agents. Review diffs as they come in, approve actions in the chat, or switch agents mid-conversation.</p>
 
 <p align="center">
-  <a href="https://github.com/eliorodr2104/CoCo/releases/tag/v0.1.2"><img src="https://img.shields.io/badge/Release-v0.1.2-7C3AED?style=flat-square" alt="Download CoCo v0.1.2" /></a>
+  <a href="https://github.com/eliorodr2104/CoCo/releases/tag/v0.1.3"><img src="https://img.shields.io/badge/Release-v0.1.3-7C3AED?style=flat-square" alt="Download CoCo v0.1.3" /></a>
   <a href="docs/roadmap/ARCHITECTURE_AUDIT.md"><img src="https://img.shields.io/badge/Docs-Roadmap-0A84FF?style=flat-square" alt="Roadmap and architecture docs" /></a>
   <a href="docs/onboarding/ACP_SETUP.md"><img src="https://img.shields.io/badge/Protocol-ACP%20%7C%20CLI-30D158?style=flat-square" alt="ACP and CLI bridges" /></a>
   <a href="#license"><img src="https://img.shields.io/badge/License-AGPL--3.0-E5484D?style=flat-square" alt="License: AGPL-3.0" /></a>
@@ -14,16 +14,16 @@
 
 ## Download
 
-**[CoCo v0.1.2](https://github.com/eliorodr2104/CoCo/releases/tag/v0.1.2)** requires **macOS 26.0 or later** on Apple Silicon.
+**[CoCo v0.1.3](https://github.com/eliorodr2104/CoCo/releases/tag/v0.1.3)** requires **macOS 26.0 or later** on Apple Silicon.
 
-**Already on v0.0.3–v0.1.1?** Update from the toolbar. CoCo downloads a signed binary patch when one is available.
+**Already on v0.0.3–v0.1.2?** Update from the toolbar. CoCo downloads a signed binary patch when one is available.
 
-- **[`CoCo-0.1.2-arm64.dmg`](https://github.com/eliorodr2104/CoCo/releases/download/v0.1.2/CoCo-0.1.2-arm64.dmg)** (11.93 MB) · [SHA-256 checksum](https://github.com/eliorodr2104/CoCo/releases/download/v0.1.2/CoCo-0.1.2-arm64.dmg.sha256)
+- **[`CoCo-0.1.3-arm64.dmg`](https://github.com/eliorodr2104/CoCo/releases/download/v0.1.3/CoCo-0.1.3-arm64.dmg)** (12.23 MB) · [SHA-256 checksum](https://github.com/eliorodr2104/CoCo/releases/download/v0.1.3/CoCo-0.1.3-arm64.dmg.sha256)
 
 Save both files in the same folder. From there, verify the disk image.
 
 ```sh
-shasum -a 256 -c CoCo-0.1.2-arm64.dmg.sha256
+shasum -a 256 -c CoCo-0.1.3-arm64.dmg.sha256
 ```
 
 CoCo is **signed ad hoc and has not been notarized**. If the checksum matches and you trust the download, open the disk image and drag `CoCo.app` to `Applications`. Then remove the quarantine attribute.
@@ -81,9 +81,9 @@ In **v0.1.2**, press `⌘⇧E` to switch from `Chat` to `Files`. The sidebar sho
 - **Updates.** [Sparkle 2](https://sparkle-project.org) checks the [GitHub release feed](https://github.com/eliorodr2104/CoCo/releases/latest/download/appcast.xml) daily. Check manually in `About` or follow the download in the toolbar. You choose when to restart. CoCo sends no system profile.
 - **Installer cleanup.** When you launch CoCo from `Applications`, it offers to eject the disk image and move the DMG to the Trash.
 
-## On main
+## New in v0.1.3
 
-[Build from source](#build-from-source) to try these changes on `main` (`c57ef51`).
+See the full release notes in [packaging/updates/0.1.3.txt](packaging/updates/0.1.3.txt).
 
 - **Tabs.** Click a file once in the file tree to open it in the current tab, or double-click it to open a new one. Pinned tabs and tabs with unsaved changes are never replaced. With one tab, the bar stays hidden. With more, tabs expand to fill the bar, then scroll when space runs out. A glass pill marks the active tab.
 - **Quick Open and Go to Line.** An empty editor shows a Spotlight-style glass panel with up to eight recent files per project. Type to search, or press `⌃G` in an open file and enter a line number or `line:column` to preview the code before you jump.
@@ -244,7 +244,7 @@ docs/
 
 ## Roadmap
 
-**v0.1.2** ships with the [native editor](#key-features), inline code review, Git worktrees, and a docked or floating terminal. See [On main](#on-main) for changes not yet in a release.
+**v0.1.3** ships with the [native editor](#key-features), inline code review, Git worktrees, a docked or floating terminal, unified Appearance and editor preferences, Spotlight quick-open, and unified language icons. See [New in v0.1.3](#new-in-v013) for highlights.
 
 ### Planned for v0.2.0
 
